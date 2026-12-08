@@ -8,7 +8,7 @@
 ## Inventory (tested)
 - [x] Tools present: `git 2.39.5 (Apple)`, `python3 3.15.1`, `node/npm`, `docker`, `tailscale`, `ssh`, `shasum`, `brew`.
 - [x] `rsync` upgraded to Homebrew **rsync 3.5.2** (`/opt/homebrew/bin/rsync`); macOS openrsync 2.6.9 was also present at `/usr/bin/rsync`.
-- [x] Project scaffold created in repo root; `README.md` copied to root; machine READMEs kept in `piScan-READMEs/`.
+- [x] Project scaffold created in repo root; machine READMEs kept in `machine-READMEs/` (root README is the repo overview).
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 

@@ -1,6 +1,6 @@
 # piScan Pi workspace
 
-Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview, local API/UI, and session storage (see `../README.md` and `../piScan-READMEs/README-PI.md`).
+Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview, local API/UI, and session storage (see `../README.md` and `../machine-READMEs/README-PI.md`).
 
 ## Status
 Scaffold only (created from Mac). Pi agent should inventory the actual Pi before installing/changing anything and must preserve existing OS/software/Tailscale/RustDesk.

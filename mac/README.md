@@ -1,6 +1,6 @@
 # piScan Mac workspace
 
-Mac owns: SSH/rsync import, offline reconstruction, Multi-Mapcher alignment, geometry fitting, and exports via existing openSkp + Three.js formats (see `../README.md` and `../piScan-READMEs/README-MAC.md`).
+Mac owns: SSH/rsync import, offline reconstruction, Multi-Mapcher alignment, geometry fitting, and exports via existing openSkp + Three.js formats (see `../README.md` and `../machine-READMEs/README-MAC.md`).
 
 ## Status
 Scaffold only. No real importer/reconstruction/export implementation yet. See `../docs/status-mac.md`.
