@@ -88,10 +88,14 @@ def _remote_has_complete(host: str, remote_root: str, scan: str, ssh_bin: str) -
     command = f"test -f {shlex.quote(remote_scan)}/COMPLETE"
     completed = subprocess.run(
         [ssh_bin, "-o", "BatchMode=yes", host, command],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
         check=False,
     )
+    if completed.returncode == 255:
+        detail = completed.stderr.strip().splitlines()
+        reason = detail[-1] if detail else "connection failed"
+        raise ConnectionError(f"ssh to {host} failed: {reason}")
     return completed.returncode == 0
 
 
@@ -108,7 +112,7 @@ def _run_rsync(host: str, remote_root: str, scan: str, staging: Path, rsync_bin:
         source,
         f"{staging}{os.sep}",
     ]
-    subprocess.run(command, check=True)
+    subprocess.run(command, check=True, capture_output=True, text=True)
 
 
 def import_session(
@@ -149,7 +153,20 @@ def import_session(
                 f"remote session is missing COMPLETE: {remote_root.rstrip('/')}/scans/{scan}"
             )
         staging = Path(tempfile.mkdtemp(prefix="remote-", dir=root / ".incoming"))
-        _run_rsync(host, remote_root, scan, staging, rsync_bin, ssh_bin)
+        try:
+            _run_rsync(host, remote_root, scan, staging, rsync_bin, ssh_bin)
+        except subprocess.CalledProcessError as exc:
+            quarantine = _quarantine(
+                root,
+                staging,
+                label,
+                [f"rsync failed with exit code {exc.returncode}; partial transfer quarantined"],
+            )
+            return ImportResult(
+                status="quarantined",
+                quarantine=quarantine,
+                errors=[f"rsync failed with exit code {exc.returncode}"],
+            )
 
     verification: Verification = verify_session(staging, contracts_root=contracts_root)
     if not verification.ok:

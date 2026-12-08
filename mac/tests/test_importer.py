@@ -139,6 +139,48 @@ def test_remote_import_refuses_incomplete_session(monkeypatch, data_root) -> Non
         )
 
 
+def test_rsync_failure_is_quarantined(monkeypatch, data_root) -> None:
+    import subprocess
+
+    monkeypatch.setattr(importer, "_remote_has_complete", lambda *args: True)
+
+    def failing_rsync(*args, **kwargs):
+        raise subprocess.CalledProcessError(23, ["rsync"])
+
+    monkeypatch.setattr(importer, "_run_rsync", failing_rsync)
+
+    result = importer.import_session(
+        data_root=data_root,
+        host="scanner@piscan",
+        remote_root="/mnt/piscan-data",
+        scan="avi_redwood_initial--a1b2c3d4",
+    )
+
+    assert result.status == "quarantined"
+    assert result.quarantine is not None
+    report = (result.quarantine / "REPORT.txt").read_text(encoding="utf-8")
+    assert "rsync failed with exit code 23" in report
+    assert scan_dirs(data_root) == []
+
+
+def test_ssh_connection_failure_is_reported(monkeypatch, data_root) -> None:
+    class FakeCompleted:
+        returncode = 255
+        stderr = "ssh: connect to host piscan port 22: Connection refused\n"
+
+    monkeypatch.setattr(
+        importer.subprocess, "run", lambda *args, **kwargs: FakeCompleted()
+    )
+
+    with pytest.raises(ConnectionError, match="ssh to scanner@piscan failed"):
+        importer.import_session(
+            data_root=data_root,
+            host="scanner@piscan",
+            remote_root="/mnt/piscan-data",
+            scan="avi_redwood_initial--a1b2c3d4",
+        )
+
+
 def test_remote_scan_name_must_be_a_basename(data_root) -> None:
     with pytest.raises(ValueError):
         import_session(

@@ -12,7 +12,7 @@
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
-- [x] **71 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`).
+- [x] **73 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`).
 
 ## OpenSkp / SketchUp integration (UNRESOLVED)
 - [ ] **Existing openSkp integration code not yet located.** Found only sample `.skp` files at `~/Dropbox/PROJECTS/open-cad/skp_import/` (`MCPtest.skp`, `trumans-house.skp`). `~/Dropbox/PROJECTS/scan-to-cad/` and `~/Dropbox/PROJECTS/open-cad/` inspected superficially — no clear openSkp API/CLI entrypoint identified yet.
@@ -33,6 +33,7 @@
 - [x] Tested: `piscan import --host/--remote-root/--scan` command assembly and preflight `COMPLETE` check (unit-tested with a stubbed rsync; **not yet run against a real Pi**).
 - [ ] Untested: real Pi SSH import, partial-resume, notes/attachments conflict staging across machines.
 - [ ] Pi side: `pi/scripts/install-rsync.sh` added (installs/checks rsync >= 3.1); **not yet run on the Pi**.
+- [ ] Untested: end-to-end transfer against the real Pi; see `docs/transfer-runbook.md`.
 
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.

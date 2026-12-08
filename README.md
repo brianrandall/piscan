@@ -68,7 +68,7 @@ Early scaffold / work-in-progress.
 - Repo structure and shared contract scaffolding are in place.
 - A synthetic contract fixture exists for testing.
 - Mac `piscan` CLI now implements `verify`, `import` (local + SSH/rsync), and
-  `catalog`, with 71 passing tests. Reconstruction/Multi-Mapcher/export
+  `catalog`, with 73 passing tests. Reconstruction/Multi-Mapcher/export
   tooling is **not implemented yet**.
 - Pi capture/live-mapping is **not implemented yet** (and hardware tests are not done).
 - Pi-side rsync install/check and completed-session listing scripts exist but
@@ -93,5 +93,6 @@ The longer, machine-specific instructions/specs live in:
 - `machine-READMEs/README.md` (shared spec + data contract)
 - `machine-READMEs/README-PI.md` (Pi)
 - `machine-READMEs/README-MAC.md` (Mac)
+- `docs/transfer-runbook.md` (Mac ↔ Pi rsync/import pipeline)
 
 Those are more detailed on purpose; this root README is just the plain-English overview.
