@@ -3,16 +3,60 @@
 Mac owns: SSH/rsync import, offline reconstruction, Multi-Mapcher alignment, geometry fitting, and exports via existing openSkp + Three.js formats (see `../README.md` and `../machine-READMEs/README-MAC.md`).
 
 ## Status
-Scaffold only. No real importer/reconstruction/export implementation yet. See `../docs/status-mac.md`.
 
-## Local setup (planned)
-- Use a Python venv **outside Dropbox** (e.g. `~/.venvs/piscan-mac`).
-- Pin dependencies after verifying macOS arm64 + Python compatibility (note: system Python is 3.15.1; Open3D wheels may require an older supported Python).
-- Rsync: Homebrew rsync 3.5.2 installed (`/opt/homebrew/bin/rsync`).
+`piscan` (verify / import / catalog) is implemented and tested against the
+shared synthetic fixture. Reconstruction, Multi-Mapcher and exports are still
+scaffold-only. See `../docs/status-mac.md`.
 
-## Proposed commands (to implement; not working yet)
-- `piscan import --host <user@host> --remote-root <path> --data-root <path> [--dry-run]`
-- `piscan catalog --data-root <path>`
+## Local setup
+
+Use a Python venv **outside Dropbox**:
+
+```bash
+/opt/homebrew/bin/python3.12 -m venv ~/.venvs/piscan-mac
+~/.venvs/piscan-mac/bin/pip install -U pip
+~/.venvs/piscan-mac/bin/pip install -e './mac[test]'
+~/.venvs/piscan-mac/bin/pytest mac/tests
+```
+
+Rsync: use Homebrew rsync (`/opt/homebrew/bin/rsync`, 3.5.2). The macOS
+openrsync at `/usr/bin/rsync` is 2.6.9 and is not what imports are tested with.
+`piscan import` calls whatever `--rsync-bin` points at; make sure PATH resolves
+to the Homebrew build during transfers.
+
+## Commands (implemented)
+
+```bash
+# Verify a finalized session (schema + COMPLETE + manifest + raw-file hashes)
+piscan verify <session-dir> [--json]
+
+# Import a local session folder
+piscan import --data-root ~/piScan-data --session <session-dir>
+
+# Import over SSH/rsync from the Pi (Mac initiates; never uses --delete)
+piscan import --data-root ~/piScan-data \
+  --host scanner@piscan --remote-root /mnt/piscan-data \
+  --scan avi_redwood_initial--a1b2c3d4
+
+# Derive site catalogs from imported scans
+piscan catalog --data-root ~/piScan-data [--check]
+```
+
+Behaviour guarantees enforced by `mac/tests`:
+
+- A session is only promoted to `scans/` after schema, `COMPLETE`, manifest and
+  raw-file hash checks pass (`metadata ↔ manifest ↔ disk` cross-check).
+- Failed imports move to `.quarantine/<name>-<utc>/` with a `REPORT.txt`; they
+  never land in `scans/`.
+- Re-importing identical immutable content is a no-op. Same identity with
+  different content is quarantined rather than overwritten.
+- Local `notes.md` edits survive re-imports (mutable files are never copied over
+  an existing session).
+- `site.json` keeps previously listed sessions as `status: "archived"` instead
+  of dropping them; writes are atomic and revisions only increment on change.
+
+## Proposed commands (to implement)
+
 - `piscan reconstruct --session <uuid>`
 - `piscan align --site <uuid> [--sessions <uuid,...>]`
 - `piscan review --run <uuid>`
@@ -20,7 +64,8 @@ Scaffold only. No real importer/reconstruction/export implementation yet. See `.
 - `piscan export --site <uuid> --version <id>`
 
 ## Safety rules
+
 - Mac initiates transfers; no `--delete`; never overwrite a valid completed scan.
-- Validate manifest hashes (`shasum -a 256 -c manifest.sha256`) before promoting imports.
+- Validate manifest hashes before promoting imports.
 - Notes/attachments are mutable: never silently overwrite local edits.
 - No SketchUp Desktop / Ruby. openSkp integration must be located/reused (currently unresolved).

@@ -23,3 +23,15 @@ git status --short | head -20 || true
 echo
 echo "== fixture manifest =="
 (cd contracts/fixtures/session-synthetic && shasum -a 256 -c manifest.sha256)
+echo
+echo "== piscan mac venv =="
+VENV="$HOME/.venvs/piscan-mac"
+if [ -x "$VENV/bin/piscan" ]; then
+  "$VENV/bin/piscan" --version
+  "$VENV/bin/piscan" verify contracts/fixtures/session-synthetic --quiet && echo "verify: OK"
+  if [ -x "$VENV/bin/pytest" ]; then
+    "$VENV/bin/pytest" mac/tests -q
+  fi
+else
+  echo "MISSING: $VENV (create with python3.12 -m venv and pip install -e './mac[test]')"
+fi

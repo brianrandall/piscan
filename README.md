@@ -67,8 +67,12 @@ Early scaffold / work-in-progress.
 
 - Repo structure and shared contract scaffolding are in place.
 - A synthetic contract fixture exists for testing.
-- Mac import/reconstruction/export tooling is **not implemented yet**.
+- Mac `piscan` CLI now implements `verify`, `import` (local + SSH/rsync), and
+  `catalog`, with 71 passing tests. Reconstruction/Multi-Mapcher/export
+  tooling is **not implemented yet**.
 - Pi capture/live-mapping is **not implemented yet** (and hardware tests are not done).
+- Pi-side rsync install/check and completed-session listing scripts exist but
+  have not been run on the Pi.
 
 See:
 - `docs/status-mac.md`

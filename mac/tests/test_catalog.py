@@ -1,0 +1,125 @@
+from __future__ import annotations
+
+import json
+
+from piscan import contracts
+from piscan.catalog import build_catalogs
+from piscan.session import verify_session
+
+from conftest import FIXTURE_SITE_ID, make_session
+
+
+def scans(data_root):
+    return data_root / "scans"
+
+
+def site_documents(data_root):
+    documents = []
+    for path in sorted((data_root / "sites").glob("*/site.json")):
+        documents.append(json.loads(path.read_text(encoding="utf-8")))
+    return documents
+
+
+def test_no_sessions_produces_no_catalogs(data_root) -> None:
+    assert build_catalogs(data_root) == []
+
+
+def test_builds_valid_catalog_for_one_site(data_root) -> None:
+    make_session(scans(data_root), name="Avi Redwood")
+    make_session(
+        scans(data_root),
+        name="Avi Redwood - north",
+        session_id="e5f6a7b8-1111-4111-8111-111111111111",
+    )
+
+    results = build_catalogs(data_root)
+
+    assert len(results) == 1
+    assert results[0].site_id == FIXTURE_SITE_ID
+    assert results[0].revision == 1
+    assert results[0].session_count == 2
+    assert results[0].changed
+
+    documents = site_documents(data_root)
+    assert len(documents) == 1
+    document = documents[0]
+    assert contracts.validate("site", document) == []
+    assert document["site_name"] == "Avi Redwood"
+    assert [session["status"] for session in document["sessions"]] == [
+        "complete",
+        "complete",
+    ]
+    paths = [session["relative_path"] for session in document["sessions"]]
+    assert all(path.startswith("scans/") for path in paths)
+
+
+def test_rebuild_is_stable(data_root) -> None:
+    make_session(scans(data_root), name="Avi Redwood")
+    first = build_catalogs(data_root)[0]
+
+    second = build_catalogs(data_root)[0]
+
+    assert first.revision == second.revision == 1
+    assert second.changed is False
+
+
+def test_new_session_increments_revision(data_root) -> None:
+    make_session(scans(data_root), name="Avi Redwood")
+    build_catalogs(data_root)
+
+    make_session(
+        scans(data_root),
+        name="Avi Redwood - second",
+        session_id="e5f6a7b8-1111-4111-8111-111111111111",
+    )
+    result = build_catalogs(data_root)[0]
+
+    assert result.revision == 2
+    assert result.session_count == 2
+
+
+def test_removed_session_is_archived_not_dropped(data_root) -> None:
+    make_session(scans(data_root), name="Avi Redwood")
+    second = make_session(
+        scans(data_root),
+        name="Avi Redwood - second",
+        session_id="e5f6a7b8-1111-4111-8111-111111111111",
+    )
+    build_catalogs(data_root)
+
+    import shutil
+
+    shutil.rmtree(second)
+    result = build_catalogs(data_root)[0]
+
+    assert result.revision == 2
+    assert result.session_count == 2
+    document = site_documents(data_root)[0]
+    statuses = {
+        session["session_id"]: session["status"] for session in document["sessions"]
+    }
+    assert statuses["e5f6a7b8-1111-4111-8111-111111111111"] == "archived"
+
+
+def test_check_mode_does_not_write(data_root) -> None:
+    make_session(scans(data_root), name="Avi Redwood")
+
+    results = build_catalogs(data_root, write=False)
+
+    assert results[0].revision == 1
+    assert site_documents(data_root) == []
+
+
+def test_catalog_works_with_imported_sessions(data_root, session_dir) -> None:
+    from piscan.importer import import_session
+
+    imported = import_session(data_root=data_root, session=session_dir)
+    assert verify_session(imported.destination).ok
+
+    result = build_catalogs(data_root)[0]
+
+    assert result.session_count == 1
+    document = site_documents(data_root)[0]
+    assert document["sessions"][0]["relative_path"] == (
+        f"scans/{imported.destination.name}"
+    )

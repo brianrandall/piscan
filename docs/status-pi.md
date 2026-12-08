@@ -16,6 +16,8 @@
 - [x] Scaffolding: `pi/` directory skeleton created in shared repo (Mac-side).
 - [ ] Untested: Pi config/service scripts on actual Pi OS.
 - [ ] Untested: shared contract v1 validation on Pi.
+- [x] Mac-side: `pi/scripts/install-rsync.sh` (installs/checks rsync >= 3.1, idempotent). **Not yet run on the Pi.**
+- [x] Mac-side: `pi/scripts/list-completed.py` (read-only, shell-safe completed-session listing for Mac import). **Not yet run on the Pi.**
 
 ### Capture / mapping
 - [ ] Untested: SDK2 integration (no L2 hardware yet).
