@@ -1,0 +1,69 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+*.code-workspace
+
+# Secrets / local config (keep examples only)
+.env
+.env.*
+*.local.toml
+config.toml
+**/config.local.toml
+**/secrets.*
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / web
+node_modules/
+dist/
+build/
+.next/
+.turbo/
+
+# Build / native
+CMakeFiles/
+CMakeCache.txt
+cmake-build-*/
+compile_commands.json
+
+# Runtime data (NEVER commit scan data; keep outside repo by default)
+# Default Mac data root: ~/piScan-data
+/piScan-data/
+/data/
+*.pcap
+*.pcapng
+*.bag
+*.mcap
+*.ply
+*.pcd
+*.las
+*.laz
+*.e57
+*.glb
+*.skp
+
+# Allow small fixtures/samples under contracts and samples
+!contracts/fixtures/**
+!samples/**
+
+# Logs / temp
+*.log
+logs/
+tmp/
+.incoming/
+derived/

@@ -1,0 +1,41 @@
+# piScan Pi configuration (example)
+# Copy to a LOCAL, NON-COMMITTED path on the Pi and edit. Do not store secrets in the repo.
+
+[paths]
+# Bench test root (explicit). Field root should be SSD mount by UUID.
+data_root = "/home/scanner/piscan-test-data"
+# Field example:
+# data_root = "/mnt/piscan-data"
+
+[device]
+hostname = "piscan"
+user = "scanner"
+
+[sensor]
+# Provisional L2 defaults (VERIFY against actual firmware/SDK before use)
+sensor_ip = "192.168.1.62"
+host_ip = "192.168.1.2"
+sensor_port = 6101
+host_port = 6201
+# Dedicated sensor Ethernet interface name (verify on Pi)
+interface = "eth0"
+
+[recording]
+source = "synthetic" # synthetic|replay|live
+simulation = true
+raw_packets = true
+raw_decoded = true
+
+[preview]
+enabled = true
+voxel_size_m = 0.05
+max_points = 500000
+publish_hz = 5
+
+[api]
+bind = "127.0.0.1"
+port = 8787
+
+[ui]
+kiosk = false
+touchscreen = false

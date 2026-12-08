@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "site_id": "11223344-2222-4222-8222-222222222222",
+  "site_name": "Avi Redwood - initial",
+  "anchor_session_id": "a1b2c3d4-1111-4111-8111-111111111111",
+  "created_utc": "2026-12-01T20:00:00Z",
+  "revision": 1,
+  "sessions": [
+    {
+      "session_id": "a1b2c3d4-1111-4111-8111-111111111111",
+      "relative_path": "scans/avi_redwood_initial--a1b2c3d4",
+      "name": "Avi Redwood - initial",
+      "created_utc": "2026-12-01T20:00:00Z",
+      "status": "complete"
+    }
+  ]
+}

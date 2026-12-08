@@ -1,0 +1,34 @@
+# piScan Mac configuration (example)
+# Copy to a LOCAL, NON-COMMITTED path and edit. Do not store secrets in the repo.
+
+[paths]
+# Mac data root (outside source control). Default recommended by README:
+data_root = "/Users/YOUR_USER/piScan-data"
+# Optional: external deps (Multi-Mapcher clone, containers, etc.)
+deps_dir = "/Users/YOUR_USER/piScan-deps"
+
+[import]
+# Pi SSH target used by Mac-initiated rsync imports (Tailscale recommended)
+pi_host = "scanner@piscan"          # CHANGE ME (real user@host / MagicDNS / tailnet IP)
+pi_data_root = "/mnt/piscan-data"   # Pi SSD mount (bench may use ~/piscan-test-data)
+rsync_bin = "/opt/homebrew/bin/rsync"
+ssh_bin = "/usr/bin/ssh"
+shasum_bin = "/usr/bin/shasum"
+
+[reconstruction]
+# Default to simulation/fixture mode until real L2 captures exist
+default_source = "synthetic" # synthetic|replay|live-import
+units_internal = "m"
+
+[openskp]
+# MUST be set to the existing openSkp integration entrypoint once located.
+# No SketchUp Desktop/Ruby. Leave unset until verified.
+enabled = false
+# command = "..."
+# notes = "Record units/origin/axis expectations in docs/status-mac.md"
+
+[multimapcher]
+# Upstream Multi-Mapcher is a separate pinned GPL-3.0 backend (Linux container/VM).
+enabled = false
+# repo_dir = "/Users/YOUR_USER/piScan-deps/multi-mapcher"
+# container_image = "..."

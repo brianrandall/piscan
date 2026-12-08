@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3d4-1111-4111-8111-111111111111",
+  "site_id": "11223344-2222-4222-8222-222222222222",
+  "name": "Avi Redwood - initial",
+  "created_utc": "2026-12-01T20:00:00Z",
+  "started_utc": "2026-12-01T20:01:00Z",
+  "ended_utc": "2026-12-01T20:15:30Z",
+  "linked_session_ids": [],
+  "source": "synthetic",
+  "device": { "model": "Unitree L2 (simulated)", "serial": "SIM-0001" },
+  "firmware": "sim-0",
+  "driver_version": "piscan-pi-0.0.0",
+  "calibration": { "extrinsics": "identity", "notes": "fixture only" },
+  "frames": { "map": "map", "sensor": "lidar", "imu": "imu" },
+  "units": "m",
+  "timebase": { "sensor_clock": "sim_ns", "host_clock": "utc" },
+  "point_count": 1200,
+  "imu_count": 6000,
+  "packet_gaps": 0,
+  "status": "complete",
+  "raw_format": "piscan-sim-v1",
+  "raw_files": [
+    { "path": "raw/scan.bin", "sha256": "TBD_COMPUTED_BY_FIXTURE_GENERATOR", "bytes": 0, "content_type": "application/octet-stream" }
+  ]
+}

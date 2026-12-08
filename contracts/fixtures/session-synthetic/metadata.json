@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "session_id": "a1b2c3d4-1111-4111-8111-111111111111",
+  "site_id": "11223344-2222-4222-8222-222222222222",
+  "name": "Avi Redwood - initial (synthetic fixture)",
+  "created_utc": "2026-12-01T20:00:00Z",
+  "started_utc": "2026-12-01T20:01:00Z",
+  "ended_utc": "2026-12-01T20:01:05Z",
+  "linked_session_ids": [],
+  "source": "synthetic",
+  "device": {
+    "model": "sim",
+    "serial": "SIM-0001"
+  },
+  "firmware": "sim-0",
+  "driver_version": "fixture-0",
+  "calibration": {
+    "note": "synthetic fixture"
+  },
+  "frames": {
+    "map": "map",
+    "sensor": "lidar",
+    "imu": "imu"
+  },
+  "units": "m",
+  "timebase": {
+    "sensor_clock": "sim_ns",
+    "host_clock": "utc"
+  },
+  "point_count": 3,
+  "imu_count": 3,
+  "packet_gaps": 0,
+  "status": "complete",
+  "raw_format": "piscan-sim-v1",
+  "raw_files": [
+    {
+      "path": "raw/scan.bin",
+      "sha256": "f34987c793b518421d9ef9f210dec77262ef56aaf23b546bf730ab17dc85b571",
+      "bytes": 28,
+      "content_type": "application/octet-stream"
+    }
+  ]
+}
