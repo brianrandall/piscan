@@ -18,6 +18,12 @@
   -webkit-tap-highlight-color: transparent;
 }
 
+/* `hidden` must win over a layout display rule (.row is a grid, the recording
+   bar is a flex box), or an "hidden" element still renders. */
+[hidden] {
+  display: none !important;
+}
+
 html,
 body {
   height: 100%;
@@ -395,10 +401,6 @@ label.check {
   color: var(--text);
   font-size: 13.5px;
   cursor: pointer;
-}
-
-label.check[hidden] {
-  display: none;
 }
 
 label.check input {

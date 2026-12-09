@@ -274,3 +274,25 @@ def test_non_frames_payload_is_reported_clearly(server, data_root) -> None:
     message = json.loads(body)["error"]
     assert "scan.bin" in message
     assert "piscan-frames-v1" in message
+
+
+def test_ui_has_the_capture_controls(server) -> None:
+    """The header must offer Stop & save, and switching panes must hide them.
+
+    The CSS rule matters: `.row`/`.recording` set a display, which overrides the
+    `hidden` attribute unless it is forced.
+    """
+
+    _, _, html = raw_get(server + "/")
+    assert b'id="stopScan"' in html
+    assert b'id="abortScan"' in html
+    assert b'id="recordingBar"' in html
+    assert b'id="syntheticRow"' in html
+
+    _, _, css = raw_get(server + "/app.css")
+    assert b"[hidden]" in css
+    assert b"display: none !important" in css
+
+    _, _, js = raw_get(server + "/app.js")
+    assert b"/captures" in js
+    assert b"stopCapture" in js

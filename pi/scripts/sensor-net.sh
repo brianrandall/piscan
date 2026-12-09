@@ -139,7 +139,8 @@ NMCLI_ARGS=(
 if [ "$MODE" = "plan" ]; then
   echo
   echo "# commands that would run:"
-  printf 'nmcli %q ' "${NMCLI_ARGS[@]}"
+  printf 'nmcli'
+  printf ' %q' "${NMCLI_ARGS[@]}"
   echo
   echo "# then: nmcli connection up ${PROFILE}"
   exit 1
