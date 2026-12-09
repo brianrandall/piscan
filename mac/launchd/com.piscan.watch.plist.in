@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.piscan.watch</string>
+
+  <!-- Poll the Pi for completed sessions and import them. -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>@PISCAN@</string>
+    <string>watch</string>
+    <string>--data-root</string>
+    <string>@DATA_ROOT@</string>
+    <string>--host</string>
+    <string>@HOST@</string>
+    <string>--remote-root</string>
+    <string>@REMOTE_ROOT@</string>
+    <string>--remote-script</string>
+    <string>@REMOTE_SCRIPT@</string>
+    <string>--rsync-bin</string>
+    <string>@RSYNC_BIN@</string>
+    <string>--interval</string>
+    <string>@INTERVAL@</string>
+    <string>--max-interval</string>
+    <string>@MAX_INTERVAL@</string>
+  </array>
+
+  <key>RunAtLoad</key>
+  <true/>
+  <!-- Restart a crashed watcher, but do not fight a deliberate stop. -->
+  <key>KeepAlive</key>
+  <dict>
+    <key>SuccessfulExit</key>
+    <false/>
+  </dict>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+
+  <key>WorkingDirectory</key>
+  <string>@REPO@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>@PATH@</string>
+  </dict>
+
+  <key>StandardOutPath</key>
+  <string>@LOG@</string>
+  <key>StandardErrorPath</key>
+  <string>@LOG@</string>
+</dict>
+</plist>

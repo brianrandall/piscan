@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .catalog import build_catalogs
 from .importer import import_session
+from .pull import DEFAULT_REMOTE_SCRIPT, PullError, pull_completed, watch_completed
 from .session import verify_session
 
 
@@ -137,6 +138,153 @@ def _cmd_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def _pull_payload(result) -> dict:
+    return {
+        "status": "ok" if result.ok else "failed",
+        "dry_run": result.dry_run,
+        "imported": result.imported,
+        "present": result.present,
+        "would_import": result.would_import,
+        "skipped_quarantined": [
+            {"folder": folder, "reason": reason}
+            for folder, reason in result.skipped_quarantined
+        ],
+        "quarantined": [
+            {"folder": folder, "errors": errors}
+            for folder, errors in result.quarantined
+        ],
+        "errors": result.errors,
+        "catalog": [
+            {
+                "site_id": catalog.site_id,
+                "site_dir": str(catalog.site_dir),
+                "revision": catalog.revision,
+                "changed": catalog.changed,
+                "sessions": catalog.session_count,
+            }
+            for catalog in result.catalog
+        ],
+        "catalog_error": result.catalog_error,
+    }
+
+
+def _cmd_pull(args: argparse.Namespace) -> int:
+    try:
+        result = pull_completed(
+            data_root=args.data_root,
+            host=args.host,
+            remote_root=args.remote_root,
+            rsync_bin=args.rsync_bin,
+            ssh_bin=args.ssh_bin,
+            remote_script=args.remote_script,
+            contracts_root=args.contracts,
+            dry_run=args.dry_run,
+            retry_quarantined=args.retry_quarantined,
+            catalog=not args.no_catalog,
+        )
+    except PullError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(_pull_payload(result), indent=2))
+        return 0 if result.ok else 1
+
+    for folder in result.imported:
+        print(f"IMPORTED  {folder}")
+    for folder in result.would_import:
+        print(f"WOULD IMPORT  {folder}")
+    for folder, reason in result.skipped_quarantined:
+        print(f"SKIPPED   {folder}  (previously quarantined: {reason})")
+    for folder, errors in result.quarantined:
+        print(f"QUARANTINED  {folder}")
+        for error in errors:
+            print(f"  ERROR {error}")
+    for error in result.errors:
+        print(f"ERROR {error}")
+    for catalog in result.catalog:
+        if catalog.changed:
+            print(
+                f"CATALOG   {catalog.site_dir.name}  revision={catalog.revision}  "
+                f"sessions={catalog.session_count}"
+            )
+    if result.catalog_error:
+        print(f"ERROR catalog: {result.catalog_error}")
+
+    if result.present:
+        print(f"UNCHANGED {len(result.present)} session(s) already on the Mac")
+    if not (result.imported or result.would_import or result.quarantined or result.errors):
+        print("UP TO DATE  no new completed sessions on the Pi")
+
+    return 0 if result.ok else 1
+
+
+def _watch_reporter(*, as_json: bool):
+    def report(event: dict) -> None:
+        if as_json:
+            print(json.dumps(event), flush=True)
+            return
+
+        clock = str(event.get("at", ""))[11:19] or "--:--:--"
+        if event["status"] == "unreachable":
+            print(
+                f"{clock}  unreachable  {event['error']}  "
+                f"(retry in {event['next_delay']:.0f}s)",
+                flush=True,
+            )
+            return
+
+        details = [f"{event['present'] + len(event['imported'])} on the Mac"]
+        if event["imported"]:
+            details.insert(0, f"imported {len(event['imported'])}")
+            details.extend(event["imported"])
+        if event["would_import"]:
+            details.append(f"would import {', '.join(event['would_import'])}")
+        if event["skipped_quarantined"]:
+            details.append(f"skipped {len(event['skipped_quarantined'])} quarantined")
+        if event["quarantined"]:
+            details.append(f"quarantined {', '.join(event['quarantined'])}")
+        if event["errors"]:
+            details.append(f"errors: {'; '.join(event['errors'])}")
+        if event["catalog_error"]:
+            details.append(f"catalog error: {event['catalog_error']}")
+        if not event["imported"] and not event["would_import"]:
+            details.append("nothing new")
+        print(f"{clock}  ok           {'  '.join(details)}", flush=True)
+
+    return report
+
+
+def _cmd_watch(args: argparse.Namespace) -> int:
+    if args.interval <= 0:
+        print("ERROR --interval must be greater than zero", file=sys.stderr)
+        return 2
+    if args.max_interval < args.interval:
+        print("ERROR --max-interval must be at least --interval", file=sys.stderr)
+        return 2
+
+    try:
+        watch_completed(
+            interval=args.interval,
+            max_interval=args.max_interval,
+            on_event=_watch_reporter(as_json=args.json),
+            data_root=args.data_root,
+            host=args.host,
+            remote_root=args.remote_root,
+            rsync_bin=args.rsync_bin,
+            ssh_bin=args.ssh_bin,
+            remote_script=args.remote_script,
+            contracts_root=args.contracts,
+            dry_run=args.dry_run,
+            retry_quarantined=args.retry_quarantined,
+            catalog=not args.no_catalog,
+        )
+    except KeyboardInterrupt:
+        print("stopped", file=sys.stderr)
+        return 0
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="piscan",
@@ -179,6 +327,62 @@ def build_parser() -> argparse.ArgumentParser:
     )
     catalog.add_argument("--json", action="store_true")
     catalog.set_defaults(func=_cmd_catalog)
+
+    def add_pull_arguments(sub: argparse.ArgumentParser) -> None:
+        sub.add_argument("--data-root", type=Path, required=True)
+        sub.add_argument("--host", required=True, help="SSH target, e.g. piscan")
+        sub.add_argument(
+            "--remote-root", required=True, help="Pi data root, e.g. /mnt/piscan-data"
+        )
+        sub.add_argument(
+            "--remote-script",
+            default=DEFAULT_REMOTE_SCRIPT,
+            help=f"remote lister (default: {DEFAULT_REMOTE_SCRIPT})",
+        )
+        sub.add_argument("--rsync-bin", default="rsync")
+        sub.add_argument("--ssh-bin", default="ssh")
+        sub.add_argument(
+            "--contracts", type=Path, help="path to contracts/ (default: repo)"
+        )
+        sub.add_argument(
+            "--dry-run", action="store_true", help="report new sessions without importing"
+        )
+        sub.add_argument(
+            "--retry-quarantined",
+            action="store_true",
+            help="retry sessions recorded as quarantined by an earlier pull",
+        )
+        sub.add_argument(
+            "--no-catalog", action="store_true", help="do not rebuild site catalogs"
+        )
+
+    pull = subparsers.add_parser(
+        "pull",
+        help="import every completed Pi session the Mac does not have yet",
+    )
+    add_pull_arguments(pull)
+    pull.add_argument("--json", action="store_true")
+    pull.set_defaults(func=_cmd_pull)
+
+    watch = subparsers.add_parser(
+        "watch",
+        help="poll the Pi and import new completed sessions as they appear",
+    )
+    add_pull_arguments(watch)
+    watch.add_argument(
+        "--interval",
+        type=float,
+        default=15.0,
+        help="seconds between polls while the Pi is reachable (default: 15)",
+    )
+    watch.add_argument(
+        "--max-interval",
+        type=float,
+        default=120.0,
+        help="backoff ceiling in seconds when the Pi is unreachable (default: 120)",
+    )
+    watch.add_argument("--json", action="store_true", help="one JSON object per poll")
+    watch.set_defaults(func=_cmd_watch)
 
     return parser
 

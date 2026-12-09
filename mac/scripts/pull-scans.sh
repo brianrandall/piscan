@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# DEPRECATED: superseded by `piscan pull` / `piscan import` (mac/piscan/pull.py).
+# Kept for reference only; it stages a single session and never promotes it.
+#
 # piScan Mac-side staged import helper (SCAFFOLD / DRY-RUN oriented).
 # Mac initiates transfer from Pi over SSH/rsync. Never deletes source data.
 # This script is intentionally conservative and NOT a full importer.

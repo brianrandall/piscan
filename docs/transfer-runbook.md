@@ -151,6 +151,38 @@ What happens:
 5. On failure, quarantine under `.quarantine/<name>-<utc>/` with `REPORT.txt`.
    The Pi source is never touched.
 
+### 3a. Pull everything new (one pass)
+
+```bash
+piscan pull --data-root ~/piScan-data \
+  --host piscan --remote-root /home/brain/piscan-test-data
+```
+
+`pull` runs `list-completed.py --complete --json` over SSH, diffs the answer
+against `scans/` (by `session_id`, then folder name), imports each new session
+through the same staging/verify/quarantine path, and rebuilds the catalog only
+when something was imported. `--dry-run` lists what it would do;
+`--retry-quarantined` clears a remembered failure.
+
+A session that fails verification is recorded in `<data-root>/.pull-state.json`
+so `watch` does not rsync and quarantine it on every poll. Fix the cause, then
+re-try it explicitly.
+
+### 3b. Watch in the background (launchd)
+
+```bash
+mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
+mac/scripts/install-agent.sh --check
+mac/scripts/install-agent.sh --uninstall
+tail -f ~/Library/Logs/piScan/watch.log
+```
+
+The agent runs `piscan watch` as the logged-in user: a poll every 15 s, backing
+off to 120 s while the Pi is unreachable, and a catalog rebuild after each new
+import. It is a per-user LaunchAgent — no root daemon, no listener, and no
+change on the Pi. While the Mac is asleep or logged out, sessions simply wait on
+the Pi and are pulled on wake.
+
 ## 4. Build the site catalog
 
 ```bash
@@ -183,3 +215,5 @@ Re-run the import: it must print `UNCHANGED` and leave exactly one scan folder.
 | `remote session is missing COMPLETE` | Scan still recording / finalize did not run. Do not import in-progress sessions. |
 | `QUARANTINED ... hash mismatch` | Transfer corruption or the source changed after finalization. Re-pull; never hand-edit a completed session. |
 | `refusing to sync: Pi checkout has uncommitted changes` | Something edited the Pi copy. Inspect with `ssh piscan 'git -C Documents/piScan status'`; sync with `--force` only after review. |
+| `unreachable ... retry in 30s` in the watcher log | The Pi is off/asleep or Tailscale is down. Safe: sessions stay on the Pi and are pulled when it returns. |
+| The Mac is not importing anything | `mac/scripts/install-agent.sh --check`; tail `~/Library/Logs/piScan/watch.log`; or run `piscan pull ... --dry-run` by hand. |

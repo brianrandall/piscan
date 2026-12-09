@@ -23,6 +23,10 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 "Tested" means it ran on the Pi and its output was accepted by the Mac
 verifier and importer. Nothing involving the L2 sensor has been run.
 
+The Mac polls `scripts/list-completed.py` with `piscan pull` / `piscan watch`
+(launchd on the Mac) and imports completed sessions itself. The Pi still never
+pushes, and no Mac-side state is written here.
+
 ## Recording a session
 
 `piscan-pi record` reads `pi/config.toml` (gitignored, machine-local) for its

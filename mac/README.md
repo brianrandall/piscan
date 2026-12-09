@@ -4,9 +4,9 @@ Mac owns: SSH/rsync import, offline reconstruction, Multi-Mapcher alignment, geo
 
 ## Status
 
-`piscan` (verify / import / catalog) is implemented and tested against the
-shared synthetic fixture. Reconstruction, Multi-Mapcher and exports are still
-scaffold-only. See `../docs/status-mac.md`.
+`piscan` (verify / import / pull / watch / catalog) is implemented and tested
+against the shared synthetic fixture and the real Pi. Reconstruction,
+Multi-Mapcher and exports are still scaffold-only. See `../docs/status-mac.md`.
 
 ## Local setup
 
@@ -38,6 +38,19 @@ piscan import --data-root ~/piScan-data \
   --host piscan --remote-root /home/brain/piscan-test-data \
   --scan avi_redwood_initial--a1b2c3d4
 
+# Import every completed session the Mac does not have yet (one pass)
+piscan pull --data-root ~/piScan-data --host piscan \
+  --remote-root /home/brain/piscan-test-data [--dry-run] [--json]
+
+# Keep polling, importing and cataloging; backs off when the Pi is away
+piscan watch --data-root ~/piScan-data --host piscan \
+  --remote-root /home/brain/piscan-test-data --interval 15
+
+# Run `piscan watch` as a per-user launchd agent (starts at login)
+mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
+mac/scripts/install-agent.sh --check
+mac/scripts/install-agent.sh --uninstall
+
 # Derive site catalogs from imported scans
 piscan catalog --data-root ~/piScan-data [--check]
 
@@ -57,6 +70,10 @@ Behaviour guarantees enforced by `mac/tests`:
   an existing session).
 - `site.json` keeps previously listed sessions as `status: "archived"` instead
   of dropping them; writes are atomic and revisions only increment on change.
+- `pull`/`watch` import only sessions the Pi marks completed, match local
+  sessions by `session_id` (falling back to folder), and never delete or
+  overwrite anything. A known-bad session is remembered in `.pull-state.json`
+  so polling cannot re-quarantine it forever (`--retry-quarantined` re-tries).
 
 ## Proposed commands (to implement)
 

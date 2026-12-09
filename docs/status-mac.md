@@ -2,7 +2,7 @@
 
 **Machine:** Mac (M1 Pro / Apple Silicon), macOS 15.7.9 (arm64)
 **Workspace:** `/Users/brianrandall/Dropbox/PROJECTS/piScan`
-**Date:** 2026-12-07
+**Date:** 2026-12-09
 **Role:** Mac owns offline processing, imports, Multi-Mapcher, site datum, and openSkp/Three.js exports (per README-MAC.md).
 
 ## Inventory (tested)
@@ -12,12 +12,22 @@
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
-- [x] **81 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
+- [x] **92 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
   package adds 80 more (`PYTHONPATH=pi pytest pi/tests`).
 
-## OpenSkp / SketchUp integration (UNRESOLVED)
-- [ ] **Existing openSkp integration code not yet located.** Found only sample `.skp` files at `~/Dropbox/PROJECTS/open-cad/skp_import/` (`MCPtest.skp`, `trumans-house.skp`). `~/Dropbox/PROJECTS/scan-to-cad/` and `~/Dropbox/PROJECTS/open-cad/` inspected superficially — no clear openSkp API/CLI entrypoint identified yet.
-- Blocker for: claiming/generating real `.skp` exports. Must reuse existing openSkp integration (no SketchUp Desktop/Ruby). Next: locate actual openSkp tool/API in existing projects and record entrypoint + units/origin expectations.
+## OpenSkp / SketchUp integration (located; exporter deferred)
+- [x] **Located:** `openskp` **1.3.0** (`pip show openskp`) in
+  `~/Dropbox/PROJECTS/BIMSKP/venv`, Python `>=3.10`, depends on numpy/trimesh/
+  shapely. It publishes `SkpBuilder` (`add_face`, `add_group`, `add_material`,
+  `add_layer`, `add_instance`, `save`). Units are **inches**
+  (`INCHES_TO_M = 0.0254`), so any exporter must convert metres explicitly.
+  The loose `BIMSKP/*.py` scripts are rough prior art, not the API.
+- [ ] **Deferred by user decision until real L2 scans exist.** A site has no
+  geometry yet (`site.json` is a membership record), and real frames will carry
+  no poses until LIO runs, so a combined model cannot be built honestly today.
+  Plan on resume: voxel point-cloud proxy under `sites/<slug>/exports/`, with a
+  mesh backend behind the same interface later.
+- [ ] Untested: any `.skp` output (no exporter written yet).
 
 ## Checklist (tested / simulated / untested)
 
@@ -64,6 +74,25 @@
 - [ ] Untested: real L2 capture, sustained capture throughput, touch input on
   real hardware.
 
+### Auto-import (`pull` / `watch`)
+- [x] Tested: `piscan pull` lists completed sessions with the read-only Pi helper
+  over SSH (arguments quoted; names are never shell-interpolated), diffs by
+  `session_id` then folder, imports only new sessions through the normal
+  staging/verify/quarantine path, and rebuilds the catalog. A second pass is
+  `UNCHANGED`.
+- [x] Tested: `piscan watch` polls every 15 s, backs off to 120 s when SSH
+  fails, and resets on recovery (`mac/tests/test_pull.py`, 11 tests).
+- [x] Tested: known-bad sessions are recorded in `.pull-state.json` and skipped
+  by later polls (`--retry-quarantined` re-tries), so polling cannot rsync and
+  re-quarantine the same payload forever.
+- [x] Tested end to end: the launchd agent `com.piscan.watch` imported a session
+  created through the Pi's tailnet API (`avi_redwood_watch_test--0543a6aa`)
+  within ~15 s, verified it, and cataloged it as
+  `avi_redwood_watch_test--b7931a65`.
+- [ ] Untested: restart across a Mac logout/reboot (the agent is per-user and
+  was not observed across a logout), and Mac sleep (expected: polls resume on
+  wake; sessions simply queue on the Pi).
+
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.
 
@@ -81,7 +110,10 @@
 - Dropbox + Git: repo is initialized inside Dropbox (per user request). README warns not to use Dropbox as a live Git DB; avoid simultaneous Git operations across machines on this copy.
 - No Pi hardware/L2 data yet; all capture/mapping work must be labeled simulated/fixture until physically tested.
 - `piscan import` resolves `rsync` from PATH. Confirm it resolves to `/opt/homebrew/bin/rsync` (3.5.2) before real transfers.
-- Pi access: `ssh piscan` uses `~/.ssh/piscan_ed25519`. The Pi's LAN port 22 is filtered; SSH goes over Tailscale, whose ACL uses **check mode** — approve the login URL when prompted. LAN IP 192.168.50.211 responds to ping but not SSH.
+- Pi access: `ssh piscan` uses `~/.ssh/piscan_ed25519`. The Pi's LAN port 22 is filtered; SSH goes over Tailscale. Tailscale SSH is set to **accept** for this account so unattended rsync/import works. LAN IP 192.168.50.211 responds to ping but not SSH.
+- The launchd agent `com.piscan.watch` runs only while the user is logged in
+  (`~/Library/Logs/piScan/watch.log`). It is a per-user LaunchAgent; there is no
+  root daemon and no listener on the Mac.
 - Pi checkout lives at `/home/brain/Documents/piScan` (user-chosen). It has no GitHub deploy key, so source is pushed with `mac/scripts/sync-to-pi.sh` (one-way, no `--delete`, refuses a dirty Pi checkout).
 
 ## Next commands (planned)
@@ -91,5 +123,8 @@ piscan verify contracts/fixtures/session-synthetic
 piscan import --data-root ~/piScan-data --host piscan \
   --remote-root /home/brain/piscan-test-data --scan <folder> --json
 piscan catalog --data-root ~/piScan-data
+piscan pull --data-root ~/piScan-data --host piscan \
+  --remote-root /home/brain/piscan-test-data
+mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
 mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 ```
