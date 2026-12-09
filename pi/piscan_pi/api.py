@@ -13,6 +13,7 @@ Pages (served from ``piscan_pi/ui/``)::
 Data::
 
     GET  /health                        version, data root, free space
+    GET  /projects                      sessions grouped by site_id (UI projects)
     GET  /sessions[?complete=1]         list sessions (incl. still-recording)
     GET  /sessions/<folder>             one session: metadata + verification
     GET  /sessions/<folder>/points      PSCNPTS1 binary point sample
@@ -153,6 +154,78 @@ def _list_sessions(data_root: Path, *, complete_only: bool) -> list[dict]:
                 )
 
     return rows
+
+
+def _list_projects(data_root: Path) -> list[dict]:
+    """Group completed sessions into projects (one per ``site_id``).
+
+    The Pi has no ``site.json`` — that catalog is Mac-derived — so a project is
+    simply the set of sessions sharing a ``site_id``. A project exists because
+    scans exist; there is nothing to create up front.
+    """
+
+    groups: dict[str, list[dict]] = {}
+
+    scans = data_root / "scans"
+    if not scans.is_dir():
+        return []
+
+    for entry in sorted(scans.iterdir(), key=lambda item: item.name):
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        metadata_path = entry / "metadata.json"
+        if not metadata_path.is_file():
+            continue
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if not isinstance(metadata, dict):
+            continue
+
+        site_id = metadata.get("site_id")
+        if not isinstance(site_id, str) or not site_id:
+            continue
+
+        points = metadata.get("point_count")
+        groups.setdefault(site_id, []).append(
+            {
+                "folder": entry.name,
+                "name": metadata.get("name"),
+                "created_utc": metadata.get("created_utc"),
+                "source": metadata.get("source"),
+                "points": points if isinstance(points, int) else 0,
+                "verified": (metadata.get("status") == "complete")
+                and (entry / "COMPLETE").is_file(),
+            }
+        )
+
+    projects: list[dict] = []
+    for site_id, sessions in groups.items():
+        sessions.sort(
+            key=lambda row: (str(row["created_utc"] or ""), row["folder"])
+        )
+        first = sessions[0]
+        latest = sessions[-1]
+        projects.append(
+            {
+                "site_id": site_id,
+                "name": first["name"] or first["folder"],
+                "sessions": len(sessions),
+                "points": sum(row["points"] for row in sessions),
+                "created_utc": first["created_utc"],
+                "last_utc": latest["created_utc"],
+                "folder": latest["folder"],
+                "source": latest["source"],
+                "verified": all(row["verified"] for row in sessions),
+            }
+        )
+
+    projects.sort(
+        key=lambda project: (str(project["last_utc"] or ""), project["site_id"]),
+        reverse=True,
+    )
+    return projects
 
 
 def _resolve_session(data_root: Path, folder: object) -> Path | None:
@@ -425,6 +498,16 @@ class Handler(BaseHTTPRequestHandler):
 
         if parts == ["captures"]:
             self._send(200, self.state.captures.status().as_dict())  # type: ignore[union-attr]
+            return
+
+        if parts == ["projects"]:
+            self._send(
+                200,
+                {
+                    "data_root": str(self.state.data_root),
+                    "projects": _list_projects(self.state.data_root),
+                },
+            )
             return
 
         if parts == ["sessions"]:

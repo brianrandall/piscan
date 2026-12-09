@@ -296,3 +296,17 @@ def test_ui_has_the_capture_controls(server) -> None:
     _, _, js = raw_get(server + "/app.js")
     assert b"/captures" in js
     assert b"stopCapture" in js
+
+
+def test_ui_starts_on_the_project_chooser(server) -> None:
+    _, _, html = raw_get(server + "/")
+    assert b'id="chooser"' in html
+    assert b'id="newProjectBtn"' in html
+    assert b">New project<" in html
+    assert b'id="openProjectBtn"' in html
+    assert b'id="projectChip"' in html
+
+    _, _, js = raw_get(server + "/app.js")
+    assert b"/projects" in js
+    assert b"openProject" in js
+    assert b"showChooser" in js

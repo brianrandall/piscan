@@ -7,12 +7,16 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   health: null,
-  sessions: [],
-  selected: null,   // folder name
-  detail: null,     // {session, verification}
+  sessions: [],      // rows shown for the open project
+  allSessions: [],   // every session the Pi has
+  projects: [],
+  project: null,     // {site_id, name, sessions, ...}
+  selected: null,    // folder name
+  detail: null,      // {session, verification}
   source: "synthetic",
   busy: false,
-  capture: null,    // last /captures status
+  newProject: false, // the dialog is creating a project
+  capture: null,     // last /captures status
   captureTimer: null,
 };
 
@@ -101,6 +105,9 @@ function renderSessions() {
   const list = $("sessions");
   list.replaceChildren();
   $("empty").hidden = state.sessions.length > 0;
+  $("empty").textContent = state.project
+    ? "No scans in this project yet. Tap “New scan”."
+    : "No sessions yet. Tap “New scan”.";
 
   for (const row of state.sessions) {
     const item = document.createElement("li");
@@ -145,7 +152,23 @@ async function loadSessions({ quiet = false } = {}) {
   if (state.busy && !quiet) return;
   try {
     const payload = await api("/sessions");
-    state.sessions = payload.sessions || [];
+    let rows = payload.sessions || [];
+
+    // A session still being written has no metadata yet, so the listing cannot
+    // know its site. The capture does, so the live row joins the open project.
+    const live = state.capture;
+    if (live && live.state === "recording") {
+      rows = rows.map((row) =>
+        row.in_progress && row.folder === live.folder
+          ? { ...row, site_id: live.site_id, name: live.name || row.name }
+          : row,
+      );
+    }
+
+    state.allSessions = rows;
+    state.sessions = state.project
+      ? rows.filter((row) => row.site_id === state.project.site_id)
+      : rows;
     renderSessions();
     if (!quiet) await loadHealth();
   } catch (error) {
@@ -154,12 +177,110 @@ async function loadSessions({ quiet = false } = {}) {
 }
 
 // --------------------------------------------------------------------------
+// projects (a project is the set of scans sharing one site_id)
+// --------------------------------------------------------------------------
+
+function showChooser() {
+  state.project = null;
+  state.selected = null;
+  $("projectChip").hidden = true;
+  $("chooser").hidden = false;
+  $("chooserChoices").hidden = false;
+  $("projectPicker").hidden = true;
+  $("chooserSub").textContent = "Start a new project, or open one you already scanned.";
+  if (location.hash) history.replaceState(null, "", location.pathname);
+}
+
+async function showProjectPicker() {
+  $("chooserChoices").hidden = true;
+  $("projectPicker").hidden = false;
+  $("chooserSub").textContent = "Opening a project loads its scans.";
+  await loadProjects();
+}
+
+async function loadProjects() {
+  try {
+    const payload = await api("/projects");
+    state.projects = payload.projects || [];
+  } catch (error) {
+    state.projects = [];
+    setStatus("bad", error.message.slice(0, 60));
+  }
+  renderProjects();
+}
+
+function renderProjects() {
+  const list = $("projects");
+  list.replaceChildren();
+  $("noProjects").hidden = state.projects.length > 0;
+
+  for (const project of state.projects) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "session";
+    button.dataset.siteId = project.site_id;
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = project.name || project.site_id.slice(0, 8);
+    button.append(name);
+
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    const bits = [`${project.sessions} scan${project.sessions === 1 ? "" : "s"}`];
+    if (project.points) bits.push(`${count(project.points)} pts`);
+    const when = elapsed(project.last_utc);
+    if (when) bits.push(when);
+    sub.textContent = bits.join(" · ");
+    button.append(sub);
+
+    button.addEventListener("click", () => openProject(project));
+    item.append(button);
+    list.append(item);
+  }
+}
+
+async function openProject(project) {
+  if (!project) return;
+  state.project = project;
+  state.allSessions = state.allSessions || [];
+
+  $("chooser").hidden = true;
+  $("projectChip").hidden = false;
+  $("projectChipName").textContent = project.name || project.site_id.slice(0, 8);
+  setStatus("ok", `${bytes(state.health ? state.health.disk_free_bytes : NaN)} free`);
+
+  await loadSessions({ quiet: true });
+
+  const chosen = state.sessions.find((row) => row.verified) || state.sessions[0];
+  if (chosen) await selectSession(chosen.folder);
+  else $("viewInfo").textContent = "No scans yet";
+
+  history.replaceState(null, "", `#p=${encodeURIComponent(project.site_id)}`);
+}
+
+async function openProjectById(siteId) {
+  if (!state.projects.length) await loadProjects();
+  const project = state.projects.find((item) => item.site_id === siteId);
+  if (!project) return false;
+  await openProject(project);
+  return true;
+}
+
+// --------------------------------------------------------------------------
 // selection
 // --------------------------------------------------------------------------
 
 function hashFolder() {
   const raw = decodeURIComponent(location.hash.replace(/^#/, "")).trim();
-  return raw || null;
+  if (!raw || raw.startsWith("p=")) return null;
+  return raw;
+}
+
+function hashProject() {
+  const raw = decodeURIComponent(location.hash.replace(/^#/, "")).trim();
+  return raw.startsWith("p=") ? raw.slice(2) : null;
 }
 
 async function selectSession(folder) {
@@ -520,13 +641,22 @@ const viewer = createViewer($("gl"));
 // new scan dialog
 // --------------------------------------------------------------------------
 
-function openDialog() {
+function openDialog({ newProject = false } = {}) {
+  state.newProject = newProject;
   const selected = state.sessions.find((row) => row.folder === state.selected);
   const nameField = $("fName");
-  if (!nameField.value) {
-    const base = (selected && selected.name) || "Scan";
-    nameField.value = `${base} - ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+  const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
+
+  $("newTitle").textContent = newProject ? "New project" : "New scan";
+  $("submitScan").textContent = newProject ? "Create" : "Start";
+
+  if (newProject) {
+    nameField.value = `Site - ${stamp}`;
+  } else if (!nameField.value) {
+    const base = (selected && selected.name) || state.project?.name || "Scan";
+    nameField.value = `${base} - ${stamp}`;
   }
+
   updateAddLabel();
   updateSourceHints();
   $("newError").hidden = true;
@@ -547,7 +677,9 @@ function updateSourceHints() {
 function updateAddLabel() {
   const checkbox = $("fAdd");
   const selected = state.sessions.find((row) => row.folder === state.selected);
-  const canAdd = Boolean(selected && selected.site_id && !selected.in_progress);
+  // Inside a project the site is already known, so the checkbox is noise.
+  const canAdd =
+    !state.project && Boolean(selected && selected.site_id && !selected.in_progress);
   checkbox.disabled = !canAdd;
   if (!canAdd) checkbox.checked = false;
   $("addRow").hidden = !canAdd;
@@ -575,10 +707,16 @@ async function submitScan(event) {
   }
 
   const selected = state.sessions.find((row) => row.folder === state.selected);
-  if ($("fAdd").checked && selected && selected.site_id) {
+  if (state.project) {
+    // A scan started inside a project belongs to it.
+    body.site_id = state.project.site_id;
+    if (selected && selected.session_id) body.link = [selected.session_id];
+  } else if ($("fAdd").checked && selected && selected.site_id) {
     body.site_id = selected.site_id;
     if (selected.session_id) body.link = [selected.session_id];
   }
+
+  const creatingProject = state.newProject;
 
   $("submitScan").disabled = true;
   $("newError").hidden = true;
@@ -588,6 +726,21 @@ async function submitScan(event) {
       body: JSON.stringify(body),
     });
     $("newDialog").close();
+    state.newProject = false;
+
+    if (creatingProject && started.site_id) {
+      // Open the project straight away: it exists the moment its first scan
+      // starts, even though /projects only lists finished sessions.
+      await openProject({
+        site_id: started.site_id,
+        name: started.name,
+        sessions: 0,
+        points: 0,
+        last_utc: new Date().toISOString(),
+      });
+    }
+
+    // Applied last so the header keeps saying "recording".
     applyCapture(started);
   } catch (error) {
     $("newError").textContent = error.message;
@@ -671,6 +824,20 @@ async function stopCapture(discard) {
 $("cancelScan").addEventListener("click", () => $("newDialog").close());
 $("newForm").addEventListener("submit", submitScan);
 $("viewInfo").addEventListener("dblclick", () => viewer.reset());
+$("newProjectBtn").addEventListener("click", () => {
+  if (state.capture && state.capture.state === "recording") {
+    setStatus("error", "stop the current capture first");
+    return;
+  }
+  openDialog({ newProject: true });
+});
+$("openProjectBtn").addEventListener("click", showProjectPicker);
+$("backToChoices").addEventListener("click", () => {
+  $("projectPicker").hidden = true;
+  $("chooserChoices").hidden = false;
+  $("chooserSub").textContent = "Start a new project, or open one you already scanned.";
+});
+$("projectChip").addEventListener("click", showChooser);
 $("newScan").addEventListener("click", () => {
   if (state.capture && state.capture.state === "recording") {
     setStatus("error", "stop the current capture first");
@@ -684,6 +851,7 @@ $("abortScan").addEventListener("click", () => stopCapture(true));
 async function boot() {
   await loadHealth();
   await loadSessions();
+
   // Pick up a capture that is already running (page reload, second device).
   // A finished one is history, not news, so it is not re-announced.
   try {
@@ -692,14 +860,26 @@ async function boot() {
   } catch {
     /* the API is older than this UI; recording simply is not shown */
   }
-  if (state.sessions.length && !state.selected) {
-    const wanted = hashFolder();
-    const chosen =
-      state.sessions.find((row) => row.folder === wanted) ||
-      state.sessions.find((row) => row.verified) ||
-      state.sessions[0];
-    await selectSession(chosen.folder);
+
+  // A deep link opens straight into its project; otherwise the start screen
+  // offers exactly two choices: New project, or Open.
+  const folder = hashFolder();
+  const siteId = hashProject();
+
+  if (folder) {
+    const row = state.allSessions.find((item) => item.folder === folder);
+    const opened = row && row.site_id && (await openProjectById(row.site_id));
+    if (opened) await selectSession(folder);
+    else if (row) {
+      state.sessions = state.allSessions;
+      await selectSession(folder);
+    } else showChooser();
+  } else if (siteId) {
+    if (!(await openProjectById(siteId))) showChooser();
+  } else {
+    showChooser();
   }
+
   setInterval(() => loadSessions({ quiet: true }), 5000);
   setInterval(() => {
     const row = state.sessions.find((item) => item.folder === state.selected);

@@ -79,6 +79,11 @@
   A restart is now safe for a recording in progress.
 - [x] **Tested in headless Chrome:** the UI starts a capture, shows live
   frames/points/Hz in the header, and Stop & Save selects the new session.
+- [x] **Tested in headless Chrome:** the start screen offers exactly two
+  choices. *New project* opens the dialog and, on Create, jumps straight into
+  the new project while the first scan is still recording (project and scan
+  appear together). *Open* lists projects from `GET /projects` and reopens one.
+  The header chip returns to the chooser; `#p=<site_id>` deep-links a project.
 - [ ] Untested: a capture longer than a couple of minutes, and behaviour when
   the disk fills mid-capture.
 - [ ] **Not implemented:** `source: "live"` is refused (503) — the L2 driver is

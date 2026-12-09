@@ -209,3 +209,39 @@ def test_capture_runs_while_a_client_is_absent(server) -> None:
     status, payload = get(f"{server}/captures")
     assert status == 200
     assert payload["frames"] >= 10
+
+
+def test_projects_group_sessions_by_site(server) -> None:
+    for name, site in (
+        ("Avi Redwood - north", SITE_ID),
+        ("Avi Redwood - south", SITE_ID),
+        ("Other site", "0f7b5c56-25cf-46d8-8427-b760feb099bc"),
+    ):
+        status, _ = post(
+            f"{server}/captures",
+            {"name": name, "site_id": site, "frames": 2, "points": 4, "realtime": False},
+        )
+        assert status == 202
+        wait_for_capture(server)
+
+    status, payload = get(f"{server}/projects")
+    assert status == 200
+    projects = payload["projects"]
+    assert len(projects) == 2
+
+    by_site = {project["site_id"]: project for project in projects}
+    assert by_site[SITE_ID]["sessions"] == 2
+    assert by_site[SITE_ID]["name"] == "Avi Redwood - north"
+    assert by_site[SITE_ID]["points"] == 2 * 2 * 4
+    assert by_site[SITE_ID]["verified"] is True
+    other = by_site["0f7b5c56-25cf-46d8-8427-b760feb099bc"]
+    assert other["sessions"] == 1
+
+    # Newest project first.
+    assert projects[0]["site_id"] == "0f7b5c56-25cf-46d8-8427-b760feb099bc"
+
+
+def test_projects_is_empty_without_sessions(server) -> None:
+    status, payload = get(f"{server}/projects")
+    assert status == 200
+    assert payload["projects"] == []

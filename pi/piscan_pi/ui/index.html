@@ -19,6 +19,10 @@
         <span class="dot" id="statusDot" aria-hidden="true"></span>
         <h1>piScan</h1>
       </div>
+      <button id="projectChip" class="chip" type="button" hidden>
+        <span id="projectChipName">Project</span>
+        <span class="chip-swap">switch</span>
+      </button>
       <div class="meta" id="meta">connecting…</div>
       <div class="recording" id="recordingBar" hidden>
         <span class="recording-text" id="recordingText">recording…</span>
@@ -44,9 +48,33 @@
       </section>
     </main>
 
+    <div class="chooser" id="chooser">
+      <div class="chooser-card">
+        <h1 id="chooserTitle">piScan</h1>
+        <p class="chooser-sub" id="chooserSub">
+          Start a new project, or open one you already scanned.
+        </p>
+
+        <div class="chooser-choices" id="chooserChoices">
+          <button class="choice primary" id="newProjectBtn" type="button">
+            New project
+          </button>
+          <button class="choice" id="openProjectBtn" type="button">Open</button>
+        </div>
+
+        <div class="project-picker" id="projectPicker" hidden>
+          <ul class="projects" id="projects" aria-label="Projects"></ul>
+          <p class="empty" id="noProjects" hidden>
+            No projects yet — start a new one.
+          </p>
+          <button class="ghost" id="backToChoices" type="button">Back</button>
+        </div>
+      </div>
+    </div>
+
     <dialog id="newDialog" aria-labelledby="newTitle">
       <form id="newForm">
-        <h2 id="newTitle">New scan</h2>
+        <h2 id="newTitle">New project</h2>
         <label>
           <span>Name</span>
           <input id="fName" name="name" type="text" required maxlength="200"
@@ -72,7 +100,7 @@
         <p class="error" id="newError" role="alert" hidden></p>
         <div class="actions">
           <button type="button" id="cancelScan" class="ghost">Cancel</button>
-          <button type="submit" id="submitScan" class="primary">Record</button>
+          <button type="submit" id="submitScan" class="primary">Start</button>
         </div>
       </form>
     </dialog>

@@ -141,6 +141,7 @@ socket; the first real capture is the acceptance test.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/health` | version, data root, free disk |
+| GET | `/projects` | sessions grouped by `site_id` (what the UI calls a project) |
 | GET | `/sessions[?complete=1]` | list sessions with a `verified` flag |
 | GET | `/sessions/<folder>` | one session's metadata + verification |
 | GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, ETag) |
@@ -184,6 +185,25 @@ far — so the UI can show a scan while it records.
 `http://127.0.0.1:8787/` serves a static touch UI from `piscan_pi/ui/`
 (`index.html`, `app.css`, `app.js`). No build step, no bundler, no Node: three
 files that are copied by `rsync` like everything else.
+
+It opens on a **start screen with two choices**:
+
+- **New project** — the new-scan dialog (name, and frame/point counts when the
+  source is synthetic). The project is created by its first scan, so there is
+  nothing to configure first.
+- **Open** — the project list (name, scan count, points, last activity), newest
+  first. Picking one opens it.
+
+A **project is the set of scans sharing one `site_id`** — the Pi has no
+`site.json` (that catalog is Mac-derived), so projects are derived from session
+metadata by `GET /projects`. Inside a project:
+
+- the list shows that project's scans only, and every new scan joins it
+  automatically (the site is already known, so "Add to existing" disappears);
+- the header shows the project name; tapping it returns to the start screen.
+
+`#p=<site_id>` opens a project directly, and `#<folder>` still opens one scan
+(resolving its project first), so both are bookmarkable.
 
 - session list with verified/source badges, 5 s refresh
 - WebGL point cloud, drag to orbit, pinch/scroll to zoom, double-tap to reset
