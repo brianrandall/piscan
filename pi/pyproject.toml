@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "piscan-pi"
+version = "0.1.0"
+description = "piScan Pi-side capture tooling (synthetic/replay first, L2 later)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["jsonschema>=4.18"]
+
+[project.optional-dependencies]
+test = ["pytest>=7"]
+
+[project.scripts]
+piscan-pi = "piscan_pi.cli:main"
+
+[tool.setuptools]
+packages = ["piscan_pi"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
