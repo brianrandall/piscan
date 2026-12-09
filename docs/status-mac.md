@@ -58,6 +58,9 @@
   SwiftShader) through an SSH tunnel to the **real Pi server** — 7 sessions
   listed, 180 000 points drawn, `#<folder>` deep link honoured. Not yet opened
   on an iPad or on a physical touchscreen.
+- [x] Tested: `https://raspberrypi.tail02ee1d.ts.net/` (Tailscale Serve → Pi
+  loopback) serves the UI and API from the Mac; `POST /sessions` through it
+  created `daf6b5af`, which imported and verified on the Mac.
 - [ ] Untested: real L2 capture, sustained capture throughput, touch input on
   real hardware.
 

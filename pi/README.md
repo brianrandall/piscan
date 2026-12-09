@@ -13,7 +13,8 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan_pi.verify` (pre-flight check) | **tested** — agrees with the Mac verifier |
 | `piscan_pi.api` (loopback HTTP) | **tested** — health, list, get, record, points; loopback-only |
 | `piscan_pi.points` (PSCNPTS1 sample) | **tested** — capped/strided point sample for the viewer |
-| `piscan_pi/ui` (touch UI) | **simulated** — renders on headless Chrome against the real Pi API; not yet opened on an iPad |
+| `piscan_pi/ui` (touch UI) | **simulated** — renders on headless Chrome against the real Pi API, incl. over the tailnet; not yet opened in iPad Safari |
+| `pi/scripts/install-service.sh` (systemd) | **tested** on the Pi — enabled, restarts on kill; reboot not yet observed |
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
@@ -101,9 +102,19 @@ files that are copied by `rsync` like everything else.
   selected session's `site_id` and links the new session to it)
 - `#<folder>` in the URL selects a session, so a scan can be bookmarked
 
-Reaching it from an iPad needs the Pi's loopback port forwarded. Either
-`tailscale serve 8787` on the Pi (TLS + Tailscale identity; a Tailscale config
-change, so ask first) or an SSH tunnel from the Mac:
+It runs as a systemd unit (`pi/scripts/install-service.sh`), so it is up
+after a reboot:
+
+```bash
+./pi/scripts/install-service.sh            # install / update + start
+./pi/scripts/install-service.sh --check    # diff, active, /health
+./pi/scripts/install-service.sh --dry-run  # show the rendered unit
+./pi/scripts/install-service.sh --uninstall
+```
+
+Reaching it from an iPad: `tailscale serve --bg 8787` on the Pi exposes
+**https://raspberrypi.tail02ee1d.ts.net/** (real TLS cert, tailnet-only, the
+Python listener stays on loopback). Without that, forward the port instead:
 
 ```bash
 ssh -N -f -L 8787:127.0.0.1:8787 piscan   # then http://127.0.0.1:8787/

@@ -89,16 +89,34 @@ The UI is served by the same process. From the Mac, forward the port:
 ssh -N -f -L 8787:127.0.0.1:8787 piscan   # then http://127.0.0.1:8787/
 ```
 
-From an iPad, either tunnel from the Mac the same way (pointing Safari at the
-Mac's `127.0.0.1:8787`), or — **with approval, it is a Tailscale config
-change** — expose it over the tailnet:
+From an iPad (approved), it is exposed over the tailnet:
+
+**https://raspberrypi.tail02ee1d.ts.net/**
 
 ```bash
-ssh piscan 'tailscale serve --bg 8787'    # https://<host>.<tailnet>.ts.net/
+ssh piscan 'sudo tailscale serve --bg 8787'   # (already done)
+ssh piscan 'tailscale serve status'
+ssh piscan 'sudo tailscale serve --https=443 off'   # to disable
 ```
 
 `tailscale serve` keeps the Python listener on loopback and terminates TLS with
-a real certificate, so the API stays unreachable except through the tailnet.
+a real certificate, so the API is unreachable except through the tailnet.
+
+### 2c. The capture service
+
+`piscan-pi serve` runs as a systemd unit, so it survives logout and reboot:
+
+```bash
+ssh piscan 'systemctl status piscan-pi --no-pager'
+ssh piscan 'journalctl -u piscan-pi -n 50'
+cd ~/Documents/piScan && ./pi/scripts/install-service.sh --check
+```
+
+Reinstall after changing `pi/config.toml` (the unit bakes in the data root):
+
+```bash
+cd ~/Documents/piScan && ./pi/scripts/install-service.sh
+```
 To rehearse with an existing payload instead of synthetic points:
 
 ```bash

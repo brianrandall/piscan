@@ -12,7 +12,7 @@
 - [x] Temperature 53.2 °C, `get_throttled=0x0` at idle.
 - [x] `python3` 3.13.5, `rsync` 3.5.0, `git` 2.47.3, `tailscale` 1.106.4.
 - [x] `node`, `npm`, `docker` are **not installed**.
-- [x] Services active: `ssh`, `tailscaled`, `rustdesk`. `sudo -n` works (passwordless).
+- [x] Services active: `ssh`, `tailscaled`, `rustdesk`, and now `piscan-pi` (enabled, running). `sudo -n` works (passwordless).
 - [x] Network: `wlan0` 192.168.50.211, `eth0` down, `tailscale0` 100.68.158.84.
 - [x] LAN port 22 is filtered; SSH works only through Tailscale. The ACL's `ssh` rule is now `accept` (was `check`), so unattended rsync/import no longer hangs on an approval URL.
 - [x] OpenCode agent is running (`opencode serve --service` + one interactive session) but was idle during setup; it must not edit `~/Documents/piScan`.
@@ -79,9 +79,21 @@
 - [x] Simulated: the UI itself was exercised in headless Chrome (WebGL via
   SwiftShader) against the real Pi API — **it has not yet been opened on an
   iPad/Safari or on a touchscreen**.
-- [ ] Untested: reaching the UI from another device (needs `tailscale serve` or
-  an SSH tunnel; not configured yet).
-- [ ] Untested: systemd service / kiosk.
+- [x] **Tested on Pi:** reachable from another device over the tailnet.
+  `tailscale serve --bg 8787` proxies `https://raspberrypi.tail02ee1d.ts.net/`
+  to `127.0.0.1:8787` (real TLS cert, tailnet-only). From the Mac:
+  `/health` → 200 in 64 ms, the UI rendered the 180k-point session through it,
+  `POST /sessions` created `daf6b5af` (800 points), and `GET /sessions` listed
+  8 sessions. The Python listener stays on 127.0.0.1; `ss -tlnp` shows 443 only
+  on `tailscale0`.
+- [x] **Tested on Pi:** `systemd` unit `piscan-pi.service` installed from
+  `pi/scripts/install-service.sh`, `enabled` for boot; `SIGKILL` of the main PID
+  was followed by an automatic restart and `/health` 200 within 4 s.
+  `--check` reports the unit matches the template.
+- [ ] Untested: **reboot** — the unit is enabled but the Pi was not restarted.
+- [ ] Untested: touch input (orbit/pinch/double-tap) on a real screen, and the
+  UI in iOS Safari (iOS may warn about the certificate once).
+- [ ] Untested: kiosk mode on the future touchscreen.
 - [ ] Untested: 30-minute sustained replay benchmark.
 - [ ] Untested: touch input (orbit/pinch/double-tap) on real hardware.
 
