@@ -38,5 +38,8 @@ Both machines run OpenCode. Read this before acting.
 
 - Mac ↔ Pi rsync/import pipeline works end-to-end with the synthetic fixture.
 - Pi: Debian 13, Python 3.13.5, rsync 3.5.0, no SSD attached yet, no Node.
+- **The Unitree L2 is owned but not connected** (the Mac session is remote).
+  Do not treat L2 work as blocked on purchase; do not claim hardware tests
+  until the sensor is physically attached.
 - Pi SSH is Tailscale + check mode; run `ssh piscan` and approve the URL if
   prompted. LAN port 22 is filtered.

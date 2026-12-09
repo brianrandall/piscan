@@ -13,7 +13,7 @@
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
 - [x] **92 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
-  package adds 80 more (`PYTHONPATH=pi pytest pi/tests`).
+  package adds 103 more (`PYTHONPATH=pi pytest pi/tests`).
 
 ## OpenSkp / SketchUp integration (located; exporter deferred)
 - [x] **Located:** `openskp` **1.3.0** (`pip show openskp`) in
@@ -96,7 +96,16 @@
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.
 
-### Reconstruction / Multi-Mapcher
+### Live capture (Pi-side, exercised from the Mac)
+- [x] Tested: the capture daemon was started, observed and stopped over the
+  tailnet from the Mac (`19.99 Hz` measured), and `piscan watch` imported the
+  result within 16 s.
+- [x] Tested: `piscan watch` imported a session that the Pi finalized during a
+  `systemctl restart` (SIGTERM mid-capture, 41 frames) and it verified.
+- [ ] Untested: importing a very large live capture (the test sessions are
+  seconds long); throughput at real L2 rates is unmeasured.
+
+## Reconstruction / Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
 - [ ] Untested: synthetic overlapping sessions, no-overlap rejection, repetitive-tree rejection.
 - [ ] Untested: real L2 / field scan alignment.
