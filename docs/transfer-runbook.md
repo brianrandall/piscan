@@ -55,6 +55,20 @@ ssh piscan 'python3 ~/Documents/piScan/pi/scripts/list-completed.py \
 The script prints JSON and never shell-expands folder names, so odd scan names
 cannot inject commands.
 
+### 2a. Record a session on the Pi (synthetic/replay, no sensor yet)
+
+```bash
+ssh piscan '~/.venvs/piscan/bin/piscan-pi record \
+  --data-root ~/piscan-test-data \
+  --name "Avi Redwood - Pi synthetic run" \
+  --frames 40 --points 250 --rate 10 --json'
+```
+
+Sessions land in `<data-root>/scans/<slug>--<uuid8>/` only after a single
+atomic rename; `COMPLETE` is written last. Reuse `--site-id` to group scans of
+the same site. The raw payload is `raw/frames.bin` (`piscan-frames-v1`), and it
+is hashed into both `metadata.raw_files` and `manifest.sha256`.
+
 ## 3. Pull a completed session
 
 ```bash

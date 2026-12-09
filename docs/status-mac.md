@@ -12,7 +12,8 @@
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
-- [x] **73 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`).
+- [x] **80 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
+  package adds 17 more (`PYTHONPATH=pi pytest pi/tests`).
 
 ## OpenSkp / SketchUp integration (UNRESOLVED)
 - [ ] **Existing openSkp integration code not yet located.** Found only sample `.skp` files at `~/Dropbox/PROJECTS/open-cad/skp_import/` (`MCPtest.skp`, `trumans-house.skp`). `~/Dropbox/PROJECTS/scan-to-cad/` and `~/Dropbox/PROJECTS/open-cad/` inspected superficially — no clear openSkp API/CLI entrypoint identified yet.
@@ -34,6 +35,14 @@
 - [x] Tested: `piscan import --host/...` preflight `COMPLETE` check and rsync command assembly, including SSH-failure and rsync-failure reporting.
 - [ ] Untested: partial-resume after an interrupted transfer.
 - [x] Pi side: `pi/scripts/install-rsync.sh --check` passed on the Pi (rsync 3.5.0); no install was needed.
+
+### Pi-generated sessions
+- [x] Tested: `mac/tests/test_pi_recorder.py` records with the Pi package and
+  asserts the Mac verifier and importer accept it (import → `already-imported`,
+  interrupting session → quarantined, tampered raw → rejected).
+- [x] Tested: **real Pi recording** (`519ddd17-…`, 40 frames / 10 000 points)
+  imported over SSH, verified, cataloged as a new site, re-import `UNCHANGED`.
+- [ ] Untested: replay source, real L2 capture, sustained capture throughput.
 
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.

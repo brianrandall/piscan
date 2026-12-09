@@ -30,13 +30,26 @@
 - [ ] Untested: systemd service/kiosk (only after a smoke test).
 
 ### Capture / mapping
+- [x] **Tested on Pi:** `piscan_pi.recorder` writes a contract-v1 session
+  (`metadata.json`, `manifest.sha256`, `raw/frames.bin`, `notes.md`, `COMPLETE`)
+  with atomic promotion out of `.in-progress/`, and the Mac verifier accepts it.
+- [x] **Tested on Pi:** `piscan-pi record` recorded a 40-frame / 10 000-point
+  session (`519ddd17-65ad-4619-b0ec-04f84dde3d57`, 122 132 raw bytes); it
+  imported on the Mac, verified, and a re-import was `UNCHANGED`.
+- [x] **Tested on Pi:** `pi/tests` (17 tests) pass on aarch64 / Python 3.13.
+- [x] Simulated: synthetic frame source only (`source: "synthetic"`,
+  `simulation = true`). Points are generated, not measured.
 - [ ] Untested: SDK2 integration (no L2 hardware yet).
-- [ ] Untested: recorder (raw lossless + timestamps/IMU/calibration).
+- [ ] Untested: replay from a recorded raw file (`source: "replay"`).
+- [ ] Untested: real lossless L2 capture (timestamps/IMU/calibration from hardware).
 - [ ] Untested: live LIO/SLAM cumulative preview.
-- [ ] Untested: replay/synthetic fixture mode.
+- [ ] Untested: throughput — 40 synthetic frames is a smoke test, not a
+  sustained-capture benchmark.
 
 ### UI / API / ops
-- [ ] Untested: New Scan / Add to Existing flows.
+- [ ] Untested: New Scan / Add to Existing flows (the recorder supports
+  `--site-id` / `--link`, but no UI drives it yet).
+- [ ] Untested: systemd service.
 - [ ] Untested: 30-minute sustained replay benchmark.
 
 ## Transfer pipeline (tested)
@@ -44,6 +57,9 @@
 - [x] Pi listing over SSH returned the session.
 - [x] Pi → Mac: `piscan import --host piscan --remote-root /home/brain/piscan-test-data` promoted it after full hash verification.
 - [x] Second import was a no-op (`UNCHANGED`); `piscan catalog` produced `site.json` revision 1.
+- [x] **Pi-authored session:** recorded with `piscan-pi`, listed over SSH, imported on
+  the Mac, verified (`raw/frames.bin` hash + size), cataloged as a new site
+  (`avi_redwood_pi_synthetic_run--0f7b5c56`), re-import `UNCHANGED`.
 
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.

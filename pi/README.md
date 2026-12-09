@@ -3,10 +3,66 @@
 Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview, local API/UI, and session storage (see `../README.md` and `../machine-READMEs/README-PI.md`).
 
 ## Status
-Scaffold only (created from Mac). Pi agent should inventory the actual Pi before installing/changing anything and must preserve existing OS/software/Tailscale/RustDesk.
+
+| Piece | State |
+| --- | --- |
+| `piscan_pi.recorder` (session writer) | **tested** — produces contract-v1 sessions, atomic promotion |
+| `piscan_pi.simulator` (synthetic frames) | **tested** — deterministic walk around a synthetic trunk |
+| `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
+| `scripts/list-completed.py` | **tested** on the Pi |
+| `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
+| L2 driver / live SLAM / UI / API | **untested** — no hardware yet |
+
+"Tested" means it ran on the Pi and its output was accepted by the Mac
+verifier and importer. Nothing involving the L2 sensor has been run.
+
+## Recording a session
+
+```bash
+~/.venvs/piscan/bin/piscan-pi record \
+  --data-root ~/piscan-test-data \
+  --name "Avi Redwood - Pi synthetic run" \
+  --frames 40 --points 250 --rate 10 --json
+```
+
+Use `--site-id <uuid>` to group several scans of the same site, and
+`--link <session-id>` to record an add-to-existing session.
+
+A session is staged in `<data-root>/.in-progress/` and promoted with a single
+rename into `<data-root>/scans/<slug>--<uuid8>/`. `COMPLETE` is written last,
+so a crash or power cut cannot produce a session the Mac would accept.
+
+## Session layout
+
+```
+<data-root>/scans/<slug>--<uuid8>/
+  metadata.json      immutable, in the manifest
+  manifest.sha256    sha256sum format, sorted, no self-reference
+  notes.md           mutable, deliberately NOT in the manifest
+  raw/frames.bin     immutable, in the manifest and in metadata.raw_files
+  COMPLETE           present only for finished sessions
+```
+
+`raw/frames.bin` is the lossless record (`piscan-frames-v1`, little-endian):
+
+```
+header   b"PISCANFR" + u32 version
+frame    u64 timestamp_ns
+         u32 point_count
+         point_count * (f32 x, f32 y, f32 z)
+         u8  flags          bit0 = pose, bit1 = imu
+         [f32 x, y, z, yaw]                 if bit0
+         [f32 ax, ay, az, gx, gy, gz]       if bit1
+```
+
+Decode with `piscan_pi.recorder.iter_raw_frames(path)`.
 
 ## Safety rules
+
 - Do not reflash OS or remove existing apps.
 - Raw recording must never depend on UI/network.
 - No silent data loss; degrade preview before recording.
 - No GPS/camera in baseline. No public listeners.
+- Never overwrite an existing session folder; the recorder raises instead.
+- Do not edit `~/Documents/piScan` by hand — it is a one-way mirror of the Mac
+  checkout (`mac/scripts/sync-to-pi.sh`). See `../AGENTS.md`.
