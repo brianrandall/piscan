@@ -128,7 +128,12 @@ Runtime data lives outside source control. On Pi use `/mnt/piscan-data/` on the 
 
 Home screen: two prominent actions, **New Scan** and **Add to Existing**; also Saved Scans and Settings. New Scan asks for a user-specified name (required), optional notes, then starts a new site group named from that first scan. Add to Existing opens a searchable list of previous saved scans with name, date, site, completion status and optional thumbnail. Select one or more prior scans from the same site, then enter a name for the NEW scan. The existing site's name and ID stay unchanged. If the selection spans different groups, refuse automatic grouping and explain; a Mac-side explicit review can link groups later. No need to re-record or copy previous scans; no GPS. Allow cached catalog entries for prior scans that are archived on Mac, clearly marked as reference-only. On Pi, all new scans ALWAYS get their own folder, never nested inside the first scan or concatenated into its raw file. Site/group directories are automatically named from the initial scan and hold a manifest of linked sessions, not duplicate raw data. The Mac resolves the manifest and creates a group processing workspace containing references to all selected originals and derived results.
 
-Example:
+A **project** is the set of scans sharing one `site_id`; the Mac keeps each
+project in its own folder with its scans inside it (see the Mac README). On the
+Pi, scans stay flat under `scans/` because that is the capture appliance's
+write path.
+
+Example (Pi):
 
 ```text
 DATA_ROOT/
@@ -146,9 +151,6 @@ DATA_ROOT/
       COMPLETE
     avi_redwood_north_side--e5f6a7b8/
       ... same layout ...
-  sites/
-    avi_redwood_initial--11223344/
-      site.json             # first scan name and persistent site ID
   .incoming/                # Mac-only incomplete imports
 ```
 
@@ -158,7 +160,8 @@ Naming: store exact human-readable name in metadata; filesystem slug is sanitize
 
 `metadata.json` (immutable once finalized): `schema_version: 1`, `session_id` UUID, `site_id` UUID, `name`, `created_utc` ISO8601 UTC, `started_utc`, `ended_utc`, `linked_session_ids` array of UUIDs (selected prior scans; empty for New Scan), `source` (live/replay/synthetic), `device`, `firmware`, `driver_version`, `calibration`, `frames`, `units: m`, `timebase`, `point_count`, `imu_count`, `packet_gaps`, `status`, `raw_format`, `raw_files`. Include sensor-native timestamps, per-point time, IMU calibration/extrinsics, sequence gaps and host receipt times. File paths are relative and must remain within session directory. Keep scan metadata separate from mutable `notes.md`.
 
-`site.json` (Pi-owned group catalog, versioned): `schema_version: 1`, `site_id`, `site_name` (first scan's name), `anchor_session_id`, `created_utc`, `revision`, `sessions` array of `{session_id, relative_path, name, created_utc, status}`. Store paths relative to DATA_ROOT; validate existence or mark archived. Update atomically with lock; recover/rebuild catalog by scanning metadata, no need for central DB. Only add finalized sessions to completed membership; show in-progress separately. Never silently remove a member. Mac imports catalog snapshots read-only and stores alignment/datum state in its own derived workspace; no dual-writer site.json. Maintain an importable lightweight site index/cache for return visits. No symlinks from untrusted input; validate paths and UUID uniqueness. Use versioned JSON Schema and sample files in `contracts/`.
+`project.json` (Mac-derived project catalog, versioned; the earlier
+Pi-side `site.json` shape is kept in `contracts/site.schema.json`): `schema_version: 1`, `site_id`, `site_name` (first scan's name), `anchor_session_id`, `created_utc`, `revision`, `sessions` array of `{session_id, relative_path, name, created_utc, status}`. Store paths relative to DATA_ROOT; validate existence or mark archived. Update atomically with lock; recover/rebuild catalog by scanning metadata, no need for central DB. Only add finalized sessions to completed membership; show in-progress separately. Never silently remove a member. The Mac derives this from session metadata and never treats it as capture data; the alignment/datum state lives in its own derived workspace. `site_id` keeps that name because it is sealed inside every session's `metadata.json`; everything a person reads says *project*. Maintain an importable lightweight site index/cache for return visits. No symlinks from untrusted input; validate paths and UUID uniqueness. Use versioned JSON Schema and sample files in `contracts/`.
 
 `manifest.sha256`: conventional SHA-256 lines relative to scan folder, sorted, no self-reference. Include `metadata.json`, raw, trajectory, preview and coverage if present; not notes/attachments/COMPLETE. Validate all required files and reject malformed manifests or extra unverified raw files. If hashes fail, quarantine import and retransfer; never treat failed import as a valid capture. Keep a separate mutable asset sync manifest if useful. Do not overwrite existing notes/attachments on Mac when importing again; stage conflicts for review.
 

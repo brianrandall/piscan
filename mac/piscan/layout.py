@@ -1,0 +1,114 @@
+"""Mac data-root layout.
+
+One project per site::
+
+    <data-root>/
+      projects/
+        avi_redwood_hillside--456a74d0/
+          project.json                  membership, revision, anchor
+          scans/
+            avi_redwood_hillside--456a74d0/   one session (manifest-sealed)
+            avi_redwood_hillside_south--9f2c1a01/
+          exports/                      future .skp / .glb (not written yet)
+      .incoming/    transient rsync staging
+      .quarantine/  failed imports, with REPORT.txt
+
+A **project** is the set of scans that share one ``site_id``. The field keeps
+its old name because it lives inside ``metadata.json``, which the manifest
+seals — renaming it would rewrite every finalized capture. Everything a person
+reads (folders, ``project.json``, the UI, the docs) says project.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Iterator
+
+from .paths import slugify
+
+PROJECTS_DIR = "projects"
+SCANS_SUBDIR = "scans"
+EXPORTS_SUBDIR = "exports"
+PROJECT_FILE = "project.json"
+
+
+def projects_root(data_root: str | os.PathLike[str]) -> Path:
+    return Path(data_root).expanduser().resolve() / PROJECTS_DIR
+
+
+def project_dir_name(name: str, site_id: str) -> str:
+    return f"{slugify(name)}--{site_id[:8]}"
+
+
+def session_folder_name(name: str, session_id: str) -> str:
+    return f"{slugify(name)}--{session_id[:8]}"
+
+
+def read_project(document_path: Path) -> dict | None:
+    try:
+        document = json.loads(document_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def iter_project_dirs(data_root: str | os.PathLike[str]) -> Iterator[Path]:
+    root = projects_root(data_root)
+    if not root.is_dir():
+        return
+    for entry in sorted(root.iterdir(), key=lambda item: item.name):
+        if entry.is_dir() and not entry.name.startswith("."):
+            yield entry
+
+
+def iter_sessions(data_root: str | os.PathLike[str]) -> Iterator[Path]:
+    """Yield every session directory, newest project last, sorted by name."""
+
+    for project in iter_project_dirs(data_root):
+        scans = project / SCANS_SUBDIR
+        if not scans.is_dir():
+            continue
+        for entry in sorted(scans.iterdir(), key=lambda item: item.name):
+            if entry.is_dir() and not entry.name.startswith("."):
+                yield entry
+
+
+def project_for_site(data_root: str | os.PathLike[str], site_id: str) -> Path | None:
+    """Find the existing project directory whose project.json has *site_id*."""
+
+    for project in iter_project_dirs(data_root):
+        document = read_project(project / PROJECT_FILE)
+        if document and document.get("site_id") == site_id:
+            return project
+    return None
+
+
+def find_session(
+    data_root: str | os.PathLike[str], session_id: str
+) -> Path | None:
+    """Find an already-imported session anywhere under projects/.
+
+    Identity comes from metadata, never from the folder name, so a renamed
+    project cannot cause a duplicate import.
+    """
+
+    for session in iter_sessions(data_root):
+        metadata_path = session / "metadata.json"
+        if not metadata_path.is_file():
+            continue
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            continue
+        if isinstance(metadata, dict) and metadata.get("session_id") == session_id:
+            return session
+    return None
+
+
+def relative_path(data_root: str | os.PathLike[str], session: Path) -> str:
+    """A session's path relative to the data root, POSIX style."""
+
+    root = Path(data_root).expanduser().resolve()
+    return session.resolve().relative_to(root).as_posix()

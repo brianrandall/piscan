@@ -21,6 +21,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from . import layout
 from .paths import check_relative_posix, slugify
 from .session import Verification, verify_session
 
@@ -49,7 +50,7 @@ def _utc_stamp() -> str:
 
 def prepare_data_root(data_root: str | os.PathLike[str]) -> Path:
     root = Path(data_root).expanduser().resolve()
-    for name in ("scans", "sites", ".incoming", ".quarantine"):
+    for name in (layout.PROJECTS_DIR, ".incoming", ".quarantine"):
         (root / name).mkdir(parents=True, exist_ok=True)
     return root
 
@@ -185,10 +186,12 @@ def import_session(
         raise ImportFailure("verified session has no session_id")
 
     name = str(verification.metadata.get("name") or label)
-    destination = root / "scans" / f"{slugify(name)}--{session_id[:8]}"
+    site_id = str(verification.metadata.get("site_id") or "")
 
-    if destination.exists():
-        existing = verify_session(destination, contracts_root=contracts_root)
+    # A session is imported once, wherever its project happens to live now.
+    existing_path = layout.find_session(root, session_id)
+    if existing_path is not None:
+        existing = verify_session(existing_path, contracts_root=contracts_root)
         if (
             existing.ok
             and existing.session_id == session_id
@@ -198,7 +201,7 @@ def import_session(
             shutil.rmtree(staging)  # our own temporary copy
             return ImportResult(
                 status="already-imported",
-                destination=destination,
+                destination=existing_path,
                 session_id=session_id,
             )
 
@@ -207,9 +210,38 @@ def import_session(
             staging,
             label,
             [
-                f"destination already exists and is not an identical session: {destination}",
+                f"a session with this id already exists and is not identical: {existing_path}",
                 *existing.errors,
             ],
+        )
+        return ImportResult(
+            status="quarantined",
+            destination=existing_path,
+            quarantine=quarantine,
+            session_id=session_id,
+        )
+
+    project_dir = (
+        layout.project_for_site(root, site_id)
+        if site_id
+        else None
+    )
+    if project_dir is None:
+        project_dir = (
+            root
+            / layout.PROJECTS_DIR
+            / layout.project_dir_name(name, site_id or session_id)
+        )
+    destination = project_dir / layout.SCANS_SUBDIR / layout.session_folder_name(
+        name, session_id
+    )
+
+    if destination.exists():
+        quarantine = _quarantine(
+            root,
+            staging,
+            label,
+            [f"destination already exists: {destination}"],
         )
         return ImportResult(
             status="quarantined",
@@ -218,6 +250,7 @@ def import_session(
             session_id=session_id,
         )
 
+    destination.parent.mkdir(parents=True, exist_ok=True)
     os.replace(staging, destination)
     return ImportResult(
         status="imported",

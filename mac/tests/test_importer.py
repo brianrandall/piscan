@@ -12,7 +12,7 @@ from conftest import FIXTURE, rewrite_manifest
 
 
 def scan_dirs(data_root):
-    return sorted((data_root / "scans").iterdir())
+    return sorted((data_root / "projects").glob("*/scans/*"))
 
 
 def test_imports_fixture(data_root, session_dir) -> None:
@@ -20,7 +20,8 @@ def test_imports_fixture(data_root, session_dir) -> None:
 
     assert result.status == "imported"
     assert result.destination is not None
-    assert result.destination.parent == data_root / "scans"
+    assert result.destination.parent.parent.parent == data_root / "projects"
+    assert result.destination.parent.name == "scans"
     assert result.destination.name.endswith("--a1b2c3d4")
     assert (result.destination / "manifest.sha256").is_file()
     assert verify_session(result.destination).ok
@@ -85,9 +86,10 @@ def test_conflicting_destination_is_quarantined(data_root, session_dir) -> None:
     result = import_session(data_root=data_root, session=session_dir)
 
     assert result.status == "quarantined"
-    assert "destination already exists" in (result.quarantine / "REPORT.txt").read_text(
-        encoding="utf-8"
-    )
+    # Same identity, different bytes: found by session_id wherever it lives.
+    assert "already exists and is not identical" in (
+        result.quarantine / "REPORT.txt"
+    ).read_text(encoding="utf-8")
     assert len(scan_dirs(data_root)) == 1
 
 

@@ -10,6 +10,7 @@ from pathlib import Path
 from . import __version__
 from .catalog import build_catalogs
 from .importer import import_session
+from .migrate import migrate_layout
 from .pull import DEFAULT_REMOTE_SCRIPT, PullError, pull_completed, watch_completed
 from .session import verify_session
 
@@ -98,6 +99,42 @@ def _cmd_import(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def _cmd_migrate(args: argparse.Namespace) -> int:
+    try:
+        report = migrate_layout(
+            args.data_root,
+            dry_run=args.dry_run,
+            contracts_root=args.contracts,
+        )
+    except (ValueError, OSError, RuntimeError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 2
+
+    if args.json:
+        print(json.dumps(report.as_dict(), indent=2))
+        return 0 if report.ok else 1
+
+    for source, destination in report.renamed:
+        print(f"PROJECT  {source} -> {destination}")
+    for source, destination in report.moved:
+        print(f"SCAN     {source} -> {destination}")
+    for note in report.kept:
+        print(f"KEPT     {note} (not empty; inspect by hand)")
+    for error in report.errors:
+        print(f"ERROR    {error}")
+
+    if not (report.moved or report.renamed):
+        print("NOTHING TO DO  already using projects/")
+    elif args.dry_run:
+        print(f"DRY RUN  would move {len(report.moved)} scan(s) into {len(report.projects)} project(s)")
+    else:
+        print(
+            f"DONE     {len(report.moved)} scan(s) in {len(report.projects)} project(s), "
+            f"{report.verified} verified after the move"
+        )
+    return 0 if report.ok else 1
+
+
 def _cmd_catalog(args: argparse.Namespace) -> int:
     try:
         results = build_catalogs(
@@ -113,7 +150,7 @@ def _cmd_catalog(args: argparse.Namespace) -> int:
                 [
                     {
                         "site_id": result.site_id,
-                        "site_dir": str(result.site_dir),
+                        "project_dir": str(result.project_dir),
                         "revision": result.revision,
                         "changed": result.changed,
                         "sessions": result.session_count,
@@ -132,7 +169,7 @@ def _cmd_catalog(args: argparse.Namespace) -> int:
     for result in results:
         state = "updated" if result.changed else "unchanged"
         print(
-            f"{state:9s} {result.site_dir.name}  revision={result.revision}  "
+            f"{state:9s} {result.project_dir.name}  revision={result.revision}  "
             f"sessions={result.session_count}"
         )
     return 0
@@ -157,7 +194,7 @@ def _pull_payload(result) -> dict:
         "catalog": [
             {
                 "site_id": catalog.site_id,
-                "site_dir": str(catalog.site_dir),
+                "project_dir": str(catalog.project_dir),
                 "revision": catalog.revision,
                 "changed": catalog.changed,
                 "sessions": catalog.session_count,
@@ -205,7 +242,7 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     for catalog in result.catalog:
         if catalog.changed:
             print(
-                f"CATALOG   {catalog.site_dir.name}  revision={catalog.revision}  "
+                f"CATALOG   {catalog.project_dir.name}  revision={catalog.revision}  "
                 f"sessions={catalog.session_count}"
             )
     if result.catalog_error:
@@ -317,8 +354,18 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("--json", action="store_true")
     importer.set_defaults(func=_cmd_import)
 
+    migrate = subparsers.add_parser(
+        "migrate",
+        help="move a flat scans/ + sites/ data root into projects/",
+    )
+    migrate.add_argument("--data-root", type=Path, required=True)
+    migrate.add_argument("--contracts", type=Path, help="path to contracts/ (default: repo)")
+    migrate.add_argument("--dry-run", action="store_true", help="report the plan only")
+    migrate.add_argument("--json", action="store_true")
+    migrate.set_defaults(func=_cmd_migrate)
+
     catalog = subparsers.add_parser(
-        "catalog", help="derive site catalogs (site.json) from imported scans"
+        "catalog", help="derive project catalogs (project.json) from imported scans"
     )
     catalog.add_argument("--data-root", type=Path, required=True)
     catalog.add_argument("--contracts", type=Path, help="path to contracts/ (default: repo)")

@@ -23,9 +23,9 @@
   (`INCHES_TO_M = 0.0254`), so any exporter must convert metres explicitly.
   The loose `BIMSKP/*.py` scripts are rough prior art, not the API.
 - [ ] **Deferred by user decision until real L2 scans exist.** A site has no
-  geometry yet (`site.json` is a membership record), and real frames will carry
+  geometry yet (`project.json` is a membership record), and real frames will carry
   no poses until LIO runs, so a combined model cannot be built honestly today.
-  Plan on resume: voxel point-cloud proxy under `sites/<slug>/exports/`, with a
+  Plan on resume: voxel point-cloud proxy under `projects/<slug>/exports/`, with a
   mesh backend behind the same interface later.
 - [ ] Untested: any `.skp` output (no exporter written yet).
 
@@ -93,8 +93,24 @@
   was not observed across a logout), and Mac sleep (expected: polls resume on
   wake; sessions simply queue on the Pi).
 
+### Data layout (projects)
+- [x] Tested: `piscan migrate` moved the real data root from flat `scans/` +
+  `sites/` to `projects/<slug>--<uuid8>/{project.json, scans/}`: **12 scans in
+  10 projects, all 12 re-verified after the move**, legacy directories removed
+  only because they were empty.
+- [x] Tested: the launchd watcher re-read the new layout without importing
+  anything again (`12 on the Mac, nothing new`), so identity really is the
+  session_id and not the path.
+- [x] Tested: `piscan catalog --check` is stable afterwards; `project.json`
+  carries absolute-order paths `projects/<project>/scans/<session>`.
+- [x] Tested: import places a new session in its existing project folder by
+  `site_id`, creates the project when there is none, and `already-imported`
+  still matches after a project folder is renamed (7 migration tests).
+- [ ] Untested: migrating a data root large enough to make the rename slow
+  (the move is per-session `os.replace`, so it is bounded by directory count).
+
 ### Catalog
-- [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.
+- [x] Tested: `piscan catalog` derives valid `project.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.
 
 ### Live capture (Pi-side, exercised from the Mac)
 - [x] Tested: the capture daemon was started, observed and stopped over the

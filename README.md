@@ -80,6 +80,9 @@ Early scaffold / work-in-progress, but the transfer path is now real.
 - Recording is a **background capture** on the Pi (`POST /captures`), not a
   request: a dropped connection or a closed browser does not interrupt a scan,
   and a systemd stop keeps what was captured.
+- On the Mac, every scan lives inside its **project** folder
+  (`projects/<slug>--<uuid8>/scans/<session>/`), where a project is the set of
+  scans sharing one `site_id`. The Pi keeps scans flat under `scans/`.
 - The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
   listed over SSH, pulled back, hashed, imported, and cataloged; the same holds
   for a session the Pi recorded itself. A second import is a no-op.

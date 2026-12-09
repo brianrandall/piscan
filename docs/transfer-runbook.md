@@ -213,12 +213,28 @@ import. It is a per-user LaunchAgent — no root daemon, no listener, and no
 change on the Pi. While the Mac is asleep or logged out, sessions simply wait on
 the Pi and are pulled on wake.
 
-## 4. Build the site catalog
+## 4. Build the project catalog
 
 ```bash
-piscan catalog --data-root ~/piScan-data          # writes sites/<slug>--<uuid8>/site.json
+piscan catalog --data-root ~/piScan-data          # writes projects/<slug>--<uuid8>/project.json
 piscan catalog --data-root ~/piScan-data --check  # report drift only
 ```
+
+Each imported scan lands inside its project:
+`~piScan-data/projects/<slug>--<uuid8>/scans/<session>/`. A project is the set
+of scans sharing one `site_id`.
+
+If you have an older data root with flat `scans/` and a `sites/` tree:
+
+```bash
+piscan migrate --data-root ~/piScan-data --dry-run   # show the plan
+piscan migrate --data-root ~/piScan-data             # rename into projects/
+```
+
+It only renames on the same filesystem, never overwrites a destination, and
+verifies every session after the move. Stop `piscan watch` first
+(`mac/scripts/install-agent.sh --uninstall` or `launchctl bootout`) so a poll
+cannot race the move, then reinstall it.
 
 ## 5. Pipeline smoke test (already run)
 

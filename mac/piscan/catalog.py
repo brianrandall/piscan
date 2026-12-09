@@ -1,8 +1,9 @@
-"""Build the Mac-local site catalog from imported sessions.
+"""Build the Mac-local project catalog from imported sessions.
 
-``site.json`` is Pi-owned in the field; the Mac catalog is derived state in its
-own data root. Existing membership is never dropped: sessions that disappear
-from ``scans/`` are retained with ``status: "archived"``.
+A project is the set of scans sharing one ``site_id``; ``project.json`` records
+that membership inside ``projects/<slug>--<uuid8>/``. Existing membership is
+never dropped: a session that disappears from the project is retained with
+``status: "archived"``.
 """
 
 from __future__ import annotations
@@ -13,11 +14,12 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import contracts
+from . import contracts, layout
 from .paths import check_relative_posix, slugify
 from .session import sha256_file  # noqa: F401  (re-exported convenience for callers)
 
-CATALOG_NAME = "site.json"
+CATALOG_NAME = layout.PROJECT_FILE
+SCHEMA = "project"
 
 
 class CatalogError(RuntimeError):
@@ -27,7 +29,7 @@ class CatalogError(RuntimeError):
 @dataclass
 class CatalogResult:
     site_id: str
-    site_dir: Path
+    project_dir: Path
     revision: int
     changed: bool
     session_count: int
@@ -63,14 +65,8 @@ def _atomic_write(path: Path, document: dict) -> None:
 def _scan_rows(
     data_root: Path, contracts_root: str | os.PathLike[str] | None
 ) -> list[dict]:
-    scans_dir = data_root / "scans"
-    if not scans_dir.is_dir():
-        return []
-
     rows: list[dict] = []
-    for entry in sorted(scans_dir.iterdir()):
-        if not entry.is_dir() or entry.name.startswith("."):
-            continue
+    for entry in layout.iter_sessions(data_root):
         metadata_path = entry / "metadata.json"
         if not metadata_path.is_file():
             continue
@@ -84,7 +80,7 @@ def _scan_rows(
                 f"{metadata_path}: " + "; ".join(errors)
             )
 
-        relative = f"scans/{entry.name}"
+        relative = layout.relative_path(data_root, entry)
         check_relative_posix(relative, label="relative_path")
         rows.append(
             {
@@ -102,12 +98,8 @@ def _scan_rows(
 
 def _existing_catalogs(data_root: Path) -> dict[str, tuple[Path, dict]]:
     catalogs: dict[str, tuple[Path, dict]] = {}
-    sites_dir = data_root / "sites"
-    if not sites_dir.is_dir():
-        return catalogs
-
-    for entry in sorted(sites_dir.iterdir()):
-        document = _read_json(entry / CATALOG_NAME) if entry.is_dir() else None
+    for entry in layout.iter_project_dirs(data_root):
+        document = _read_json(entry / CATALOG_NAME)
         if document is None:
             continue
         site_id = document.get("site_id")
@@ -168,10 +160,14 @@ def build_catalogs(
         created_utc = (previous or {}).get("created_utc") or site_rows[0]["created_utc"]
 
         if previous_dir is not None:
-            site_dir = previous_dir
+            project_dir = previous_dir
             revision = int(previous.get("revision", 0))
         else:
-            site_dir = root / "sites" / f"{slugify(site_name)}--{site_id[:8]}"
+            project_dir = (
+                root
+                / layout.PROJECTS_DIR
+                / layout.project_dir_name(site_name, site_id)
+            )
             revision = 0
 
         document = {
@@ -195,18 +191,20 @@ def build_catalogs(
         if changed or previous is None:
             revision += 1
             document["revision"] = revision
-            errors = contracts.validate("site", document, contracts_root)
+            errors = contracts.validate(SCHEMA, document, contracts_root)
             if errors:
-                raise CatalogError("generated site.json is invalid: " + "; ".join(errors))
+                raise CatalogError(
+                    "generated project.json is invalid: " + "; ".join(errors)
+                )
             if write:
-                _atomic_write(site_dir / CATALOG_NAME, document)
+                _atomic_write(project_dir / CATALOG_NAME, document)
         else:
             document["revision"] = revision
 
         results.append(
             CatalogResult(
                 site_id=site_id,
-                site_dir=site_dir,
+                project_dir=project_dir,
                 revision=document["revision"],
                 changed=changed or previous is None,
                 session_count=len(sessions),

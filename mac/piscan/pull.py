@@ -192,17 +192,18 @@ def _write_state(data_root: Path, state: dict) -> None:
 
 
 def _local_index(data_root: Path) -> tuple[dict[str, str], set[str]]:
-    """Map already-imported session_id -> folder, plus the folder names."""
+    """Map already-imported session_id -> folder, plus the folder names.
+
+    Sessions live under ``projects/<project>/scans/<folder>``; identity is the
+    metadata session_id, never the folder name.
+    """
+
+    from . import layout
 
     by_session: dict[str, str] = {}
     folders: set[str] = set()
-    scans = data_root / "scans"
-    if not scans.is_dir():
-        return by_session, folders
 
-    for entry in sorted(scans.iterdir()):
-        if not entry.is_dir() or entry.name.startswith("."):
-            continue
+    for entry in layout.iter_sessions(data_root):
         folders.add(entry.name)
         try:
             metadata = json.loads(

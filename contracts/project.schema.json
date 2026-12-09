@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piscan.local/contracts/project.schema.json",
+  "title": "piScan project catalog (v1)",
+  "description": "Mac-derived: one project per site_id. project_id is the same UUID that sessions carry as site_id, which is sealed inside metadata.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "site_id",
+    "site_name",
+    "anchor_session_id",
+    "created_utc",
+    "revision",
+    "sessions"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "site_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "site_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "anchor_session_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "created_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "session_id",
+          "relative_path",
+          "name",
+          "created_utc",
+          "status"
+        ],
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "relative_path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*\\.\\.)[^\\0]+$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "created_utc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "in_progress",
+              "failed",
+              "interrupted",
+              "archived"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

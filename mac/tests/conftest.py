@@ -53,6 +53,20 @@ def make_session(
     return destination
 
 
+def project_scan_dir(
+    data_root: Path, *, name: str = "avi_redwood", site_id: str = FIXTURE_SITE_ID
+) -> Path:
+    """Where a session of *site_id* lives: projects/<slug>--<id>/scans/."""
+
+    directory = data_root / "projects" / f"{name}--{site_id[:8]}" / "scans"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def sessions(data_root: Path) -> list[Path]:
+    return sorted(path for path in (data_root / "projects").glob("*/scans/*") if path.is_dir())
+
+
 @pytest.fixture
 def session_dir(tmp_path: Path) -> Path:
     return make_session(tmp_path)

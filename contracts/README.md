@@ -5,7 +5,12 @@ Shared, versioned contract between Pi (capture) and Mac (import/processing). Bot
 ## Files
 - `schema_version.txt` — current contract version (`1`).
 - `metadata.schema.json` — immutable-per-finalized-session scan metadata (`metadata.json` inside a session folder).
-- `site.schema.json` — site/group catalog (`sites/<site>/site.json`).
+- `project.schema.json` — Mac-derived project catalog
+  (`projects/<slug>--<uuid8>/project.json`). A **project** is the set of
+  scans sharing one `site_id`; that field keeps its name because it lives
+  inside `metadata.json`, which the manifest seals.
+- `site.schema.json` — the earlier Pi-side catalog shape, kept for
+  compatibility; the Mac writes `project.json`.
 - `fixtures/` — small synthetic fixtures and sample manifests for shared tests.
 
 ## Rules (from shared README)

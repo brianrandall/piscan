@@ -122,7 +122,7 @@ def test_pull_imports_only_new_sessions(tmp_path, data_root, session_dir) -> Non
     assert calls == [second.name]
     assert result.imported == [second.name]
     assert result.present == [existing.destination.name]
-    assert sorted(path.name for path in (data_root / "scans").iterdir()) == sorted(
+    assert sorted(path.name for path in (data_root / "projects").glob("*/scans/*")) == sorted(
         [existing.destination.name, second.name]
     )
     # A new import rebuilds the catalog for its site.
@@ -188,7 +188,7 @@ def test_pull_dry_run_imports_nothing(data_root) -> None:
     assert result.ok
     assert result.would_import == ["new_scan--11111111"]
     assert result.imported == []
-    assert list((data_root / "scans").iterdir()) == []
+    assert list((data_root / "projects").glob("*/scans/*")) == []
     assert not (data_root / ".pull-state.json").exists()
 
 

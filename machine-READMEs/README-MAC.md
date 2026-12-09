@@ -26,7 +26,7 @@ rsync -avP -e ssh "$PI_HOST:$PI_ROOT/scans/$SCAN/" "$MAC_ROOT/.incoming/$SCAN/"
 (cd "$MAC_ROOT/.incoming/$SCAN" && shasum -a 256 -c manifest.sha256)
 ```
 
-The shell example is for a trusted manually selected slug; the real importer must validate names/paths and use safe subprocess argument passing. No shell interpolation of user inputs. Implement `mac/scripts/pull-scans` or `piscan import` to enumerate complete entries through the Pi helper, transfer only completed sessions into `.incoming`, validate schema, IDs, complete marker, required files and manifest paths/hashes, and atomically promote on the same filesystem to `scans/<folder>` only after all checks pass. Never automatically overwrite a completed local scan, delete from Pi, use `--delete`, or import a partial recording. On a duplicate ID with matching immutable hashes, treat as idempotent; with different hashes quarantine/report conflict. Transfer `notes.md` and `attachments/` too, but preserve edited local copies and stage conflicting versions, never silently overwrite. Use rsync partial transfer/resume in staging. Import `sites/<site>/site.json` separately as a versioned, read-only catalog snapshot; accept new memberships only with validated IDs, mark missing sessions and allow pulling them. Never overwrite Mac-owned datum/model metadata with Pi catalog. Make a small `piscan catalog` command to list sites, scans, links and import status. Optionally export a small archived scan catalog and approved low-res previews back to Pi after explicit user action; no raw deletion.
+The shell example is for a trusted manually selected slug; the real importer must validate names/paths and use safe subprocess argument passing. No shell interpolation of user inputs. Implement `mac/scripts/pull-scans` or `piscan import` to enumerate complete entries through the Pi helper, transfer only completed sessions into `.incoming`, validate schema, IDs, complete marker, required files and manifest paths/hashes, and atomically promote on the same filesystem into `projects/<project>/scans/<folder>` only after all checks pass. Never automatically overwrite a completed local scan, delete from Pi, use `--delete`, or import a partial recording. On a duplicate ID with matching immutable hashes, treat as idempotent; with different hashes quarantine/report conflict. Transfer `notes.md` and `attachments/` too, but preserve edited local copies and stage conflicting versions, never silently overwrite. Use rsync partial transfer/resume in staging. Import `project.json` separately as a versioned, read-only catalog snapshot; accept new memberships only with validated IDs, mark missing sessions and allow pulling them. Never overwrite Mac-owned datum/model metadata with Pi catalog. Make a small `piscan catalog` command to list projects, scans, links and import status. Optionally export a small archived scan catalog and approved low-res previews back to Pi after explicit user action; no raw deletion.
 
 Mac and Pi may access shared code via Git or explicitly scoped rsync, but raw sessions travel over SSH; don't transfer via live Dropbox unless user chooses that storage. Example Mac-only source deploy (if using local copies rather than Git): `rsync -avP ./contracts/ "$PI_HOST:~/piScan/contracts/"` after agreement on schema version; do not run bidirectional full-tree sync. Keep credentials outside source. No automatic timer necessary for MVP; expose manual import command and log errors. Test network interruption, partial rsync, hash mismatch, duplicates and attachments preservation.
 
@@ -67,15 +67,20 @@ git rev-parse HEAD
 
 Read pinned checkout README and `docs/USAGE.md`; follow its ROS2 Humble/Ubuntu 22.04 build instructions inside ARM64 Linux container/VM, recording exact dependencies, commit and image digest. Do not assume native macOS build or blindly copy ROS1 instructions. Build and run one upstream sample end-to-end first. Create `mac/multisession/Dockerfile` or a documented VM bootstrap and `mac/scripts/multimapcher` wrapper after proving commands; wrapper must generate YAML from validated inputs, mount session inputs read-only and output workspace writable, run upstream single-session then multi-session modes, log stdout/stderr/exit code, collect artifacts and parse quality metrics. If ARM64 fails, document the actual compile error and test an x86_64 VM/emulation only if practical; do not claim support until verified. Keep a fallback rigid-registration backend isolated (manual correspondences/global registration + ICP) for sessions without acceptable intra-session loop constraints; don't fabricate edges. No GPS required. Multi-Mapcher is not a generic finished-PCD merger. Preserve timestamped individual scans and estimated poses, verify TUM convention and per-frame calibration. Use source data; don't invent a trajectory from the merged point cloud. Save config and provenance in each run directory.
 
-### Site-group workspace
+### Project workspace
 
-Use one folder per original scan under `scans/` as defined in shared README. Group name comes from first scan, and site ID persists. Mac creates a corresponding workspace automatically on processing:
+A **project** is the set of scans sharing one `site_id`. The project name comes
+from its first scan and the ID persists. On the Mac every scan lives inside its
+project folder, so `projects/` *is* the grouping — there is no separate flat
+`scans/` tree and no separate `sites/` tree:
 
 ```text
 DATA_ROOT/
-  scans/<named-session--id>/     # immutable captured files, mutable notes/assets
-  sites/<first-scan--id>/site.json  # imported catalog snapshots (not Mac datum)
-  derived/sites/<first-scan--id>/
+  projects/<first-scan--id>/
+    project.json                 # membership, revision, anchor (derived, not capture data)
+    scans/<named-session--id>/   # immutable captured files, mutable notes/assets
+    exports/                     # future .skp / .glb / measurements
+  derived/projects/<first-scan--id>/
     site-state.json              # approved datum, persistent tree IDs and revision
     inputs.json                  # session UUIDs, relative paths, capture hashes
     sessions/<session-id>/       # per-frame PCD, TUM trajectory, single-session result

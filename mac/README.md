@@ -24,6 +24,28 @@ openrsync at `/usr/bin/rsync` is 2.6.9 and is not what imports are tested with.
 `piscan import` calls whatever `--rsync-bin` points at; make sure PATH resolves
 to the Homebrew build during transfers.
 
+## Data layout
+
+A **project** is the set of scans sharing one `site_id`. The Mac keeps each
+project in its own folder with its scans inside:
+
+```
+~/piScan-data/
+  projects/
+    avi_redwood_hillside--456a74d0/
+      project.json                    membership, revision, anchor
+      scans/avi_redwood_hillside--456a74d0/
+      exports/                        future .skp / .glb
+  .incoming/    transient rsync staging
+  .quarantine/  failed imports with REPORT.txt
+```
+
+`site_id` keeps its name because it lives inside `metadata.json`, which the
+manifest seals — renaming it would rewrite every finalized capture. Everything
+you read says project. `piscan migrate` moves an older `scans/` + `sites/` data
+root into this shape (`--dry-run` first; it only renames, never copies, never
+overwrites).
+
 ## Commands (implemented)
 
 ```bash
@@ -51,8 +73,12 @@ mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
 mac/scripts/install-agent.sh --check
 mac/scripts/install-agent.sh --uninstall
 
-# Derive site catalogs from imported scans
+# Derive project catalogs (project.json) from imported scans
 piscan catalog --data-root ~/piScan-data [--check]
+
+# One-time: move a flat scans/ + sites/ data root into projects/
+piscan migrate --data-root ~/piScan-data --dry-run
+piscan migrate --data-root ~/piScan-data
 
 # Push source changes to the Pi (one-way; refuses a dirty Pi checkout)
 mac/scripts/sync-to-pi.sh [--dry-run]
@@ -68,8 +94,11 @@ Behaviour guarantees enforced by `mac/tests`:
   different content is quarantined rather than overwritten.
 - Local `notes.md` edits survive re-imports (mutable files are never copied over
   an existing session).
-- `site.json` keeps previously listed sessions as `status: "archived"` instead
-  of dropping them; writes are atomic and revisions only increment on change.
+- `project.json` keeps previously listed sessions as `status: "archived"`
+  instead of dropping them; writes are atomic and revisions only increment on
+  change.
+- Identity is `metadata.session_id`, never the folder name: renaming a project
+  folder does not cause a duplicate import.
 - `pull`/`watch` import only sessions the Pi marks completed, match local
   sessions by `session_id` (falling back to folder), and never delete or
   overwrite anything. A known-bad session is remembered in `.pull-state.json`

@@ -69,7 +69,7 @@ def test_pi_recording_imports_and_is_idempotent(tmp_path: Path) -> None:
 
     second = importer.import_session(data_root=data_root, session=session.path)
     assert second.status == "already-imported"
-    assert len(list((data_root / "scans").iterdir())) == 1
+    assert len(list((data_root / "projects").glob("*/scans/*"))) == 1
 
 
 def test_mac_verifier_rejects_a_pi_session_that_is_not_finalized(tmp_path: Path) -> None:
@@ -89,7 +89,7 @@ def test_mac_verifier_rejects_a_pi_session_that_is_not_finalized(tmp_path: Path)
 
     result = importer.import_session(data_root=tmp_path / "piScan-data", session=session.path)
     assert result.status == "quarantined"
-    assert not list((tmp_path / "piScan-data" / "scans").iterdir())
+    assert not list((tmp_path / "piScan-data" / "projects").glob("*/scans/*"))
 
 
 def test_tampering_with_a_pi_recording_is_caught(tmp_path: Path) -> None:
