@@ -1,0 +1,32 @@
+[Unit]
+Description=piScan capture service (loopback API + touch UI)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@REPO@
+Environment=PISCAN_CONFIG=@CONFIG@
+Environment=PYTHONUNBUFFERED=1
+ExecStart=@VENV@/bin/piscan-pi serve
+
+# A crashed recorder must not take the UI down with it.
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=20s
+
+# Hardening. The listener stays on loopback; nothing here widens exposure.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+# Sessions are written here; everything else stays read-only to the service.
+ReadWritePaths=@DATA_ROOT@
+
+[Install]
+WantedBy=multi-user.target
