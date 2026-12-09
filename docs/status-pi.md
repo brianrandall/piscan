@@ -56,9 +56,12 @@
 - [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac
   verifier; a Mac cross-check test asserts both agree on good and tampered
   sessions.
-- [x] **Tested on Pi:** loopback HTTP API (`piscan-pi serve`) — `/health`,
-  `GET /sessions`, `GET /sessions/<folder>`, `POST /sessions` (synthetic and
-  replay). Non-loopback binds are refused without `--allow-non-loopback`.
+- [x] **Tested on Pi:** loopback HTTP API (`piscan-pi serve`) — `/health` reported
+  the data root and 109 GB free; `POST /sessions` created
+  `avi_redwood_api_run--d7930aa2` (8 frames / 320 points) and
+  `avi_redwood_api_replay--f27ec9e3` (4 replayed frames); `GET /sessions?complete=1`
+  listed all 6 sessions with `verified: true`; `--bind 0.0.0.0` was refused.
+  Both API sessions then imported and verified on the Mac.
 - [x] Simulated: API covers the New Scan / Add to Existing primitives
   (`POST /sessions` with `site_id` / `link`), but **no touch UI exists yet**.
 - [ ] Untested: systemd service / kiosk.

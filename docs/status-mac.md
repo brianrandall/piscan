@@ -49,6 +49,9 @@
   CLI flags overriding it.
 - [x] Tested: the Pi's own verifier and the Mac verifier agree on valid and
   tampered sessions (counts and failures match).
+- [x] Tested: sessions recorded through the Pi's loopback API imported on the
+  Mac; reusing a `site_id` grouped two sessions under one site
+  (`0f7b5c56`, revision 2).
 - [ ] Untested: real L2 capture, sustained capture throughput, a UI on top of
   the loopback API.
 
