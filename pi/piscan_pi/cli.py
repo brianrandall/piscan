@@ -17,6 +17,7 @@ from pathlib import Path
 from . import __version__, config as config_module, contract
 from .recorder import RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay, replay_frames, resolve_raw_path
+from .verify import verify_session
 from .simulator import synthetic_frames
 
 
@@ -197,6 +198,67 @@ def cmd_config(args: argparse.Namespace) -> int:
     return 1 if warnings else 0
 
 
+def cmd_verify(args: argparse.Namespace) -> int:
+    results = [verify_session(path) for path in args.session]
+    payload = [result.as_dict() for result in results]
+
+    if args.json:
+        print(json.dumps(payload if len(payload) > 1 else payload[0], indent=2))
+    else:
+        for item, result in zip(payload, results):
+            state = "OK  " if item["ok"] else "FAIL"
+            print(
+                f"{state}  {result.path.name}  session={item['session_id']} "
+                f"files={item['files_checked']} bytes={item['bytes_checked']}"
+            )
+            for error in item["errors"]:
+                print(f"  ERROR {error}")
+            for warning in item["warnings"]:
+                print(f"  WARN  {warning}")
+
+    return 0 if all(item["ok"] for item in payload) else 1
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    from .api import make_server
+
+    loaded = _resolve_config(args)
+    if loaded is None:
+        return 2
+
+    data_root = args.data_root or loaded.data_root
+    if data_root is None:
+        print("ERROR no data root: pass --data-root or set paths.data_root", file=sys.stderr)
+        return 2
+
+    bind = args.bind or str(loaded.api.get("bind") or "127.0.0.1")
+    port = args.port if args.port is not None else int(loaded.api.get("port") or 8787)
+
+    try:
+        server = make_server(
+            data_root,
+            bind=bind,
+            port=port,
+            source=args.source or loaded.source,
+            allow_non_loopback=args.allow_non_loopback,
+        )
+    except (ValueError, OSError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+
+    host, actual_port = server.server_address[0], server.server_address[1]
+    print(f"piscan-pi {__version__} serving {data_root} on http://{host}:{actual_port}")
+    if bind not in ("127.0.0.1", "::1", "localhost"):
+        print(f"WARNING listening on {bind}; this exceeds the loopback-only default", file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("stopping", file=sys.stderr)
+    finally:
+        server.server_close()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="piscan-pi",
@@ -217,6 +279,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(show, suppress=True)
     show.add_argument("--json", action="store_true")
     show.set_defaults(func=cmd_config)
+
+    check = subparsers.add_parser("verify", help="verify finalized session directories")
+    check.add_argument("session", nargs="+", type=Path)
+    check.add_argument("--json", action="store_true")
+    check.set_defaults(func=cmd_verify)
+
+    serve = subparsers.add_parser("serve", help="run the loopback HTTP API")
+    _add_common(serve, suppress=True)
+    serve.add_argument("--data-root", type=Path)
+    serve.add_argument("--bind", help="defaults to api.bind in config (127.0.0.1)")
+    serve.add_argument("--port", type=int, help="defaults to api.port in config")
+    serve.add_argument("--source", help="default source for new sessions")
+    serve.add_argument(
+        "--allow-non-loopback",
+        action="store_true",
+        help="permit binding beyond 127.0.0.1 (explicit approval required)",
+    )
+    serve.set_defaults(func=cmd_serve)
 
     return parser
 

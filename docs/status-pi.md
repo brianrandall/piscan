@@ -53,10 +53,17 @@
   sustained-capture benchmark.
 
 ### UI / API / ops
-- [ ] Untested: New Scan / Add to Existing flows (the recorder supports
-  `--site-id` / `--link`, but no UI drives it yet).
-- [ ] Untested: systemd service.
+- [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac
+  verifier; a Mac cross-check test asserts both agree on good and tampered
+  sessions.
+- [x] **Tested on Pi:** loopback HTTP API (`piscan-pi serve`) — `/health`,
+  `GET /sessions`, `GET /sessions/<folder>`, `POST /sessions` (synthetic and
+  replay). Non-loopback binds are refused without `--allow-non-loopback`.
+- [x] Simulated: API covers the New Scan / Add to Existing primitives
+  (`POST /sessions` with `site_id` / `link`), but **no touch UI exists yet**.
+- [ ] Untested: systemd service / kiosk.
 - [ ] Untested: 30-minute sustained replay benchmark.
+- [ ] Untested: any API consumer beyond `curl`/tests.
 
 ## Transfer pipeline (tested)
 - [x] Mac → Pi: synthetic fixture copied to `~/piscan-test-data/scans/session-synthetic--a1b2c3d4` over rsync.

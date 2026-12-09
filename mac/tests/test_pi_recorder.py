@@ -143,3 +143,24 @@ def test_mac_accepts_a_replayed_pi_session(tmp_path: Path) -> None:
     )
     assert result.status == "imported"
     assert result.destination is not None
+
+
+def test_pi_and_mac_verifiers_agree(tmp_path: Path) -> None:
+    """The Pi's pre-flight and the Mac's authoritative check must not diverge."""
+
+    from piscan_pi.verify import verify_session as pi_verify
+
+    session = record_into(tmp_path)
+    mac_check = verify_session(session.path)
+    pi_check = pi_verify(session.path)
+    assert mac_check.ok and pi_check.ok
+    assert mac_check.files_checked == pi_check.files_checked
+    assert mac_check.bytes_checked == pi_check.bytes_checked
+
+    raw = session.path / RAW_RELATIVE
+    raw.write_bytes(raw.read_bytes() + b"\x00")
+    mac_check = verify_session(session.path)
+    pi_check = pi_verify(session.path)
+    assert not mac_check.ok and not pi_check.ok
+    assert any("bytes" in e for e in mac_check.errors)
+    assert any("bytes" in e for e in pi_check.errors)

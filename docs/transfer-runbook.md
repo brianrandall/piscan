@@ -65,6 +65,21 @@ ssh piscan '~/.venvs/piscan/bin/piscan-pi record \
 ```
 
 The data root and default source come from `pi/config.toml`; a CLI flag wins.
+
+Check a session before transfer (same rules the Mac enforces):
+
+```bash
+ssh piscan '~/.venvs/piscan/bin/piscan-pi verify ~/piscan-test-data/scans/<folder>'
+```
+
+Or drive recording over the loopback API (from the Pi itself):
+
+```bash
+ssh piscan '~/.venvs/piscan/bin/piscan-pi serve --port 8787'
+curl -s localhost:8787/health
+curl -s -X POST localhost:8787/sessions \
+  -d '{"name": "Avi Redwood - api run", "frames": 20}'
+```
 To rehearse with an existing payload instead of synthetic points:
 
 ```bash

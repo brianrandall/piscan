@@ -84,6 +84,7 @@ class RecordedSession:
     path: Path
     session_id: str
     site_id: str
+    source: str
     status: str
     frame_count: int
     point_count: int
@@ -411,6 +412,7 @@ class Recorder:
             path=self.destination,
             session_id=self.session_id,
             site_id=self.site_id,
+            source=self.source,
             status=status,
             frame_count=self._frames,
             point_count=self._points,

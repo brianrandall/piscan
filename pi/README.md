@@ -10,10 +10,12 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan_pi.simulator` (synthetic frames) | **tested** — deterministic walk around a synthetic trunk |
 | `piscan_pi.replay` (replay a raw payload) | **tested** — `source: "replay"`, bit-stable, `--repeat` shifts timestamps |
 | `piscan_pi.config` (`pi/config.toml`) | **tested** — CLI > config > default precedence, loopback warning |
+| `piscan_pi.verify` (pre-flight check) | **tested** — agrees with the Mac verifier |
+| `piscan_pi.api` (loopback HTTP) | **tested** — health, list, get, record; loopback-only |
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
-| L2 driver / live SLAM / UI / API | **untested** — no hardware yet |
+| L2 driver / live SLAM / UI | **untested** — no hardware yet |
 
 "Tested" means it ran on the Pi and its output was accepted by the Mac
 verifier and importer. Nothing involving the L2 sensor has been run.
@@ -46,6 +48,39 @@ Replay an existing session's raw payload into a new session (`source: "replay"`)
 `--max-frames` truncates, `--repeat` plays the file again with shifted
 timestamps so the resulting stream stays monotonic. Point values are already
 f32 on disk, so a replay is bit-stable.
+
+### Checking a session before transfer
+
+```bash
+~/.venvs/piscan/bin/piscan-pi verify ~/piscan-test-data/scans/<folder> [--json]
+```
+
+Runs the same rules the Mac enforces (schema, `COMPLETE`, sorted manifest,
+manifest coverage, hashes, raw cross-check), so a bad session is caught on the
+Pi rather than quarantined after transfer. The Mac still does the authoritative
+check on import.
+
+## Local API
+
+```bash
+~/.venvs/piscan/bin/piscan-pi serve          # http://127.0.0.1:8787
+```
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/health` | version, data root, free disk |
+| GET | `/sessions[?complete=1]` | list sessions with a `verified` flag |
+| GET | `/sessions/<folder>` | one session's metadata + verification |
+| POST | `/sessions` | record: `{"name": "...", "frames": 20}` |
+
+`POST /sessions` also accepts `source`, `site_id`, `session_id`, `link`,
+`notes`, `points`, `rate`, `seed`, and for replay `replay_from`, `max_frames`,
+`repeat`.
+
+It binds loopback only; binding anywhere else requires the explicit
+`--allow-non-loopback` flag, because the Pi must not expose a public listener
+without approval. There is no TLS, no auth and no CORS — it is a local control
+surface, not a web service.
 
 A session is staged in `<data-root>/.in-progress/` and promoted with a single
 rename into `<data-root>/scans/<slug>--<uuid8>/`. `COMPLETE` is written last,
