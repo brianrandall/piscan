@@ -80,6 +80,14 @@ def cmd_record(args: argparse.Namespace) -> int:
         return 2
 
     source = args.source or ("replay" if args.replay_from is not None else loaded.source)
+    if source == "live":
+        # Recording generated points under `source: "live"` would be a lie.
+        print(
+            "ERROR `record` writes synthetic/replayed frames only; "
+            "use `piscan-pi capture --source live` for the sensor",
+            file=sys.stderr,
+        )
+        return 2
     if args.replay_from is not None and source != "replay":
         print(
             f"ERROR --replay-from requires --source replay (got {source!r})", file=sys.stderr

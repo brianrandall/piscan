@@ -130,3 +130,11 @@ def test_decode_cli_reports_a_missing_packet_log(tmp_path: Path, capsys) -> None
     session.mkdir()
     assert main(["decode", "--data-root", str(tmp_path), str(session)]) == 1
     assert "packets.bin" in capsys.readouterr().err
+
+
+def test_record_refuses_to_mislabel_synthetic_as_live(tmp_path: Path, capsys) -> None:
+    assert main(
+        ["record", "--data-root", str(tmp_path), "--name", "x", "--source", "live"]
+    ) == 2
+    assert "capture --source live" in capsys.readouterr().err
+    assert not (tmp_path / "scans").exists()
