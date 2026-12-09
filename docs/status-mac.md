@@ -28,12 +28,12 @@
 - [x] Tested: rejection paths — traversal/absolute/NUL paths, symlinks, unsorted/duplicate/self-referencing manifests, tampered raw bytes, missing `COMPLETE`, in-progress status, undeclared raw files, mutable files listed in the manifest.
 
 ### rsync / import
-- [x] Tested: Homebrew rsync 3.5.2 installed.
+- [x] Tested: Homebrew rsync 3.5.2 installed; Pi has rsync 3.5.0.
 - [x] Tested: `piscan import --session` (local fixture) with staging, verification, atomic promotion, idempotent re-import, note-preservation, hash-mismatch quarantine, and destination-conflict quarantine.
-- [x] Tested: `piscan import --host/--remote-root/--scan` command assembly and preflight `COMPLETE` check (unit-tested with a stubbed rsync; **not yet run against a real Pi**).
-- [ ] Untested: real Pi SSH import, partial-resume, notes/attachments conflict staging across machines.
-- [ ] Pi side: `pi/scripts/install-rsync.sh` added (installs/checks rsync >= 3.1); **not yet run on the Pi**.
-- [ ] Untested: end-to-end transfer against the real Pi; see `docs/transfer-runbook.md`.
+- [x] Tested: **real Pi import** — fixture copied Mac → Pi, listed over SSH, pulled back with `piscan import --host piscan --remote-root /home/brain/piscan-test-data`, hashes verified, second import `UNCHANGED`.
+- [x] Tested: `piscan import --host/...` preflight `COMPLETE` check and rsync command assembly, including SSH-failure and rsync-failure reporting.
+- [ ] Untested: partial-resume after an interrupted transfer.
+- [x] Pi side: `pi/scripts/install-rsync.sh --check` passed on the Pi (rsync 3.5.0); no install was needed.
 
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.
@@ -52,14 +52,15 @@
 - Dropbox + Git: repo is initialized inside Dropbox (per user request). README warns not to use Dropbox as a live Git DB; avoid simultaneous Git operations across machines on this copy.
 - No Pi hardware/L2 data yet; all capture/mapping work must be labeled simulated/fixture until physically tested.
 - `piscan import` resolves `rsync` from PATH. Confirm it resolves to `/opt/homebrew/bin/rsync` (3.5.2) before real transfers.
+- Pi access: `ssh piscan` uses `~/.ssh/piscan_ed25519`. The Pi's LAN port 22 is filtered; SSH goes over Tailscale, whose ACL uses **check mode** — approve the login URL when prompted. LAN IP 192.168.50.211 responds to ping but not SSH.
+- Pi checkout lives at `/home/brain/Documents/piScan` (user-chosen). It has no GitHub deploy key, so source is pushed with `mac/scripts/sync-to-pi.sh` (one-way, no `--delete`, refuses a dirty Pi checkout).
 
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate
 piscan verify contracts/fixtures/session-synthetic
-# once the Pi is reachable and rsync is installed there:
-ssh scanner@piscan 'python3 ~/piScan/pi/scripts/list-completed.py --data-root /mnt/piscan-data --complete --json'
-piscan import --data-root ~/piScan-data --host scanner@piscan \
-  --remote-root /mnt/piscan-data --scan <folder> --json
+piscan import --data-root ~/piScan-data --host piscan \
+  --remote-root /home/brain/piscan-test-data --scan <folder> --json
 piscan catalog --data-root ~/piScan-data
+mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 ```

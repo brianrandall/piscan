@@ -35,11 +35,14 @@ piscan import --data-root ~/piScan-data --session <session-dir>
 
 # Import over SSH/rsync from the Pi (Mac initiates; never uses --delete)
 piscan import --data-root ~/piScan-data \
-  --host scanner@piscan --remote-root /mnt/piscan-data \
+  --host piscan --remote-root /home/brain/piscan-test-data \
   --scan avi_redwood_initial--a1b2c3d4
 
 # Derive site catalogs from imported scans
 piscan catalog --data-root ~/piScan-data [--check]
+
+# Push source changes to the Pi (one-way; refuses a dirty Pi checkout)
+mac/scripts/sync-to-pi.sh [--dry-run]
 ```
 
 Behaviour guarantees enforced by `mac/tests`:

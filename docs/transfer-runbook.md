@@ -1,60 +1,55 @@
 # Mac ↔ Pi transfer runbook
 
-This is the working pipeline for getting a finished scan off the Pi and into the
-Mac data root. It is deliberately narrow: Mac initiates, nothing is deleted,
-and a session only lands in `scans/` after full verification.
+Working, tested pipeline for getting a finished scan off the Pi and into the Mac
+data root. Mac initiates, nothing is deleted, and a session only lands in
+`scans/` after full verification.
 
-## 0. One-time prerequisites
+**Verified 2026-12-09** with the synthetic fixture: Mac → Pi → Mac, hashes
+checked, second import reported `UNCHANGED`.
 
-**Mac**
+## Environment (actual)
+
+| | Mac | Pi |
+| --- | --- | --- |
+| Host | `brianmacm1` | `raspberrypi` (192.168.50.211 / 100.68.158.84) |
+| Login | `brianrandall` | `brain` (sudo passwordless) |
+| SSH | `Host piscan` in `~/.ssh/config`, key `~/.ssh/piscan_ed25519` | sshd behind Tailscale **check mode** |
+| rsync | 3.5.2 (`/opt/homebrew/bin/rsync`) | 3.5.0 (preinstalled) |
+| Repo | `~/Dropbox/PROJECTS/piScan` (authoritative) | `~/Documents/piScan` (run-only) |
+| Data root | `~/piScan-data` | `~/piscan-test-data` (SD card; SSD later) |
+
+Notes:
+
+- The Pi's LAN port 22 is filtered. SSH and rsync work over Tailscale; the ACL
+  uses check mode, so the first connection in a session window prints
+  `https://login.tailscale.com/a/...` for approval.
+- The Pi has no GitHub deploy key, so source goes Mac → Pi with
+  `mac/scripts/sync-to-pi.sh`. The Pi never authors or pushes code.
+
+## 0. One-time setup (done)
 
 ```bash
-# Homebrew rsync (3.x); macOS ships openrsync 2.6.9 which is not used
-/opt/homebrew/bin/rsync --version | head -1
-command -v rsync          # should resolve to /opt/homebrew/bin/rsync
+# Mac: key + host alias exist
+grep -A4 '^Host piscan$' ~/.ssh/config
+# Pi: repo snapshot and local config exist
+ssh piscan 'cd ~/Documents/piScan && git log --oneline -1 && ls pi/config.toml'
 ```
 
-**Tailnet / SSH**
+If the Tailscale check expires, run any `ssh piscan` command, open the printed
+URL, approve, and the session continues.
+
+## 1. Push source changes to the Pi
 
 ```bash
-tailscale status | grep -i raspberry
-ssh <user>@raspberrypi    # accept the host key once, interactively
+mac/scripts/sync-to-pi.sh              # no --delete; refuses a dirty Pi checkout
+mac/scripts/sync-to-pi.sh --dry-run    # preview
 ```
 
-Known tailnet node at the time of writing: `raspberrypi` (`100.68.158.84`).
-The account name is whatever you use on the Pi (the config example suggests
-`scanner`). No port forwarding or public listener is needed.
-
-**Pi**
+## 2. Check the Pi data root
 
 ```bash
-# get the repo onto the Pi (pick one)
-git clone git@github.com:brianrandall/piscan.git ~/piScan   # if the Pi has GitHub SSH access
-# or, from the Mac (Mac-initiated, no --delete):
-# rsync -a --exclude .git --exclude '.venv' ./ <user>@raspberrypi:~/piScan/
-
-cd ~/piScan
-pi/scripts/install-rsync.sh          # idempotent; installs rsync if < 3.1
-pi/scripts/install-rsync.sh --check
-rsync --version | head -1
-```
-
-## 1. Make sure the Pi has a data root
-
-For bench work the documented test root is `~/piscan-test-data`; in the field
-it is `/mnt/piscan-data` on the SSD.
-
-```bash
-mkdir -p ~/piscan-test-data/{scans,sites}
-python3 ~/piScan/pi/scripts/list-completed.py \
-  --data-root ~/piscan-test-data --complete --json
-```
-
-## 2. List what is ready (safe over SSH)
-
-```bash
-ssh <user>@raspberrypi \
-  'python3 ~/piScan/pi/scripts/list-completed.py --data-root ~/piscan-test-data --complete --json'
+ssh piscan 'python3 ~/Documents/piScan/pi/scripts/list-completed.py \
+  --data-root ~/piscan-test-data --complete --json'
 ```
 
 The script prints JSON and never shell-expands folder names, so odd scan names
@@ -64,22 +59,21 @@ cannot inject commands.
 
 ```bash
 piscan import --data-root ~/piScan-data \
-  --host <user>@raspberrypi \
-  --remote-root ~/piscan-test-data \
+  --host piscan \
+  --remote-root /home/brain/piscan-test-data \
   --scan <session-folder> \
   --json
 ```
 
 What happens:
 
-1. `ssh ... test -f <remote>/scans/<folder>/COMPLETE` (preflight; refuses
-   anything not finalized).
+1. `ssh ... test -f <remote>/scans/<folder>/COMPLETE` (refuses anything not finalized).
 2. `rsync -a --protect-args` into `<data-root>/.incoming/` (no `--delete`).
 3. Verify: schema, `COMPLETE`, manifest coverage/order, all hashes, and the
    `metadata.raw_files ↔ manifest ↔ disk` cross-check.
 4. Promote atomically to `scans/<slug>--<uuid8>/`.
-5. On any failure, move the copy to `.quarantine/<name>-<utc>/` with a
-   `REPORT.txt`. The Pi source is never touched.
+5. On failure, quarantine under `.quarantine/<name>-<utc>/` with `REPORT.txt`.
+   The Pi source is never touched.
 
 ## 4. Build the site catalog
 
@@ -88,30 +82,28 @@ piscan catalog --data-root ~/piScan-data          # writes sites/<slug>--<uuid8>
 piscan catalog --data-root ~/piScan-data --check  # report drift only
 ```
 
-## 5. Pipeline smoke test without hardware
-
-Copy the committed synthetic session to the Pi and pull it back:
+## 5. Pipeline smoke test (already run)
 
 ```bash
 rsync -a contracts/fixtures/session-synthetic/ \
-  <user>@raspberrypi:~/piscan-test-data/scans/session-synthetic--a1b2c3d4/
+  piscan:~/piscan-test-data/scans/session-synthetic--a1b2c3d4/
 
-piscan import --data-root ~/piScan-data \
-  --host <user>@raspberrypi --remote-root ~/piscan-test-data \
-  --scan session-synthetic--a1b2c3d4
+piscan import --data-root ~/piScan-data --host piscan \
+  --remote-root /home/brain/piscan-test-data --scan session-synthetic--a1b2c3d4
 
-piscan verify ~/piScan-data/scans/*--a1b2c3d4
+piscan catalog --data-root ~/piScan-data
 ```
 
-Re-running the import must print `UNCHANGED` (idempotent) and leave exactly one
-scan folder.
+Re-run the import: it must print `UNCHANGED` and leave exactly one scan folder.
 
 ## Troubleshooting
 
 | Symptom | Cause / fix |
 | --- | --- |
-| `ERROR ssh to ... failed: ...` | Host key not accepted or wrong user. Run `ssh <user>@host` interactively once. |
-| `rsync: --protect-args: unknown option` | `/usr/bin/rsync` (openrsync) is being used. Pass `--rsync-bin /opt/homebrew/bin/rsync` or fix PATH. |
-| `remote session is missing COMPLETE` | Scan still recording / finalize step did not run. Do not import in-progress sessions. |
+| `Tailscale SSH requires an additional check` | Open the printed `https://login.tailscale.com/a/...` URL in a browser and approve. |
+| `ssh: connect ... port 22: Operation timed out` to 192.168.50.211 | Expected: LAN SSH is filtered. Use the `piscan` alias (Tailscale). |
+| `ERROR ssh to ... failed: ...` | Check mode expired or wrong account. Run `ssh piscan` interactively and approve. |
+| `rsync: --protect-args: unknown option` | `/usr/bin/rsync` (openrsync) was used. Pass `--rsync-bin /opt/homebrew/bin/rsync`. |
+| `remote session is missing COMPLETE` | Scan still recording / finalize did not run. Do not import in-progress sessions. |
 | `QUARANTINED ... hash mismatch` | Transfer corruption or the source changed after finalization. Re-pull; never hand-edit a completed session. |
-| `manifest lists a file that is absent or mutable` | The Pi wrote a mutable file into `manifest.sha256` (bug in finalizer) or copied stray files. |
+| `refusing to sync: Pi checkout has uncommitted changes` | Something edited the Pi copy. Inspect with `ssh piscan 'git -C Documents/piScan status'`; sync with `--force` only after review. |

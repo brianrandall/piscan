@@ -63,16 +63,17 @@ piScan/
 
 ## Current status
 
-Early scaffold / work-in-progress.
+Early scaffold / work-in-progress, but the transfer path is now real.
 
 - Repo structure and shared contract scaffolding are in place.
 - A synthetic contract fixture exists for testing.
-- Mac `piscan` CLI now implements `verify`, `import` (local + SSH/rsync), and
-  `catalog`, with 73 passing tests. Reconstruction/Multi-Mapcher/export
-  tooling is **not implemented yet**.
+- Mac `piscan` CLI implements `verify`, `import` (local + SSH/rsync), and
+  `catalog`, with 73 passing tests (on both Mac and the Pi).
+- The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
+  listed over SSH, pulled back, hashed, imported, and cataloged. A second
+  import is a no-op.
 - Pi capture/live-mapping is **not implemented yet** (and hardware tests are not done).
-- Pi-side rsync install/check and completed-session listing scripts exist but
-  have not been run on the Pi.
+- Reconstruction/Multi-Mapcher/export tooling is **not implemented yet**.
 
 See:
 - `docs/status-mac.md`
