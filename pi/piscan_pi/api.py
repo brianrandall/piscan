@@ -68,6 +68,7 @@ STATIC_FILES = {
 class ServerState:
     data_root: Path
     source: str = "synthetic"
+    sensor: dict | None = None
     captures: CaptureManager | None = None
 
     def __post_init__(self) -> None:
@@ -243,6 +244,7 @@ def _capture_payload(state: ServerState, body: dict) -> tuple[int, dict]:
         status = state.captures.start(  # type: ignore[union-attr]
             name=name,
             source=source,
+            sensor=state.sensor,
             site_id=body.get("site_id"),
             session_id=body.get("session_id"),
             linked_session_ids=tuple(link),
@@ -602,6 +604,7 @@ def make_server(
     bind: str = "127.0.0.1",
     port: int = 8787,
     source: str = "synthetic",
+    sensor: dict | None = None,
     allow_non_loopback: bool = False,
 ) -> ThreadingHTTPServer:
     if bind not in LOOPBACK and not allow_non_loopback:
@@ -614,7 +617,7 @@ def make_server(
     if not root.is_dir():
         raise ValueError(f"data root not found: {root}")
 
-    state = ServerState(root, source)
+    state = ServerState(root, source, sensor)
     handler = type("BoundHandler", (Handler,), {"state": state})
     server = ThreadingHTTPServer((bind, port), handler)
     server.daemon_threads = True

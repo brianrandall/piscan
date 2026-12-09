@@ -131,6 +131,33 @@ atomic rename; `COMPLETE` is written last. Reuse `--site-id` to group scans of
 the same site. The raw payload is `raw/frames.bin` (`piscan-frames-v1`), and it
 is hashed into both `metadata.raw_files` and `manifest.sha256`.
 
+## 2d. First light with the L2 (not yet done — hardware not connected)
+
+The Pi's Wi-Fi carries SSH/Tailscale; Ethernet is the sensor link. Nothing here
+has been run against a real sensor yet.
+
+```bash
+# 1. Sensor link (provisional addresses; check the Pi's eth0 first)
+ip -br addr show eth0
+
+# 2. Listen and record. Ctrl-C is Stop & Save.
+ssh piscan '~/.venvs/piscan/bin/piscan-pi capture \
+  --name "Avi Redwood - first light" --source live --duration 20 --json'
+
+# 3. Verify what landed, then re-decode it from the saved packets
+ssh piscan '~/.venvs/piscan/bin/piscan-pi verify ~/piscan-test-data/scans/<folder>'
+ssh piscan '~/.venvs/piscan/bin/piscan-pi decode ~/piscan-test-data/scans/<folder> --json'
+```
+
+If the capture fails with `no L2 packets on 192.168.1.2:6201`, the sensor is not
+sending: check the cable/link LEDs, that the host address is `192.168.1.2/24` on
+that interface, and whether the firmware leaves the lidar in standby (the SDK's
+examples send a start command; we deliberately do not).
+
+Every live session keeps `raw/packets.bin` — the verbatim datagrams. If the
+decoded points look wrong, fix the decoder and run `piscan-pi decode` again; the
+scan does not need repeating.
+
 ## 3. Pull a completed session
 
 ```bash

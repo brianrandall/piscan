@@ -78,6 +78,55 @@ class SessionExists(RecorderError):
     """Raised when the destination folder is already taken (never overwrite)."""
 
 
+class Sidecar:
+    """An extra immutable raw file written alongside ``raw/frames.bin``.
+
+    Used for the verbatim packet log of a live capture: it is hashed as it is
+    written and lands in both ``metadata.raw_files`` and ``manifest.sha256``, so
+    it is as sealed as the decoded frames.
+    """
+
+    def __init__(self, path: Path, relative: str) -> None:
+        self.path = path
+        self.relative = relative
+        self._handle = open(path, "wb")
+        self._digest = hashlib.sha256()
+        self.bytes = 0
+        self._closed = False
+
+    def write(self, data: bytes) -> int:
+        written = self._handle.write(data)
+        self._digest.update(data)
+        self.bytes += len(data)
+        return written
+
+    def flush(self) -> None:
+        self._handle.flush()
+
+    def fileno(self) -> int:
+        return self._handle.fileno()
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        self._handle.flush()
+        os.fsync(self._handle.fileno())
+        self._handle.close()
+
+    @property
+    def sha256(self) -> str:
+        return self._digest.hexdigest()
+
+    def entry(self) -> dict:
+        return {
+            "path": self.relative,
+            "sha256": self.sha256,
+            "bytes": self.bytes,
+            "content_type": "application/octet-stream",
+        }
+
+
 @dataclass(frozen=True)
 class RecordedSession:
     folder: str
@@ -283,6 +332,8 @@ class Recorder:
         notes: str | None = None,
         raw_format: str = RAW_FORMAT,
         frame_metadata: dict | None = None,
+        packet_gaps: int | None = 0,
+        sensor_clock: str = "monotonic_ns",
         clock=_utc_now,
     ) -> None:
         if not name or not name.strip():
@@ -307,6 +358,8 @@ class Recorder:
         self.notes = notes
         self.raw_format = raw_format
         self.frame_metadata = dict(frame_metadata or {})
+        self.packet_gaps = packet_gaps
+        self.sensor_clock = sensor_clock
         reserved = {"map", "sensor", "imu", "raw", "layout", "frame_count"} & set(
             self.frame_metadata
         )
@@ -321,6 +374,7 @@ class Recorder:
 
         self._staging: Path | None = None
         self._handle = None
+        self._sidecars: dict[str, Sidecar] = {}
         self._digest = hashlib.sha256()
         self._raw_bytes = 0
         self._frames = 0
@@ -378,6 +432,33 @@ class Recorder:
         self._digest.update(data)
         self._raw_bytes += len(data)
 
+    def open_sidecar(self, relative: str) -> Sidecar:
+        """Open an extra immutable raw file inside the staging session.
+
+        Must be called between :meth:`begin` and :meth:`finalize`; the file is
+        hashed and added to ``metadata.raw_files`` and the manifest by
+        :meth:`finalize`.
+        """
+
+        if self._staging is None:
+            raise RecorderError("open_sidecar() before begin()")
+        if self._result is not None:
+            raise RecorderError("open_sidecar() after finalize()")
+        if not relative.startswith("raw/") or ".." in relative or relative == RAW_RELATIVE:
+            raise RecorderError(f"sidecar path must be a raw/ file other than {RAW_RELATIVE}")
+        if relative in self._sidecars:
+            raise RecorderError(f"sidecar already open: {relative}")
+
+        target = self._staging / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        sidecar = Sidecar(target, relative)
+        self._sidecars[relative] = sidecar
+        return sidecar
+
+    def _close_sidecars(self) -> None:
+        for sidecar in self._sidecars.values():
+            sidecar.close()
+
     def add_frame(self, frame: Frame) -> None:
         if self._handle is None:
             raise RecorderError("add_frame() before begin()")
@@ -418,6 +499,7 @@ class Recorder:
         os.fsync(handle.fileno())
         handle.close()
         self._handle = None
+        self._close_sidecars()
 
         ended = self._clock()
         raw_sha256 = self._digest.hexdigest()
@@ -441,12 +523,13 @@ class Recorder:
             )
 
         # Immutable files only: notes.md and the markers stay out by design.
-        manifest = render_manifest(
-            {
-                METADATA_NAME: _sha256_file(staging / METADATA_NAME),
-                RAW_RELATIVE: raw_sha256,
-            }
-        )
+        raw_entries = {
+            METADATA_NAME: _sha256_file(staging / METADATA_NAME),
+            RAW_RELATIVE: raw_sha256,
+        }
+        for sidecar in self._sidecars.values():
+            raw_entries[sidecar.relative] = sidecar.sha256
+        manifest = render_manifest(raw_entries)
         (staging / MANIFEST_NAME).write_text(manifest, encoding="utf-8")
         _fsync_dir(staging)
 
@@ -481,6 +564,12 @@ class Recorder:
         if self._handle is not None:
             self._handle.close()
             self._handle = None
+        for sidecar in self._sidecars.values():
+            try:
+                sidecar.close()
+            except OSError:
+                pass
+        self._sidecars.clear()
         if self._staging is not None:
             for path in sorted(self._staging.rglob("*"), reverse=True):
                 if path.is_dir():
@@ -534,14 +623,14 @@ class Recorder:
             },
             "units": "m",
             "timebase": {
-                "sensor_clock": "monotonic_ns",
+                "sensor_clock": self.sensor_clock,
                 "host_clock": "utc",
                 "sensor_start_ns": self._first_ns,
                 "sensor_end_ns": self._last_ns,
             },
             "point_count": self._points,
             "imu_count": self._imus,
-            "packet_gaps": 0,
+            "packet_gaps": self.packet_gaps,
             "status": status,
             "raw_format": self.raw_format,
             "raw_files": [
@@ -550,7 +639,8 @@ class Recorder:
                     "sha256": raw_sha256,
                     "bytes": self._raw_bytes,
                     "content_type": "application/octet-stream",
-                }
+                },
+                *[sidecar.entry() for sidecar in self._sidecars.values()],
             ],
         }
 

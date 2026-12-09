@@ -19,7 +19,9 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
-| L2 driver / live LIO/SLAM | **untested** — the L2 is owned but not connected; no driver code yet |
+| `piscan_pi.l2_protocol` (L2 wire format) | **untested on hardware** — ported from the published SDK headers; exercised against synthetic packets |
+| `piscan_pi.l2_source` (live UDP capture) | **untested on hardware** — captures verbatim packets + decoded frames over a real UDP socket in tests |
+| Live LIO/SLAM | **not implemented** |
 
 "Tested" means it ran on the Pi and its output was accepted by the Mac
 verifier and importer. Nothing involving the L2 sensor has been run.
@@ -67,6 +69,58 @@ Runs the same rules the Mac enforces (schema, `COMPLETE`, sorted manifest,
 manifest coverage, hashes, raw cross-check), so a bad session is caught on the
 Pi rather than quarantined after transfer. The Mac still does the authoritative
 check on import.
+
+## Live capture from the L2
+
+With the sensor on Ethernet (defaults `192.168.1.62`, host `192.168.1.2`,
+sensor port 6101, host port 6201), set `recording.source = "live"` in
+`pi/config.toml` or pass `--source live`:
+
+```bash
+~/.venvs/piscan/bin/piscan-pi capture --name "Avi Redwood - north face" --source live
+# Ctrl-C = Stop & Save (SIGTERM does the same, so systemd is safe)
+```
+
+A live session records **two** raw files:
+
+```
+raw/frames.bin     decoded points, piscan-frames-v1 (the preview and the Mac's input)
+raw/packets.bin    every UDP datagram verbatim, piscan-packets-v1
+```
+
+`raw/packets.bin` is a `PISCANPK` + u32 version header followed by
+`u64 received_ns, u32 length, bytes[length]` records. Both files are hashed into
+the manifest, so the packet log is as sealed as the frames. **It is the truth of
+the session**: if the decoder is wrong, the packets are still there.
+
+Re-decode without the sensor:
+
+```bash
+~/.venvs/piscan/bin/piscan-pi decode ~/piscan-test-data/scans/<folder> --json
+```
+
+That writes a **new** session (`source: "replay"`, `frames.decoded_from: <folder>`)
+from the saved packets. Nothing is ever modified in place.
+
+Decoding notes:
+
+- The packet layout comes from `unitree_lidar_protocol.h`; the point transform
+  is a port of `parseFromPacketToPointCloud`. Both payload variants the header
+  implies (1012 and 1020 bytes) are accepted, chosen by `packet_size`.
+- CRC32 (the SDK's polynomial, i.e. `zlib.crc32` over header+payload) is checked;
+  a bad datagram is still logged but never decoded.
+- `packet_gaps` counts missing `DataInfo.seq` values across point and IMU
+  packets.
+- IMU is attached to a point frame only if the sample is within 200 ms; the
+  exact interleaving lives in the packet log.
+- The sensor is **listened to**, never commanded: nothing is sent to it. If the
+  firmware leaves the lidar in standby, no packets arrive and the capture fails
+  loudly after `sensor.idle_timeout` (default 15 s) rather than saving an empty
+  scan.
+
+**None of the live path has been run against a physical L2.** It is written from
+the vendor's headers and tested by sending synthetic packets at the same UDP
+socket; the first real capture is the acceptance test.
 
 ## Local API
 

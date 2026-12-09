@@ -24,7 +24,9 @@ def data_root(tmp_path):
 
 @pytest.fixture
 def server(data_root):
-    httpd = make_server(data_root, port=0)
+    httpd = make_server(
+        data_root, port=0, sensor={"host_ip": "127.0.0.1", "host_port": 0, "idle_timeout": 30}
+    )
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     host, port = httpd.server_address[0], httpd.server_address[1]
@@ -136,10 +138,15 @@ def test_abort_discards_the_capture(server, data_root) -> None:
     assert list((data_root / "scans").iterdir()) == []
 
 
-def test_live_source_reports_503(server) -> None:
-    status, payload = post(f"{server}/captures", {"name": "sensor", "source": "live"})
-    assert status == 503
-    assert "L2" in payload["error"]
+def test_live_capture_reports_its_socket(server) -> None:
+    status, started = post(f"{server}/captures", {"name": "sensor", "source": "live"})
+    assert status == 202
+    assert started["source"] == "live"
+    assert started["source_details"]["sensor_udp"]["port"] > 0
+
+    status, aborted = post(f"{server}/captures/abort", None)
+    assert status == 200
+    assert aborted["state"] == "aborted"
 
 
 def test_capture_accepts_multiple_links(server) -> None:

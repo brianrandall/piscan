@@ -80,3 +80,53 @@ def test_list_completed_script_sees_the_recorded_session(tmp_path: Path) -> None
     assert len(listed["sessions"]) == 1
     assert listed["sessions"][0]["status"] == "complete"
     assert listed["sessions"][0]["complete_marker"] is True
+
+
+def test_capture_cli_stops_after_duration(tmp_path: Path, capsys) -> None:
+    code = main(
+        [
+            "capture",
+            "--data-root",
+            str(tmp_path),
+            "--name",
+            "Avi Redwood - cli capture",
+            "--frames",
+            "200",
+            "--points",
+            "5",
+            "--rate",
+            "100",
+            "--duration",
+            "0.4",
+            "--json",
+        ]
+    )
+    assert code == 0
+
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["state"] == "complete"
+    assert 0 < payload["frames"] < 200
+    assert payload["promoted"]
+    assert payload["source_details"]["kind"] == "synthetic"
+
+
+def test_capture_cli_rejects_replay_without_a_source(tmp_path: Path, capsys) -> None:
+    assert main(
+        [
+            "capture",
+            "--data-root",
+            str(tmp_path),
+            "--name",
+            "x",
+            "--source",
+            "replay",
+        ]
+    ) == 2
+    assert "replay-from" in capsys.readouterr().err
+
+
+def test_decode_cli_reports_a_missing_packet_log(tmp_path: Path, capsys) -> None:
+    session = tmp_path / "empty--12345678"
+    session.mkdir()
+    assert main(["decode", "--data-root", str(tmp_path), str(session)]) == 1
+    assert "packets.bin" in capsys.readouterr().err

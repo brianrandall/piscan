@@ -74,6 +74,17 @@ class Source:
     frames: Iterator[Frame]
     rate_hz: float | None = None
     details: dict = field(default_factory=dict)
+    #: Called before the first frame, once the recorder has a staging folder.
+    attach_recorder: Callable | None = None
+    #: Called before finalize (flush a packet log, close a socket).
+    close_hook: Callable | None = None
+    #: Called with the capture's stop event so a blocking source can notice.
+    bind_stop: Callable | None = None
+    #: Extra ``metadata.frames`` fields, evaluated at finalize.
+    metadata_hook: Callable[[], dict] | None = None
+    #: Packet gaps measured by the source, evaluated at finalize.
+    packet_gaps_hook: Callable[[], int | None] | None = None
+    sensor_clock: str | None = None
 
     def describe(self) -> dict:
         return {"kind": self.kind, "rate_hz": self.rate_hz, **self.details}
@@ -89,15 +100,50 @@ def build_source(
     replay_from: str | Path | None = None,
     max_frames: int | None = None,
     repeat: int = 1,
+    sensor: dict | None = None,
 ) -> Source:
-    """Build a frame source, refusing ``live`` until the L2 driver exists."""
+    """Build a frame source for synthetic, replayed or live capture."""
 
     if kind == "live":
-        raise SensorUnavailable(
-            "live L2 capture is not implemented yet: the Unitree SDK2 driver is "
-            "not wired in. Record with --source synthetic or --source replay, or "
-            "capture raw packets with `piscan-pi capture --source live` once the "
-            "driver lands."
+        from .l2_source import DEFAULT_IDLE_TIMEOUT, DEFAULT_HOST_PORT, L2Source
+
+        settings = sensor or {}
+        host_ip = settings.get("host_ip")
+        # host_port=0 is meaningful (ephemeral, used by tests).
+        configured_port = settings.get("host_port")
+        port = DEFAULT_HOST_PORT if configured_port is None else int(configured_port)
+        bind = str(host_ip or "0.0.0.0")
+        live = L2Source(
+            bind=bind,
+            port=port,
+            idle_timeout=float(settings.get("idle_timeout") or DEFAULT_IDLE_TIMEOUT),
+        )
+        try:
+            bound = live.bind_now()
+        except OSError as exc:
+            live.close()
+            raise SensorUnavailable(
+                f"cannot listen for the L2 on {bind}:{port}: {exc}"
+            ) from exc
+
+        return Source(
+            kind="live",
+            frames=live.frames(),
+            rate_hz=None,
+            details={
+                "decoder": "l2-py-1",
+                "sensor_udp": {
+                    "bind": bind,
+                    "port": bound,
+                    "sensor_ip": settings.get("sensor_ip"),
+                },
+            },
+            attach_recorder=live.attach,
+            close_hook=live.close,
+            bind_stop=live.bind_stop,
+            metadata_hook=lambda: {"live": live.stats.as_dict()},
+            packet_gaps_hook=lambda: live.stats.gaps,
+            sensor_clock="lidar_epoch_ns",
         )
     if kind == "synthetic":
         return Source(
@@ -187,6 +233,7 @@ class CaptureStatus:
     disk_free_bytes: int | None = None
     error: str | None = None
     promoted: str | None = None
+    source_details: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         return {
@@ -212,6 +259,7 @@ class CaptureStatus:
             "disk_free_bytes": self.disk_free_bytes,
             "error": self.error,
             "promoted": self.promoted,
+            "source_details": self.source_details,
         }
 
 
@@ -267,8 +315,13 @@ class _RunningCapture:
 
         status = "complete"
         try:
+            if self.source.bind_stop is not None:
+                self.source.bind_stop(self.stop_event)
+            if self.source.attach_recorder is not None:
+                self.source.attach_recorder(self.recorder)
+            realtime = self.realtime and self.source.kind != "live"
             for frame in paced(
-                self.source.frames, stop=self.stop_event, realtime=self.realtime
+                self.source.frames, stop=self.stop_event, realtime=realtime
             ):
                 if self.stop_event.is_set():
                     break
@@ -298,6 +351,31 @@ class _RunningCapture:
             with self.lock:
                 self.state = "aborted"
             return
+
+        # Flush the source first: a packet log has to be complete before the
+        # manifest is written, or the session would describe a truncated file.
+        if self.source.close_hook is not None:
+            try:
+                self.source.close_hook()
+            except OSError as exc:
+                with self.lock:
+                    self.error = f"{type(exc).__name__}: {exc}"
+
+        if self.source.metadata_hook is not None:
+            try:
+                self.recorder.frame_metadata.update(self.source.metadata_hook())
+            except Exception as exc:  # noqa: BLE001 - metadata must not kill the save
+                with self.lock:
+                    self.error = self.error or f"source metadata failed: {exc}"
+        if self.source.packet_gaps_hook is not None:
+            try:
+                gaps = self.source.packet_gaps_hook()
+                if gaps is not None:
+                    self.recorder.packet_gaps = gaps
+            except Exception:  # noqa: BLE001
+                pass
+        if self.source.sensor_clock is not None:
+            self.recorder.sensor_clock = self.source.sensor_clock
 
         with self.lock:
             frames = self.frames
@@ -360,6 +438,7 @@ class _RunningCapture:
                 disk_free_bytes=disk_free,
                 error=self.error,
                 promoted=self.promoted,
+                source_details=self.source.describe(),
             )
 
 

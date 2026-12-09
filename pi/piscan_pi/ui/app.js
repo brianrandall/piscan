@@ -528,10 +528,20 @@ function openDialog() {
     nameField.value = `${base} - ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
   }
   updateAddLabel();
+  updateSourceHints();
   $("newError").hidden = true;
   $("newDialog").showModal();
   nameField.focus();
   nameField.select();
+}
+
+function updateSourceHints() {
+  // A live capture is driven by the sensor, so frame/point counts do not apply.
+  const live = state.source === "live";
+  $("syntheticRow").hidden = live;
+  $("newNote").textContent = live
+    ? "Live capture from the L2 — recording runs until you tap Stop & save."
+    : "Synthetic capture — no sensor is connected, so these points are generated.";
 }
 
 function updateAddLabel() {
@@ -553,13 +563,16 @@ async function submitScan(event) {
   const name = $("fName").value.trim();
   if (!name) return;
 
+  const live = state.source === "live";
   const body = {
     name,
-    frames: Number($("fFrames").value) || 1,
-    points: Number($("fPoints").value) || 100,
     source: state.source === "replay" ? "synthetic" : state.source,
     realtime: true,
   };
+  if (!live) {
+    body.frames = Number($("fFrames").value) || 1;
+    body.points = Number($("fPoints").value) || 100;
+  }
 
   const selected = state.sessions.find((row) => row.folder === state.selected);
   if ($("fAdd").checked && selected && selected.site_id) {

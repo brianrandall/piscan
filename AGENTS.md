@@ -34,6 +34,17 @@ Both machines run OpenCode. Read this before acting.
 - Contract changes (`contracts/`) are coordinated: Mac owns schemas and
   compatibility tests; Pi proposes changes in `docs/status-pi.md`.
 
+## Provisional decisions (revisit with real L2 data)
+
+- **The L2 ingest path is provisional.** We listen on UDP and decode from a
+  port of the published SDK headers, recording every datagram verbatim to
+  `raw/packets.bin` as well. No live capture has been run against the sensor
+  yet. Expect the wire layout, gap accounting, IMU attachment and the
+  `piscan-packets-v1` container to change once real data exists; re-decode
+  from the packet logs rather than re-scanning.
+- **Do not treat the decoder as verified** in any status doc until a real
+  capture has been inspected.
+
 ## Verified state (2026-12-09)
 
 - Mac ↔ Pi rsync/import pipeline works end-to-end with the synthetic fixture.
@@ -41,5 +52,5 @@ Both machines run OpenCode. Read this before acting.
 - **The Unitree L2 is owned but not connected** (the Mac session is remote).
   Do not treat L2 work as blocked on purchase; do not claim hardware tests
   until the sensor is physically attached.
-- Pi SSH is Tailscale + check mode; run `ssh piscan` and approve the URL if
-  prompted. LAN port 22 is filtered.
+- Pi SSH is Tailscale; the `ssh` ACL rule is **accept** (changed from `check`)
+  so unattended `piscan watch` imports work. LAN port 22 is filtered.

@@ -159,15 +159,21 @@ def test_no_frames_leaves_nothing_behind(data_root) -> None:
     assert list((data_root / ".in-progress").iterdir()) == []
 
 
-def test_live_source_is_refused_before_anything_is_created(data_root) -> None:
+def test_live_capture_fails_loudly_when_the_sensor_is_silent(data_root) -> None:
     manager = CaptureManager(data_root)
+    manager.start(
+        name="Avi Redwood - live",
+        source="live",
+        realtime=False,
+        sensor={"host_ip": "127.0.0.1", "host_port": 0, "idle_timeout": 0.3},
+    )
 
-    with pytest.raises(SensorUnavailable, match="L2"):
-        manager.start(name="Avi Redwood - live", source="live")
-
+    final = drained(manager, timeout=10)
+    assert final["state"] == "failed"
+    assert "no L2 packets" in final["error"]
+    # Nothing half-written is left looking like a scan.
     assert not (data_root / "scans").exists()
-    assert not (data_root / ".in-progress").exists()
-    assert manager.status().state == "idle"
+    assert list((data_root / ".in-progress").iterdir()) == []
 
 
 def test_unknown_source_is_rejected(data_root) -> None:

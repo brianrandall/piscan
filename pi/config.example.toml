@@ -23,9 +23,13 @@ sensor_port = 6101
 host_port = 6201
 # Dedicated sensor Ethernet interface name (verify on Pi)
 interface = "eth0"
+# Fail a live capture that hears nothing for this many seconds
+idle_timeout = 15.0
 
 [recording]
-source = "synthetic" # synthetic|replay|live, default for `piscan-pi record`
+# synthetic|replay|live. `live` reads the L2 over UDP (see [sensor]) and is the
+# setting to use once the sensor is plugged in.
+source = "synthetic" # default for `piscan-pi record`/`capture`
 simulation = true
 raw_packets = true
 raw_decoded = true

@@ -170,6 +170,154 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def cmd_capture(args: argparse.Namespace) -> int:
+    """Run a capture in the foreground (SSH use), stopping cleanly on ^C."""
+
+    import signal
+    import time
+
+    from .capture import CaptureActive, CaptureError, CaptureManager, SensorUnavailable
+
+    loaded = _resolve_config(args)
+    if loaded is None:
+        return 2
+
+    data_root = args.data_root or loaded.data_root
+    if data_root is None:
+        print("ERROR no data root: pass --data-root or set paths.data_root", file=sys.stderr)
+        return 2
+
+    source = args.source or loaded.source
+    options: dict = {}
+    if source == "synthetic":
+        options.update(frames=args.frames, points=args.points, rate_hz=args.rate, seed=args.seed)
+    elif source == "replay":
+        if args.replay_from is None:
+            print("ERROR --source replay requires --replay-from", file=sys.stderr)
+            return 2
+        options.update(replay_from=args.replay_from, repeat=args.repeat, max_frames=args.max_frames)
+
+    manager = CaptureManager(data_root)
+    try:
+        status = manager.start(
+            name=args.name,
+            source=source,
+            site_id=args.site_id,
+            session_id=args.session_id,
+            linked_session_ids=args.link,
+            notes=args.notes,
+            realtime=not args.no_realtime,
+            sensor=loaded.sensor,
+            **options,
+        )
+    except (CaptureActive, CaptureError, SensorUnavailable, ValueError, OSError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+
+    if not args.json:
+        print(
+            f"RECORDING  {status.folder}  source={source} "
+            f"{status.source_details.get('sensor_udp') or ''}"
+        )
+
+    stop = {"requested": False}
+
+    def on_signal(_number, _frame) -> None:
+        stop["requested"] = True
+
+    for name in ("SIGINT", "SIGTERM"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            signal.signal(number, on_signal)
+
+    deadline = time.monotonic() + args.duration if args.duration else None
+    last_report = 0.0
+    try:
+        while True:
+            status = manager.status()
+            if status.state != "recording":
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                stop["requested"] = True
+            if stop["requested"]:
+                status = manager.stop()
+                break
+            now = time.monotonic()
+            if not args.json and now - last_report >= 2.0:
+                last_report = now
+                print(
+                    f"  {status.frames} frames  {status.points} points  "
+                    f"{status.elapsed_s:.0f}s  {status.measured_hz or 0:.1f} Hz",
+                    flush=True,
+                )
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        status = manager.stop()
+
+    payload = status.as_dict()
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    elif status.promoted:
+        print(f"SAVED  {status.promoted}  frames={status.frames} points={status.points}")
+    else:
+        print(f"NOT SAVED  state={status.state}  {status.error or ''}", file=sys.stderr)
+    return 0 if status.state == "complete" else 1
+
+
+def cmd_decode(args: argparse.Namespace) -> int:
+    """Re-decode a session's raw packet log into a new session."""
+
+    from .l2_source import LiveStats, decode_packet_session
+
+    loaded = _resolve_config(args)
+    if loaded is None:
+        return 2
+
+    data_root = args.data_root or loaded.data_root
+    if data_root is None:
+        print("ERROR no data root: pass --data-root or set paths.data_root", file=sys.stderr)
+        return 2
+
+    stats = LiveStats()
+    try:
+        session = decode_packet_session(
+            data_root,
+            args.session,
+            name=args.name,
+            range_limit=args.range_limit,
+            stats=stats,
+            site_id=args.site_id,
+        )
+    except (OSError, ValueError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    except Exception as exc:  # noqa: BLE001 - a session with no decodable frames
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+
+    payload = {
+        "folder": session.folder,
+        "relative_path": session.relative_path,
+        "path": str(session.path),
+        "session_id": session.session_id,
+        "frames": session.frame_count,
+        "points": session.point_count,
+        "decode": stats.as_dict(),
+    }
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(
+            f"DECODED  {session.path}  frames={session.frame_count} "
+            f"points={session.point_count}"
+        )
+        print(
+            f"  packets={stats.packets} point_packets={stats.point_packets} "
+            f"crc_errors={stats.crc_errors} malformed={stats.malformed}"
+        )
+    return 0
+
+
 def cmd_config(args: argparse.Namespace) -> int:
     loaded = _resolve_config(args)
     if loaded is None:
@@ -304,6 +452,49 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("session", nargs="+", type=Path)
     check.add_argument("--json", action="store_true")
     check.set_defaults(func=cmd_verify)
+
+    capture = subparsers.add_parser(
+        "capture",
+        help="run a capture in the foreground (Ctrl-C = Stop & Save)",
+    )
+    _add_common(capture, suppress=True)
+    capture.add_argument("--data-root", type=Path)
+    capture.add_argument("--name", required=True)
+    capture.add_argument("--source", choices=("synthetic", "replay", "live"))
+    capture.add_argument("--site-id")
+    capture.add_argument("--session-id")
+    capture.add_argument("--link", action="append", default=[], metavar="SESSION_ID")
+    capture.add_argument("--notes")
+    capture.add_argument("--frames", type=int, default=60, help="synthetic frame count")
+    capture.add_argument("--points", type=int, default=300, help="synthetic points/frame")
+    capture.add_argument("--rate", type=float, default=10.0, help="synthetic frame rate")
+    capture.add_argument("--seed", type=int, default=7)
+    capture.add_argument("--replay-from", type=Path)
+    capture.add_argument("--repeat", type=int, default=1)
+    capture.add_argument("--max-frames", type=int)
+    capture.add_argument(
+        "--duration", type=float, help="stop automatically after this many seconds"
+    )
+    capture.add_argument(
+        "--no-realtime", action="store_true", help="do not pace to the frame timestamps"
+    )
+    capture.add_argument("--json", action="store_true")
+    capture.set_defaults(func=cmd_capture)
+
+    decode = subparsers.add_parser(
+        "decode",
+        help="re-decode raw/packets.bin from a session into a new session",
+    )
+    _add_common(decode, suppress=True)
+    decode.add_argument("session", type=Path, help="session directory with raw/packets.bin")
+    decode.add_argument("--data-root", type=Path)
+    decode.add_argument("--name", help="name for the decoded session")
+    decode.add_argument("--site-id")
+    decode.add_argument(
+        "--range-limit", type=float, default=100.0, help="drop points beyond this range (m)"
+    )
+    decode.add_argument("--json", action="store_true")
+    decode.set_defaults(func=cmd_decode)
 
     serve = subparsers.add_parser("serve", help="run the loopback HTTP API")
     _add_common(serve, suppress=True)

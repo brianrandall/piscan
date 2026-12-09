@@ -83,9 +83,11 @@ Early scaffold / work-in-progress, but the transfer path is now real.
 - The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
   listed over SSH, pulled back, hashed, imported, and cataloged; the same holds
   for a session the Pi recorded itself. A second import is a no-op.
-- L2 capture/live-mapping is **not implemented yet**: the sensor is owned but
-  not connected, and no SDK2 driver code exists. Everything above runs on
-  synthetic or replayed frames.
+- **L2 live capture is written but unproven**: it listens on UDP, decodes from
+  the published SDK headers, and records every datagram verbatim alongside the
+  decoded frames. The sensor is owned but not connected, so this path has only
+  been exercised with synthetic packets. Live mapping (LIO/SLAM) is not
+  implemented.
 - Reconstruction/Multi-Mapcher/export tooling is **not implemented yet**.
 
 See:

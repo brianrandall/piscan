@@ -84,6 +84,27 @@
 - [ ] **Not implemented:** `source: "live"` is refused (503) — the L2 driver is
   the next hardware-dependent piece.
 
+### L2 live capture (PROVISIONAL)
+- [x] **Simulated:** the protocol module decodes point and IMU packets built
+  from the published SDK structs, in both documented payload sizes (1012 and
+  1020 bytes), rejects bad magic, size mismatches, unknown sizes and CRC
+  failures, and applies the vendor's calibration transform (17 tests).
+- [x] **Simulated:** a live capture over a **real UDP socket** records
+  `raw/frames.bin` *and* `raw/packets.bin`, counts sequence gaps, logs CRC-bad
+  datagrams without decoding them, and verifies on the Pi **and on the Mac**
+  (import + catalog).
+- [x] **Simulated:** `piscan-pi decode <session>` rebuilds a session from the
+  saved packet log with identical timestamps and point values — the path we use
+  if the decoder turns out to be wrong on real hardware.
+- [ ] **Untested on hardware:** everything above. The L2 is owned but not
+  connected. The wire layout is a reading of the SDK headers, and the headers
+  themselves disagree about payload size (handled by accepting both).
+- [ ] Untested: whether the sensor streams without a start command (we only
+  listen), and the real point rate — if Python decoding cannot keep up, the
+  packet log is still complete and decoding moves off the hot path.
+- [ ] Not implemented: live LIO/SLAM, so a live capture shows raw frames, not a
+  registered map.
+
 ### UI / API / ops
 - [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac
   verifier; a Mac cross-check test asserts both agree on good and tampered
