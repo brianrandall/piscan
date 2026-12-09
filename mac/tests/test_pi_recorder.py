@@ -115,3 +115,31 @@ def test_pi_recorded_counts_match_the_raw_file(tmp_path: Path, field: str) -> No
     assert metadata["point_count"] == points
     assert metadata["imu_count"] == imus
     assert metadata[field] == (points if field == "point_count" else imus)
+
+
+def test_mac_accepts_a_replayed_pi_session(tmp_path: Path) -> None:
+    from piscan_pi.replay import record_replay
+
+    source = record_into(tmp_path)
+    data_root = source.path.parents[1]
+    replayed = record_replay(
+        data_root,
+        source.path,
+        max_frames=3,
+        name="Avi Redwood - replay",
+        site_id=SITE_ID,
+    )
+
+    verification = verify_session(replayed.path)
+    assert verification.ok
+    metadata = verification.metadata
+    assert metadata is not None
+    assert metadata["source"] == "replay"
+    assert metadata["point_count"] == 3 * 8
+    assert metadata["frames"]["replay_from"] == "frames.bin"
+
+    result = importer.import_session(
+        data_root=tmp_path / "piScan-data", session=replayed.path
+    )
+    assert result.status == "imported"
+    assert result.destination is not None

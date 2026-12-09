@@ -7,7 +7,7 @@ name = "piscan-pi"
 version = "0.1.0"
 description = "piScan Pi-side capture tooling (synthetic/replay first, L2 later)"
 readme = "README.md"
-requires-python = ">=3.10"
+requires-python = ">=3.11"  # tomllib
 dependencies = ["jsonschema>=4.18"]
 
 [project.optional-dependencies]

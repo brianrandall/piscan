@@ -1,5 +1,9 @@
 # piScan Pi configuration (example)
 # Copy to a LOCAL, NON-COMMITTED path on the Pi and edit. Do not store secrets in the repo.
+#
+# Consumed today by `piscan-pi` (paths.data_root, recording.source); the other
+# sections are parsed and available for the sensor/API/UI work that follows.
+# Precedence when recording: command-line flag > this file > built-in default.
 
 [paths]
 # Bench test root (explicit). Field root should be SSD mount by UUID.
@@ -21,7 +25,7 @@ host_port = 6201
 interface = "eth0"
 
 [recording]
-source = "synthetic" # synthetic|replay|live
+source = "synthetic" # synthetic|replay|live, default for `piscan-pi record`
 simulation = true
 raw_packets = true
 raw_decoded = true
@@ -33,6 +37,7 @@ max_points = 500000
 publish_hz = 5
 
 [api]
+# Must stay loopback: `piscan-pi config` warns about a public bind.
 bind = "127.0.0.1"
 port = 8787
 

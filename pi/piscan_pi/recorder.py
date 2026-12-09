@@ -252,6 +252,7 @@ class Recorder:
         linked_session_ids: Iterable[str] = (),
         notes: str | None = None,
         raw_format: str = RAW_FORMAT,
+        frame_metadata: dict | None = None,
         clock=_utc_now,
     ) -> None:
         if not name or not name.strip():
@@ -275,6 +276,14 @@ class Recorder:
         self.linked_session_ids = list(linked_session_ids)
         self.notes = notes
         self.raw_format = raw_format
+        self.frame_metadata = dict(frame_metadata or {})
+        reserved = {"map", "sensor", "imu", "raw", "layout", "frame_count"} & set(
+            self.frame_metadata
+        )
+        if reserved:
+            raise RecorderError(
+                f"frame_metadata must not override recorder fields: {sorted(reserved)}"
+            )
         self._clock = clock
 
         self.folder = _safe_folder(self.name, self.session_id)
@@ -466,6 +475,7 @@ class Recorder:
                 "raw": RAW_RELATIVE,
                 "layout": self.raw_format,
                 "frame_count": self._frames,
+                **self.frame_metadata,
             },
             "units": "m",
             "timebase": {

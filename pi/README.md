@@ -8,6 +8,8 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | --- | --- |
 | `piscan_pi.recorder` (session writer) | **tested** — produces contract-v1 sessions, atomic promotion |
 | `piscan_pi.simulator` (synthetic frames) | **tested** — deterministic walk around a synthetic trunk |
+| `piscan_pi.replay` (replay a raw payload) | **tested** — `source: "replay"`, bit-stable, `--repeat` shifts timestamps |
+| `piscan_pi.config` (`pi/config.toml`) | **tested** — CLI > config > default precedence, loopback warning |
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
@@ -18,15 +20,32 @@ verifier and importer. Nothing involving the L2 sensor has been run.
 
 ## Recording a session
 
+`piscan-pi record` reads `pi/config.toml` (gitignored, machine-local) for its
+default data root and source. Precedence: CLI flag > config file > default.
+
 ```bash
-~/.venvs/piscan/bin/piscan-pi record \
-  --data-root ~/piscan-test-data \
-  --name "Avi Redwood - Pi synthetic run" \
+~/.venvs/piscan/bin/piscan-pi config           # show resolved values + warnings
+~/.venvs/piscan/bin/piscan-pi record --name "Avi Redwood - Pi synthetic run" \
   --frames 40 --points 250 --rate 10 --json
 ```
 
 Use `--site-id <uuid>` to group several scans of the same site, and
 `--link <session-id>` to record an add-to-existing session.
+
+### Rehearsing with replay
+
+Replay an existing session's raw payload into a new session (`source: "replay"`):
+
+```bash
+~/.venvs/piscan/bin/piscan-pi record \
+  --name "Avi Redwood - replay" \
+  --replay-from ~/piscan-test-data/scans/<folder> \
+  --max-frames 20 --repeat 2 --json
+```
+
+`--max-frames` truncates, `--repeat` plays the file again with shifted
+timestamps so the resulting stream stays monotonic. Point values are already
+f32 on disk, so a replay is bit-stable.
 
 A session is staged in `<data-root>/.in-progress/` and promoted with a single
 rename into `<data-root>/scans/<slug>--<uuid8>/`. `COMPLETE` is written last,

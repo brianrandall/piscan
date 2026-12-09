@@ -1,8 +1,10 @@
-"""``piscan-pi`` command line: record synthetic/replay sessions on the Pi.
+"""``piscan-pi`` command line: record synthetic or replayed sessions on the Pi.
 
-Only ``record`` lives here. Listing completed sessions is handled by the
-standalone ``pi/scripts/list-completed.py``, which needs nothing but the
+Only ``record`` and ``config`` live here. Listing completed sessions is handled
+by the standalone ``pi/scripts/list-completed.py``, which needs nothing but the
 standard library so it keeps working over SSH even if the venv is broken.
+
+Flag precedence: explicit CLI flag > ``pi/config.toml`` > built-in default.
 """
 
 from __future__ import annotations
@@ -12,61 +14,129 @@ import json
 import sys
 from pathlib import Path
 
-from . import __version__, contract
+from . import __version__, config as config_module, contract
 from .recorder import RecorderError, SessionExists, record_session
+from .replay import ReplayError, record_replay, replay_frames, resolve_raw_path
 from .simulator import synthetic_frames
 
 
+def _add_common(parser: argparse.ArgumentParser, *, suppress: bool = False) -> None:
+    # The subparser copy uses SUPPRESS so it cannot clobber a value already given
+    # before the subcommand (argparse would otherwise reset it to the default).
+    parser.add_argument(
+        "--config",
+        type=Path,
+        default=argparse.SUPPRESS if suppress else None,
+        help="explicit config.toml (default: pi/config.toml, or $PISCAN_CONFIG)",
+    )
+
+
 def _add_record_options(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--data-root", required=True, type=Path)
+    parser.add_argument("--data-root", type=Path, help="defaults to paths.data_root in config")
     parser.add_argument("--name", required=True, help="human name, e.g. 'Avi Redwood - north face'")
     parser.add_argument("--site-id", help="reuse an existing site UUID to group scans")
     parser.add_argument("--session-id", help="override the generated session UUID")
     parser.add_argument(
-        "--source", default="synthetic", choices=("synthetic", "replay", "live")
+        "--source",
+        choices=("synthetic", "replay", "live"),
+        help="defaults to recording.source in config; implied by --replay-from",
     )
-    parser.add_argument("--frames", type=int, default=60)
-    parser.add_argument("--points", type=int, default=300, help="points per frame")
-    parser.add_argument("--rate", type=float, default=10.0, help="frame rate in Hz")
+    parser.add_argument("--replay-from", type=Path, help="session dir or raw/frames.bin to replay")
+    parser.add_argument("--repeat", type=int, default=1, help="replay the source this many times")
+    parser.add_argument("--max-frames", type=int, help="stop after this many frames")
+    parser.add_argument("--frames", type=int, default=60, help="synthetic frames to generate")
+    parser.add_argument("--points", type=int, default=300, help="synthetic points per frame")
+    parser.add_argument("--rate", type=float, default=10.0, help="synthetic frame rate in Hz")
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--link", action="append", default=[], metavar="SESSION_ID")
     parser.add_argument("--notes", help="initial notes.md body")
     parser.add_argument("--json", action="store_true")
 
 
+def _resolve_config(args: argparse.Namespace):
+    try:
+        return config_module.load(getattr(args, "config", None))
+    except config_module.ConfigError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return None
+
+
 def cmd_record(args: argparse.Namespace) -> int:
-    if args.frames < 1:
-        print("ERROR --frames must be >= 1", file=sys.stderr)
+    loaded = _resolve_config(args)
+    if loaded is None:
         return 2
 
-    frames = synthetic_frames(
-        frames=args.frames,
-        points_per_frame=args.points,
-        rate_hz=args.rate,
-        seed=args.seed,
-    )
+    data_root = args.data_root or loaded.data_root
+    if data_root is None:
+        print(
+            "ERROR no data root: pass --data-root or set paths.data_root in pi/config.toml",
+            file=sys.stderr,
+        )
+        return 2
+
+    if args.replay_from is not None and args.frames != 60:
+        print("ERROR --frames applies to synthetic capture only; use --max-frames", file=sys.stderr)
+        return 2
+
+    source = args.source or ("replay" if args.replay_from is not None else loaded.source)
+    if args.replay_from is not None and source != "replay":
+        print(
+            f"ERROR --replay-from requires --source replay (got {source!r})", file=sys.stderr
+        )
+        return 2
 
     try:
-        session = record_session(
-            args.data_root,
-            frames,
-            name=args.name,
-            site_id=args.site_id,
-            session_id=args.session_id,
-            source=args.source,
-            linked_session_ids=args.link,
-            notes=args.notes,
-        )
+        if source == "replay":
+            if args.replay_from is None:
+                print("ERROR --source replay requires --replay-from", file=sys.stderr)
+                return 2
+            session = record_replay(
+                data_root,
+                args.replay_from,
+                max_frames=args.max_frames,
+                repeat=args.repeat,
+                name=args.name,
+                site_id=args.site_id,
+                session_id=args.session_id,
+                linked_session_ids=args.link,
+                notes=args.notes,
+            )
+        else:
+            if args.max_frames is not None or args.repeat != 1:
+                print(
+                    "ERROR --max-frames/--repeat apply to replay only; use --frames",
+                    file=sys.stderr,
+                )
+                return 2
+            if args.frames < 1:
+                print("ERROR --frames must be >= 1", file=sys.stderr)
+                return 2
+            session = record_session(
+                data_root,
+                synthetic_frames(
+                    frames=args.frames,
+                    points_per_frame=args.points,
+                    rate_hz=args.rate,
+                    seed=args.seed,
+                ),
+                name=args.name,
+                site_id=args.site_id,
+                session_id=args.session_id,
+                source=source,
+                linked_session_ids=args.link,
+                notes=args.notes,
+            )
     except SessionExists as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 1
-    except RecorderError as exc:
+    except (RecorderError, ReplayError, ValueError) as exc:
         print(f"ERROR {exc}", file=sys.stderr)
         return 1
 
-    errors = contract.validate("metadata", json.loads(
-        (session.path / "metadata.json").read_text(encoding="utf-8")
-    ))
+    errors = contract.validate(
+        "metadata",
+        json.loads((session.path / "metadata.json").read_text(encoding="utf-8")),
+    )
 
     payload = {
         "folder": session.folder,
@@ -74,6 +144,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         "path": str(session.path),
         "session_id": session.session_id,
         "site_id": session.site_id,
+        "source": source,
         "status": session.status,
         "frames": session.frame_count,
         "points": session.point_count,
@@ -88,7 +159,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     else:
         print(f"RECORDED  {session.path}")
         print(
-            f"  session={session.session_id} site={session.site_id} "
+            f"  source={source} session={session.session_id} site={session.site_id} "
             f"frames={session.frame_count} points={session.point_count} "
             f"bytes={session.raw_bytes}"
         )
@@ -98,19 +169,54 @@ def cmd_record(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
+def cmd_config(args: argparse.Namespace) -> int:
+    loaded = _resolve_config(args)
+    if loaded is None:
+        return 2
+
+    warnings = loaded.warnings()
+    payload = {
+        "path": str(loaded.path) if loaded.path else None,
+        "data_root": str(loaded.data_root) if loaded.data_root else None,
+        "source": loaded.source,
+        "sensor": loaded.sensor,
+        "preview": loaded.preview,
+        "api": loaded.api,
+        "warnings": warnings,
+    }
+
+    if args.json:
+        print(json.dumps(payload, indent=2))
+    else:
+        print(f"config:    {payload['path'] or '(defaults, no config file)'}")
+        print(f"data_root: {payload['data_root'] or '(unset)'}")
+        print(f"source:    {payload['source']}")
+        print(f"api:       {payload['api'].get('bind')}:{payload['api'].get('port')}")
+        for warning in warnings:
+            print(f"WARNING {warning}")
+    return 1 if warnings else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="piscan-pi",
         description="piScan Pi-side capture tooling (synthetic/replay first, L2 later)",
     )
     parser.add_argument("--version", action="version", version=f"piscan-pi {__version__}")
+    _add_common(parser)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     record = subparsers.add_parser(
-        "record", help="record a synthetic session into <data-root>/scans/"
+        "record", help="record a session into <data-root>/scans/"
     )
+    _add_common(record, suppress=True)
     _add_record_options(record)
     record.set_defaults(func=cmd_record)
+
+    show = subparsers.add_parser("config", help="show the resolved Pi configuration")
+    _add_common(show, suppress=True)
+    show.add_argument("--json", action="store_true")
+    show.set_defaults(func=cmd_config)
 
     return parser
 
