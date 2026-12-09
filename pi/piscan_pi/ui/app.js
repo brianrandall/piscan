@@ -155,8 +155,16 @@ async function loadSessions({ quiet = false } = {}) {
 // selection
 // --------------------------------------------------------------------------
 
+function hashFolder() {
+  const raw = decodeURIComponent(location.hash.replace(/^#/, "")).trim();
+  return raw || null;
+}
+
 async function selectSession(folder) {
   state.selected = folder;
+  if (hashFolder() !== folder) {
+    history.replaceState(null, "", `#${encodeURIComponent(folder)}`);
+  }
   renderSessions();
 
   try {
@@ -170,35 +178,48 @@ async function selectSession(folder) {
   const name = meta.name || folder;
   $("viewInfo").textContent = `${name} — loading points…`;
 
-  await loadPoints(folder);
+  const problem = await loadPoints(folder);
 
   const parts = [name];
   if (meta.source) parts.push(meta.source);
   if (Number.isFinite(meta.point_count)) parts.push(`${count(meta.point_count)} points`);
-  if (Number.isFinite(meta.frame_count)) parts.push(`${count(meta.frame_count)} frames`);
   const ok = state.detail.verification && state.detail.verification.ok;
-  $("viewInfo").textContent = `${parts.join(" · ")}${ok ? "" : " · unverified"}`;
+  if (problem) parts.push(problem);
+  else if (!ok) parts.push("unverified");
+  $("viewInfo").textContent = parts.join(" · ");
 
   updateAddLabel();
 }
 
+/** Returns a short human message when there is nothing to draw, else null. */
 async function loadPoints(folder) {
-  const response = await fetch(`/sessions/${encodeURIComponent(folder)}/points?max=200000`);
+  let response;
+  try {
+    response = await fetch(`/sessions/${encodeURIComponent(folder)}/points?max=200000`);
+  } catch {
+    viewer.setMessage("no preview");
+    return "no preview";
+  }
+
   if (!response.ok) {
     const text = await response.text();
-    let message = `HTTP ${response.status}`;
+    let message = `preview unavailable (HTTP ${response.status})`;
     try {
       message = JSON.parse(text).error || message;
     } catch {
-      /* keep default */
+      /* keep the default */
     }
     viewer.setMessage(message);
-    return;
+    return "no preview";
   }
-  const buffer = await response.arrayBuffer();
-  const loaded = decodePoints(buffer);
+
+  const loaded = decodePoints(await response.arrayBuffer());
   viewer.setPoints(loaded.positions, loaded.count);
-  if (loaded.count === 0) viewer.setMessage("no points in this session");
+  if (loaded.count === 0) {
+    viewer.setMessage("no points in this session");
+    return "empty";
+  }
+  return null;
 }
 
 function decodePoints(buffer) {
@@ -361,7 +382,6 @@ function createViewer(canvas) {
   const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4 };
   const HOME = { ...camera };
   let dirty = true;
-  let message = "";
 
   const render = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -479,13 +499,10 @@ function createViewer(canvas) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
       gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
       vertexCount = n;
-      message = "";
       dirty = true;
     },
     setMessage(text) {
       vertexCount = 0;
-      message = text;
-      $("viewInfo").textContent = text;
       dirty = true;
     },
     reset() {
@@ -577,8 +594,12 @@ async function boot() {
   await loadHealth();
   await loadSessions();
   if (state.sessions.length && !state.selected) {
-    const first = state.sessions.find((row) => row.verified) || state.sessions[0];
-    await selectSession(first.folder);
+    const wanted = hashFolder();
+    const chosen =
+      state.sessions.find((row) => row.folder === wanted) ||
+      state.sessions.find((row) => row.verified) ||
+      state.sessions[0];
+    await selectSession(chosen.folder);
   }
   setInterval(() => loadSessions({ quiet: true }), 5000);
   setInterval(() => {

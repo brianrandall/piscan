@@ -256,3 +256,21 @@ def test_site_reuse_from_the_ui_flow(server) -> None:
     )
     assert second["site_id"] == first["site_id"]
     assert second["session_id"] != first["session_id"]
+
+
+def test_non_frames_payload_is_reported_clearly(server, data_root) -> None:
+    """The original fixture uses raw/scan.bin, which has no point decoding."""
+
+    session = data_root / "scans" / "legacy--a1b2c3d4"
+    (session / "raw").mkdir(parents=True)
+    (session / "raw" / "scan.bin").write_bytes(b"\x00" * 28)
+    (session / "metadata.json").write_text(
+        json.dumps({"session_id": "a1b2c3d4-1111-4111-8111-111111111111", "name": "legacy"}),
+        encoding="utf-8",
+    )
+
+    status, _, body = raw_get(f"{server}/sessions/legacy--a1b2c3d4/points")
+    assert status == 404
+    message = json.loads(body)["error"]
+    assert "scan.bin" in message
+    assert "piscan-frames-v1" in message

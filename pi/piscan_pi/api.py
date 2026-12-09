@@ -34,7 +34,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .points import DEFAULT_MAX_POINTS, sample_points
-from .recorder import RecorderError, SessionExists, record_session
+from .recorder import RAW_RELATIVE, RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay
 from .simulator import synthetic_frames
 from .verify import verify_session
@@ -405,7 +405,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             stat = raw.stat()
         except OSError:
-            self._error(404, f"no raw payload for {folder}")
+            found = []
+            payload_dir = session_path / "raw"
+            if payload_dir.is_dir():
+                found = sorted(item.name for item in payload_dir.iterdir() if item.is_file())
+            hint = f" (found {', '.join(found)})" if found else ""
+            self._error(
+                404,
+                f"{folder} has no previewable {RAW_RELATIVE}{hint}: only "
+                "piscan-frames-v1 sessions can be previewed",
+            )
             return
 
         etag = f'"{stat.st_size}-{stat.st_mtime_ns}-{max_points}-{stride}"'
