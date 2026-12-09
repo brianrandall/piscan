@@ -24,7 +24,7 @@
 - [x] Scaffolding: `pi/` directory skeleton created in shared repo (Mac-side).
 - [x] Tested on Pi: `pi/scripts/install-rsync.sh --check` passes (rsync 3.5.0 already present).
 - [x] Tested on Pi: `pi/scripts/list-completed.py --data-root ~/piscan-test-data --complete --json` returns valid JSON.
-- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **92 tests pass on aarch64/Python 3.13**, plus the **121 Pi tests**.
+- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **92 tests pass on aarch64/Python 3.13**, plus the **122 Pi tests**.
 - [x] Tested on Pi: `piscan verify` accepts the synthetic session; contract v1 validation works on the Pi.
 - [x] Pi-local `pi/config.toml` created from the example (data root `~/piscan-test-data`, synthetic/simulation mode).
 - [ ] Untested: systemd service/kiosk (only after a smoke test).
@@ -43,7 +43,7 @@
   `avi_redwood_replayed--3b32c39b` (`source: "replay"`, 6 frames × 2 repeats =
   12 frames, 720 points). Point data is bit-identical to the source and
   timestamps stay monotonic across repeats; it imported and verified on the Mac.
-- [x] **Tested on Pi:** `pi/tests` (121 tests) pass on aarch64 / Python 3.13.
+- [x] **Tested on Pi:** `pi/tests` (122 tests) pass on aarch64 / Python 3.13.
 - [x] **Tested on Pi:** a session created through the tailnet API
   (`avi_redwood_watch_test--0543a6aa`) was listed by `list-completed.py` and
   imported by the Mac's `piscan watch` agent ~15 s later — the Pi itself never
