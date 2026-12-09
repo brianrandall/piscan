@@ -122,8 +122,14 @@ def build_source(
             bound = live.bind_now()
         except OSError as exc:
             live.close()
+            hint = ""
+            if isinstance(exc, OSError) and exc.errno in (99, 49):  # EADDRNOTAVAIL
+                hint = (
+                    f" — {bind} is not an address on this machine. Give the sensor "
+                    "interface that address first (pi/scripts/sensor-net.sh --check)"
+                )
             raise SensorUnavailable(
-                f"cannot listen for the L2 on {bind}:{port}: {exc}"
+                f"cannot listen for the L2 on {bind}:{port}: {exc}{hint}"
             ) from exc
 
         return Source(

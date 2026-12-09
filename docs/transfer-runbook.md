@@ -137,8 +137,11 @@ The Pi's Wi-Fi carries SSH/Tailscale; Ethernet is the sensor link. Nothing here
 has been run against a real sensor yet.
 
 ```bash
-# 1. Sensor link (provisional addresses; check the Pi's eth0 first)
-ip -br addr show eth0
+# 1. Sensor link: report first, apply only when you are at the machine
+cd ~/Documents/piScan
+./pi/scripts/sensor-net.sh --check     # eth0 down / no address today
+./pi/scripts/sensor-net.sh --plan      # show the exact nmcli command
+./pi/scripts/sensor-net.sh --apply     # static 192.168.1.2/24, no gateway
 
 # 2. Listen and record. Ctrl-C is Stop & Save.
 ssh piscan '~/.venvs/piscan/bin/piscan-pi capture \

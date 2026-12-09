@@ -19,6 +19,7 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
+| `scripts/sensor-net.sh` | **tested (--check/--plan)** on the Pi — eth0 is free, Wi-Fi carries SSH; `--apply` untested until the sensor is connected |
 | `piscan_pi.l2_protocol` (L2 wire format) | **untested on hardware** — ported from the published SDK headers; exercised against synthetic packets |
 | `piscan_pi.l2_source` (live UDP capture) | **untested on hardware** — captures verbatim packets + decoded frames over a real UDP socket in tests |
 | Live LIO/SLAM | **not implemented** |
@@ -77,9 +78,18 @@ sensor port 6101, host port 6201), set `recording.source = "live"` in
 `pi/config.toml` or pass `--source live`:
 
 ```bash
+# 1. Give the sensor interface its address (read-only unless --apply)
+./pi/scripts/sensor-net.sh --check
+./pi/scripts/sensor-net.sh --plan
+./pi/scripts/sensor-net.sh --apply      # NetworkManager profile, no gateway
+
+# 2. Record
 ~/.venvs/piscan/bin/piscan-pi capture --name "Avi Redwood - north face" --source live
 # Ctrl-C = Stop & Save (SIGTERM does the same, so systemd is safe)
 ```
+
+`sensor-net.sh` only ever touches the sensor interface: no gateway, no Wi-Fi, no
+DNS, no SSH/Tailscale change. `--revert` removes the profile again.
 
 A live session records **two** raw files:
 
