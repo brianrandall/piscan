@@ -58,10 +58,20 @@ cannot inject commands.
 ### 2a. Record a session on the Pi (synthetic/replay, no sensor yet)
 
 ```bash
+ssh piscan '~/.venvs/piscan/bin/piscan-pi config'
 ssh piscan '~/.venvs/piscan/bin/piscan-pi record \
-  --data-root ~/piscan-test-data \
   --name "Avi Redwood - Pi synthetic run" \
   --frames 40 --points 250 --rate 10 --json'
+```
+
+The data root and default source come from `pi/config.toml`; a CLI flag wins.
+To rehearse with an existing payload instead of synthetic points:
+
+```bash
+ssh piscan '~/.venvs/piscan/bin/piscan-pi record \
+  --name "Avi Redwood - replayed" \
+  --replay-from ~/piscan-test-data/scans/<folder> \
+  --max-frames 20 --repeat 2 --json'
 ```
 
 Sessions land in `<data-root>/scans/<slug>--<uuid8>/` only after a single

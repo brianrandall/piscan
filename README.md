@@ -68,10 +68,11 @@ Early scaffold / work-in-progress, but the transfer path is now real.
 - Repo structure and shared contract scaffolding are in place.
 - A synthetic contract fixture exists for testing.
 - Mac `piscan` CLI implements `verify`, `import` (local + SSH/rsync), and
-  `catalog`, with 80 passing tests (plus 17 on the Pi package).
+  `catalog`, with 81 passing tests (plus 39 on the Pi package).
 - The Pi can now **write its own sessions**: `piscan-pi record` produces
   contract-v1 sessions (atomic promotion, hashed raw payload) and the Mac
-  verifier + importer accept them. Currently synthetic data only.
+  verifier + importer accept them. Sources are synthetic and replay; live L2
+  capture is not implemented.
 - The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
   listed over SSH, pulled back, hashed, imported, and cataloged; the same holds
   for a session the Pi recorded itself. A second import is a no-op.

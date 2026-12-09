@@ -12,8 +12,8 @@
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
-- [x] **80 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
-  package adds 17 more (`PYTHONPATH=pi pytest pi/tests`).
+- [x] **81 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
+  package adds 39 more (`PYTHONPATH=pi pytest pi/tests`).
 
 ## OpenSkp / SketchUp integration (UNRESOLVED)
 - [ ] **Existing openSkp integration code not yet located.** Found only sample `.skp` files at `~/Dropbox/PROJECTS/open-cad/skp_import/` (`MCPtest.skp`, `trumans-house.skp`). `~/Dropbox/PROJECTS/scan-to-cad/` and `~/Dropbox/PROJECTS/open-cad/` inspected superficially — no clear openSkp API/CLI entrypoint identified yet.
@@ -42,7 +42,12 @@
   interrupting session → quarantined, tampered raw → rejected).
 - [x] Tested: **real Pi recording** (`519ddd17-…`, 40 frames / 10 000 points)
   imported over SSH, verified, cataloged as a new site, re-import `UNCHANGED`.
-- [ ] Untested: replay source, real L2 capture, sustained capture throughput.
+- [x] Tested: **real Pi replay** (`3b32c39b-…`, 6 frames × 2 repeats) imported,
+  verified, and confirmed bit-identical to its source points; timestamps stay
+  monotonic across repeats.
+- [x] Tested: `pi/config.toml` drives the Pi recorder (data root + source), with
+  CLI flags overriding it.
+- [ ] Untested: real L2 capture, sustained capture throughput, local API/UI.
 
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.

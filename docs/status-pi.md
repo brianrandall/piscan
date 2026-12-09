@@ -36,11 +36,17 @@
 - [x] **Tested on Pi:** `piscan-pi record` recorded a 40-frame / 10 000-point
   session (`519ddd17-65ad-4619-b0ec-04f84dde3d57`, 122 132 raw bytes); it
   imported on the Mac, verified, and a re-import was `UNCHANGED`.
-- [x] **Tested on Pi:** `pi/tests` (17 tests) pass on aarch64 / Python 3.13.
+- [x] **Tested on Pi:** `pi/config.toml` is now read by `piscan-pi`
+  (`config` shows the resolved path/data root; `record` without `--data-root`
+  used it), with CLI flag > config > default precedence.
+- [x] **Tested on Pi:** replay — `record --replay-from <session>` wrote
+  `avi_redwood_replayed--3b32c39b` (`source: "replay"`, 6 frames × 2 repeats =
+  12 frames, 720 points). Point data is bit-identical to the source and
+  timestamps stay monotonic across repeats; it imported and verified on the Mac.
+- [x] **Tested on Pi:** `pi/tests` (39 tests) pass on aarch64 / Python 3.13.
 - [x] Simulated: synthetic frame source only (`source: "synthetic"`,
   `simulation = true`). Points are generated, not measured.
 - [ ] Untested: SDK2 integration (no L2 hardware yet).
-- [ ] Untested: replay from a recorded raw file (`source: "replay"`).
 - [ ] Untested: real lossless L2 capture (timestamps/IMU/calibration from hardware).
 - [ ] Untested: live LIO/SLAM cumulative preview.
 - [ ] Untested: throughput — 40 synthetic frames is a smoke test, not a
