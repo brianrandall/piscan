@@ -1,18 +1,24 @@
-"""Loopback HTTP API for the Pi: status, session listing, and recording.
+"""Loopback HTTP API and touch UI for the Pi.
 
 Deliberately small and dependency-free (``http.server`` only), and deliberately
 bound to loopback by default: the Pi must not expose a public listener without
 explicit approval. ``--allow-non-loopback`` exists so the decision is conscious
 rather than accidental.
 
-Endpoints::
+Pages (served from ``piscan_pi/ui/``)::
 
-    GET  /health                     build + data root + free space
-    GET  /sessions[?complete=1]      list sessions (folders, ids, verified flag)
-    GET  /sessions/<folder>          one session's metadata + verification
-    POST /sessions                   record a session (JSON body, 201)
+    GET  /                              touch UI (static, no build step)
+    GET  /app.js, /app.css
 
-Bodies are JSON, errors are ``{"error": "..."}`` with a 4xx/5xx status.
+Data::
+
+    GET  /health                        version, data root, free space
+    GET  /sessions[?complete=1]         list sessions (incl. still-recording)
+    GET  /sessions/<folder>             one session: metadata + verification
+    GET  /sessions/<folder>/points      PSCNPTS1 binary point sample
+    POST /sessions                      record a session (JSON body, 201)
+
+Errors are ``{"error": "..."}`` with a 4xx/5xx status.
 """
 
 from __future__ import annotations
@@ -27,14 +33,25 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .points import DEFAULT_MAX_POINTS, sample_points
 from .recorder import RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay
 from .simulator import synthetic_frames
 from .verify import verify_session
 
 MAX_BODY = 64 * 1024
+MAX_FRAMES = 20_000
+MAX_POINTS_PER_FRAME = 50_000
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
+_UI_DIR = Path(__file__).resolve().with_name("ui")
+
+STATIC_FILES = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/index.html": ("index.html", "text/html; charset=utf-8"),
+    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/app.css": ("app.css", "text/css; charset=utf-8"),
+}
 
 
 @dataclass
@@ -43,61 +60,110 @@ class ServerState:
     source: str = "synthetic"
 
 
+# --------------------------------------------------------------------------- #
+# session helpers
+# --------------------------------------------------------------------------- #
+
+
+_STAGING_SUFFIX = re.compile(r"\.\d+\.[0-9a-f]{8}$")
+
+
+def _staging_base(name: str) -> str:
+    """Strip the ``.<pid>.<hex>`` uniqueness suffix the recorder appends."""
+
+    return _STAGING_SUFFIX.sub("", name)
+
+
 def _list_sessions(data_root: Path, *, complete_only: bool) -> list[dict]:
-    scans = data_root / "scans"
-    if not scans.is_dir():
-        return []
-
     rows: list[dict] = []
-    for entry in sorted(scans.iterdir(), key=lambda item: item.name):
-        if not entry.is_dir():
-            continue
-        metadata_path = entry / "metadata.json"
-        if not metadata_path.is_file():
-            continue
-        try:
-            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            continue
-        if not isinstance(metadata, dict):
-            continue
 
-        status = metadata.get("status")
-        marker = (entry / "COMPLETE").is_file()
-        if complete_only and not (status == "complete" and marker):
-            continue
+    scans = data_root / "scans"
+    if scans.is_dir():
+        for entry in sorted(scans.iterdir(), key=lambda item: item.name):
+            if not entry.is_dir():
+                continue
+            metadata_path = entry / "metadata.json"
+            if not metadata_path.is_file():
+                continue
+            try:
+                metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+            except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(metadata, dict):
+                continue
 
-        rows.append(
-            {
-                "folder": entry.name,
-                "relative_path": f"scans/{entry.name}",
-                "session_id": metadata.get("session_id"),
-                "site_id": metadata.get("site_id"),
-                "name": metadata.get("name"),
-                "source": metadata.get("source"),
-                "created_utc": metadata.get("created_utc"),
-                "status": status,
-                "complete_marker": marker,
-                "points": metadata.get("point_count"),
-            }
-        )
+            status = metadata.get("status")
+            marker = (entry / "COMPLETE").is_file()
+            if complete_only and not (status == "complete" and marker):
+                continue
+
+            rows.append(
+                {
+                    "folder": entry.name,
+                    "relative_path": f"scans/{entry.name}",
+                    "session_id": metadata.get("session_id"),
+                    "site_id": metadata.get("site_id"),
+                    "name": metadata.get("name"),
+                    "source": metadata.get("source"),
+                    "created_utc": metadata.get("created_utc"),
+                    "status": status,
+                    "complete_marker": marker,
+                    "points": metadata.get("point_count"),
+                    "in_progress": False,
+                }
+            )
+
+    if not complete_only:
+        staging = data_root / ".in-progress"
+        if staging.is_dir():
+            for entry in sorted(staging.iterdir(), key=lambda item: item.name):
+                if not entry.is_dir() or not (entry / "raw" / "frames.bin").is_file():
+                    continue
+                base = _staging_base(entry.name)
+                rows.append(
+                    {
+                        "folder": entry.name,
+                        "relative_path": f".in-progress/{entry.name}",
+                        "session_id": None,
+                        "site_id": None,
+                        "name": base.split("--")[0].replace("_", " "),
+                        "source": None,
+                        "created_utc": None,
+                        "status": "in_progress",
+                        "complete_marker": False,
+                        "points": None,
+                        "in_progress": True,
+                    }
+                )
+
     return rows
 
 
-def _folder_of(scan: object) -> str | None:
-    if not isinstance(scan, str) or not _FOLDER.match(scan) or ".." in scan:
+def _resolve_session(data_root: Path, folder: object) -> Path | None:
+    if not isinstance(folder, str) or not _FOLDER.match(folder) or ".." in folder:
         return None
-    return scan
+
+    final = data_root / "scans" / folder
+    if final.is_dir() and final.name == folder:
+        return final
+
+    live = data_root / ".in-progress" / folder
+    if live.is_dir() and live.name == folder:
+        return live
+    return None
 
 
 def _positive_int(value: object, default: int) -> int | None:
-    """Return a positive int, the default for None, or None when invalid."""
-
     if value is None:
         return default
     if isinstance(value, bool) or not isinstance(value, int) or value < 1:
         return None
     return value
+
+
+# --------------------------------------------------------------------------- #
+# recording
+# --------------------------------------------------------------------------- #
 
 
 def _record_payload(state: ServerState, body: dict) -> tuple[int, dict]:
@@ -110,13 +176,15 @@ def _record_payload(state: ServerState, body: dict) -> tuple[int, dict]:
         return 400, {"error": f"unknown source {source!r}"}
 
     repeat = _positive_int(body.get("repeat"), 1)
+    if repeat is None:
+        return 400, {"error": "repeat must be a positive integer"}
+
     max_frames = body.get("max_frames")
     if max_frames is not None:
         max_frames = _positive_int(max_frames, 1)
         if max_frames is None:
             return 400, {"error": "max_frames must be a positive integer"}
-    if repeat is None:
-        return 400, {"error": "repeat must be a positive integer"}
+
     common = {
         "name": name,
         "site_id": body.get("site_id"),
@@ -146,6 +214,10 @@ def _record_payload(state: ServerState, body: dict) -> tuple[int, dict]:
                 return 400, {"error": "frames must be a positive integer"}
             if points is None:
                 return 400, {"error": "points must be a positive integer"}
+            if frames > MAX_FRAMES:
+                return 400, {"error": f"frames must be <= {MAX_FRAMES}"}
+            if points > MAX_POINTS_PER_FRAME:
+                return 400, {"error": f"points must be <= {MAX_POINTS_PER_FRAME}"}
             if seed is None:
                 return 400, {"error": "seed must be a positive integer"}
             if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
@@ -183,6 +255,11 @@ def _record_payload(state: ServerState, body: dict) -> tuple[int, dict]:
     }
 
 
+# --------------------------------------------------------------------------- #
+# handler
+# --------------------------------------------------------------------------- #
+
+
 class Handler(BaseHTTPRequestHandler):
     state: ServerState
     server_version = f"piscan-pi/{__version__}"
@@ -194,19 +271,44 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
     def _error(self, status: int, message: str) -> None:
         self._send(status, {"error": message})
 
+    def _send_file(self, name: str, content_type: str) -> None:
+        path = _UI_DIR / name
+        try:
+            body = path.read_bytes()
+        except OSError:
+            self._error(500, f"UI asset missing: {name}")
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
     def log_message(self, fmt: str, *args) -> None:  # noqa: A003 - stdlib hook
         print(f"api: {self.address_string()} {fmt % args}", file=sys.stderr)
 
-    # -- routes ------------------------------------------------------------- #
+    # -- GET ---------------------------------------------------------------- #
 
     def do_GET(self) -> None:  # noqa: N802 - stdlib hook
         parsed = urlparse(self.path)
+        query = parse_qs(parsed.query)
+
+        if parsed.path in STATIC_FILES:
+            self._send_file(*STATIC_FILES[parsed.path])
+            return
+        if parsed.path == "/favicon.ico":
+            self.send_response(204)
+            self.end_headers()
+            return
+
         parts = [part for part in parsed.path.split("/") if part]
 
         if parts == ["health"]:
@@ -224,9 +326,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if parts == ["sessions"]:
-            complete = parse_qs(parsed.query).get("complete", ["0"])[0] not in ("0", "", "false")
+            complete = query.get("complete", ["0"])[0] not in ("0", "", "false")
             rows = _list_sessions(self.state.data_root, complete_only=complete)
             for row in rows:
+                if row["in_progress"]:
+                    row["verified"] = False
+                    continue
                 row["verified"] = verify_session(
                     self.state.data_root / row["relative_path"]
                 ).ok
@@ -234,19 +339,100 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         if len(parts) == 2 and parts[0] == "sessions":
-            folder = _folder_of(parts[1])
-            if folder is None:
-                self._error(400, "invalid session folder")
-                return
-            session_path = self.state.data_root / "scans" / folder
-            if not session_path.is_dir():
+            folder = parts[1]
+            session_path = _resolve_session(self.state.data_root, folder)
+            if session_path is None:
                 self._error(404, f"session not found: {folder}")
                 return
-            check = verify_session(session_path)
-            self._send(200, {"session": check.metadata, "verification": check.as_dict()})
+            in_progress = session_path.parent.name == ".in-progress"
+            if in_progress:
+                # A session still being written has no manifest yet; hashing it
+                # would be wasted work and would always report "unverified".
+                check = None
+                try:
+                    metadata = json.loads(
+                        (session_path / "metadata.json").read_text(encoding="utf-8")
+                    )
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    metadata = None
+                payload = {
+                    "session": metadata if isinstance(metadata, dict) else None,
+                    "verification": {"path": str(session_path), "ok": False,
+                                     "errors": [], "warnings": [], "in_progress": True},
+                    "in_progress": True,
+                }
+            else:
+                check = verify_session(session_path)
+                payload = {
+                    "session": check.metadata,
+                    "verification": check.as_dict(),
+                    "in_progress": False,
+                }
+            if payload["session"] is None:
+                payload["session"] = {"name": folder.split("--")[0].replace("_", " ")}
+            self._send(200, payload)
+            return
+
+        if len(parts) == 3 and parts[0] == "sessions" and parts[2] == "points":
+            self._send_points(parts[1], query)
+            return
+
+        if parts == ["ui"]:
+            self.send_response(302)
+            self.send_header("Location", "/")
+            self.end_headers()
             return
 
         self._error(404, "not found")
+
+    def _send_points(self, folder: str, query: dict) -> None:
+        session_path = _resolve_session(self.state.data_root, folder)
+        if session_path is None:
+            self._error(404, f"session not found: {folder}")
+            return
+
+        try:
+            max_points = int(query.get("max", [DEFAULT_MAX_POINTS])[0])
+            stride = int(query.get("stride", [1])[0])
+        except ValueError:
+            self._error(400, "max and stride must be integers")
+            return
+        if max_points < 1 or stride < 1:
+            self._error(400, "max and stride must be >= 1")
+            return
+
+        raw = session_path / "raw" / "frames.bin"
+        try:
+            stat = raw.stat()
+        except OSError:
+            self._error(404, f"no raw payload for {folder}")
+            return
+
+        etag = f'"{stat.st_size}-{stat.st_mtime_ns}-{max_points}-{stride}"'
+        if self.headers.get("If-None-Match") == etag:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.end_headers()
+            return
+
+        try:
+            sample = sample_points(session_path, max_points=max_points, stride=stride)
+        except (OSError, RecorderError) as exc:
+            self._error(500, f"cannot decode raw payload: {exc}")
+            return
+
+        body = sample.data
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("ETag", etag)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Point-Count", str(sample.count))
+        self.send_header("X-Point-Truncated", "1" if sample.truncated else "0")
+        self.end_headers()
+        self.wfile.write(body)
+
+    # -- POST --------------------------------------------------------------- #
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
         if urlparse(self.path).path.rstrip("/") != "/sessions":

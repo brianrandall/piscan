@@ -147,11 +147,35 @@ def _read_exact(handle, size: int, what: str) -> bytes:
     return data
 
 
-def iter_raw_frames(path: str | os.PathLike[str]) -> Iterator[dict]:
-    """Decode a ``piscan-frames-v1`` file. Used by tests and repair tooling."""
+def iter_raw_frames(
+    path: str | os.PathLike[str],
+    *,
+    tolerant: bool = False,
+    stats: dict | None = None,
+) -> Iterator[dict]:
+    """Decode a ``piscan-frames-v1`` file.
+
+    Strict by default: a short read is an error. With ``tolerant=True`` a
+    truncated tail (a session still being written) ends iteration instead, and
+    ``stats["truncated"]`` is set so the caller knows the stream was cut short.
+    """
+
+    def read(handle, size: int, what: str) -> bytes:
+        data = handle.read(size)
+        if len(data) != size:
+            raise RecorderError(f"truncated raw file while reading {what}")
+        return data
 
     with open(path, "rb") as handle:
-        header = _read_exact(handle, len(HEADER), "header")
+        try:
+            header = read(handle, len(HEADER), "header")
+        except RecorderError:
+            if not tolerant:
+                raise
+            if stats is not None:
+                stats["truncated"] = True
+            return
+
         if header[: len(MAGIC)] != MAGIC:
             raise RecorderError(f"{path} is not a {RAW_FORMAT} file")
         (version,) = struct.unpack("<I", header[len(MAGIC) :])
@@ -159,27 +183,32 @@ def iter_raw_frames(path: str | os.PathLike[str]) -> Iterator[dict]:
             raise RecorderError(f"unsupported raw version {version}")
 
         while True:
-            head = handle.read(_FRAME_HEADER.size)
-            if not head:
-                return
-            if len(head) != _FRAME_HEADER.size:
-                raise RecorderError("truncated raw file in frame header")
-            timestamp_ns, point_count = _FRAME_HEADER.unpack(head)
+            try:
+                head = handle.read(_FRAME_HEADER.size)
+                if not head:
+                    return
+                if len(head) != _FRAME_HEADER.size:
+                    raise RecorderError("truncated raw file in frame header")
+                timestamp_ns, point_count = _FRAME_HEADER.unpack(head)
 
-            points = [
-                _POINT.unpack(_read_exact(handle, _POINT.size, "point"))
-                for _ in range(point_count)
-            ]
-            (flags,) = _FLAGS.unpack(_read_exact(handle, _FLAGS.size, "flags"))
-            pose = (
-                _POSE.unpack(_read_exact(handle, _POSE.size, "pose"))
-                if flags & FLAG_POSE
-                else None
-            )
-            imu = None
-            if flags & FLAG_IMU:
-                values = _IMU.unpack(_read_exact(handle, _IMU.size, "imu"))
-                imu = {"accel": list(values[:3]), "gyro": list(values[3:])}
+                blob = read(handle, _POINT.size * point_count, "points")
+                points = list(_POINT.iter_unpack(blob))
+                (flags,) = _FLAGS.unpack(read(handle, _FLAGS.size, "flags"))
+                pose = (
+                    _POSE.unpack(read(handle, _POSE.size, "pose"))
+                    if flags & FLAG_POSE
+                    else None
+                )
+                imu = None
+                if flags & FLAG_IMU:
+                    values = _IMU.unpack(read(handle, _IMU.size, "imu"))
+                    imu = {"accel": list(values[:3]), "gyro": list(values[3:])}
+            except RecorderError:
+                if not tolerant:
+                    raise
+                if stats is not None:
+                    stats["truncated"] = True
+                return
 
             yield {
                 "timestamp_ns": timestamp_ns,
@@ -302,6 +331,12 @@ class Recorder:
         self._created = None
         self._result: RecordedSession | None = None
 
+    @property
+    def staging_path(self) -> Path | None:
+        """Directory inside ``.in-progress`` once :meth:`begin` has run."""
+
+        return self._staging
+
     # -- lifecycle ---------------------------------------------------------- #
 
     def begin(self) -> "Recorder":
@@ -336,6 +371,10 @@ class Recorder:
             raise RecorderError("add_frame() after finalize()")
 
         self._write(encode_frame(frame))
+        # Flush so a live preview (another process, or the HTTP API) can read
+        # the frames already on disk. Not fsync'd: that is only needed once,
+        # at finalize, where it is the commit point.
+        self._handle.flush()
         self._frames += 1
         self._points += len(frame.points)
         if frame.imu is not None:

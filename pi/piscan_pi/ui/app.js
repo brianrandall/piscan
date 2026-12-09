@@ -1,0 +1,592 @@
+// piScan touch UI — dependency-free ES module.
+//
+// Talks to the same loopback server that serves this file, so it works
+// identically on the Pi touchscreen and on an iPad pointed at it.
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  health: null,
+  sessions: [],
+  selected: null,   // folder name
+  detail: null,     // {session, verification}
+  source: "synthetic",
+  busy: false,
+};
+
+// --------------------------------------------------------------------------
+// api
+// --------------------------------------------------------------------------
+
+async function api(path, options) {
+  const response = await fetch(path, {
+    headers: { "Content-Type": "application/json" },
+    ...options,
+  });
+  const text = await response.text();
+  let payload = null;
+  try {
+    payload = text ? JSON.parse(text) : null;
+  } catch {
+    payload = { error: text.slice(0, 200) };
+  }
+  if (!response.ok) {
+    throw new Error((payload && payload.error) || `HTTP ${response.status}`);
+  }
+  return payload;
+}
+
+const bytes = (n) => {
+  if (!Number.isFinite(n)) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = n;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value >= 10 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+};
+
+const count = (n) => (Number.isFinite(n) ? n.toLocaleString() : "—");
+
+function elapsed(iso) {
+  if (!iso) return "";
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return "";
+  const secs = Math.max(0, (Date.now() - then) / 1000);
+  if (secs < 90) return `${Math.round(secs)}s ago`;
+  if (secs < 5400) return `${Math.round(secs / 60)}m ago`;
+  if (secs < 172800) return `${Math.round(secs / 3600)}h ago`;
+  return `${Math.round(secs / 86400)}d ago`;
+}
+
+// --------------------------------------------------------------------------
+// header
+// --------------------------------------------------------------------------
+
+function setStatus(kind, text) {
+  const dot = $("statusDot");
+  dot.className = `dot ${kind}`;
+  $("meta").textContent = text;
+}
+
+async function loadHealth() {
+  try {
+    state.health = await api("/health");
+    state.source = state.health.default_source || "synthetic";
+    setStatus("ok", `${bytes(state.health.disk_free_bytes)} free`);
+    return true;
+  } catch (error) {
+    state.health = null;
+    setStatus("bad", "offline");
+    return false;
+  }
+}
+
+// --------------------------------------------------------------------------
+// session list
+// --------------------------------------------------------------------------
+
+function badge(text, kind) {
+  const span = document.createElement("span");
+  span.className = `badge ${kind}`;
+  span.textContent = text;
+  return span;
+}
+
+function renderSessions() {
+  const list = $("sessions");
+  list.replaceChildren();
+  $("empty").hidden = state.sessions.length > 0;
+
+  for (const row of state.sessions) {
+    const item = document.createElement("li");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "session";
+    button.dataset.folder = row.folder;
+    button.setAttribute("aria-current", String(row.folder === state.selected));
+
+    const name = document.createElement("span");
+    name.className = "name";
+    name.textContent = row.name || row.folder;
+    button.append(name);
+
+    const sub = document.createElement("span");
+    sub.className = "sub";
+    const bits = [];
+    if (row.in_progress) bits.push("recording…");
+    else {
+      if (Number.isFinite(row.points)) bits.push(`${count(row.points)} pts`);
+      const when = elapsed(row.created_utc);
+      if (when) bits.push(when);
+    }
+    sub.textContent = bits.join(" · ");
+    button.append(sub);
+
+    const tags = document.createElement("span");
+    tags.className = "sub";
+    if (row.in_progress) tags.append(badge("live", "live"));
+    else if (row.verified) tags.append(badge("verified", "ok"));
+    else tags.append(badge("unverified", "bad"));
+    if (row.source) tags.append(document.createTextNode(" "), badge(row.source, "source"));
+    button.append(tags);
+
+    button.addEventListener("click", () => selectSession(row.folder));
+    item.append(button);
+    list.append(item);
+  }
+}
+
+async function loadSessions({ quiet = false } = {}) {
+  if (state.busy && !quiet) return;
+  try {
+    const payload = await api("/sessions");
+    state.sessions = payload.sessions || [];
+    renderSessions();
+    if (!quiet) await loadHealth();
+  } catch (error) {
+    setStatus("bad", error.message.slice(0, 60));
+  }
+}
+
+// --------------------------------------------------------------------------
+// selection
+// --------------------------------------------------------------------------
+
+async function selectSession(folder) {
+  state.selected = folder;
+  renderSessions();
+
+  try {
+    state.detail = await api(`/sessions/${encodeURIComponent(folder)}`);
+  } catch (error) {
+    $("viewInfo").textContent = error.message;
+    return;
+  }
+
+  const meta = state.detail.session || {};
+  const name = meta.name || folder;
+  $("viewInfo").textContent = `${name} — loading points…`;
+
+  await loadPoints(folder);
+
+  const parts = [name];
+  if (meta.source) parts.push(meta.source);
+  if (Number.isFinite(meta.point_count)) parts.push(`${count(meta.point_count)} points`);
+  if (Number.isFinite(meta.frame_count)) parts.push(`${count(meta.frame_count)} frames`);
+  const ok = state.detail.verification && state.detail.verification.ok;
+  $("viewInfo").textContent = `${parts.join(" · ")}${ok ? "" : " · unverified"}`;
+
+  updateAddLabel();
+}
+
+async function loadPoints(folder) {
+  const response = await fetch(`/sessions/${encodeURIComponent(folder)}/points?max=200000`);
+  if (!response.ok) {
+    const text = await response.text();
+    let message = `HTTP ${response.status}`;
+    try {
+      message = JSON.parse(text).error || message;
+    } catch {
+      /* keep default */
+    }
+    viewer.setMessage(message);
+    return;
+  }
+  const buffer = await response.arrayBuffer();
+  const loaded = decodePoints(buffer);
+  viewer.setPoints(loaded.positions, loaded.count);
+  if (loaded.count === 0) viewer.setMessage("no points in this session");
+}
+
+function decodePoints(buffer) {
+  const view = new DataView(buffer);
+  const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 8));
+  if (magic !== "PSCNPTS1" || buffer.byteLength < 36) {
+    return { positions: new Float32Array(0), count: 0 };
+  }
+  const n = view.getUint32(8, true);
+  const min = [view.getFloat32(12, true), view.getFloat32(16, true), view.getFloat32(20, true)];
+  const max = [view.getFloat32(24, true), view.getFloat32(28, true), view.getFloat32(32, true)];
+
+  const raw = new Float32Array(buffer, 36, n * 3);
+  const centre = [0, 1, 2].map((axis) => (min[axis] + max[axis]) / 2);
+  const extent = Math.max(
+    1e-6,
+    (max[0] - min[0]) / 2,
+    (max[1] - min[1]) / 2,
+    (max[2] - min[2]) / 2,
+  );
+
+  const positions = new Float32Array(n * 3);
+  const scale = 1 / extent;
+  for (let i = 0; i < n; i += 1) {
+    positions[i * 3] = (raw[i * 3] - centre[0]) * scale;
+    positions[i * 3 + 1] = (raw[i * 3 + 1] - centre[1]) * scale;
+    positions[i * 3 + 2] = (raw[i * 3 + 2] - centre[2]) * scale;
+  }
+  return { positions, count: n };
+}
+
+// --------------------------------------------------------------------------
+// webgl viewer
+// --------------------------------------------------------------------------
+
+const VERTEX_SHADER = `
+attribute vec3 aPos;
+uniform mat4 uMatrix;
+uniform float uSize;
+varying float vHeight;
+
+void main() {
+  gl_Position = uMatrix * vec4(aPos, 1.0);
+  gl_PointSize = uSize;
+  vHeight = aPos.z;
+}
+`;
+
+const FRAGMENT_SHADER = `
+precision mediump float;
+varying float vHeight;
+
+vec3 ramp(float t) {
+  vec3 low  = vec3(0.16, 0.28, 0.52);
+  vec3 mid  = vec3(0.24, 0.66, 0.56);
+  vec3 high = vec3(0.96, 0.76, 0.34);
+  t = clamp(t, 0.0, 1.0);
+  return t < 0.5 ? mix(low, mid, t * 2.0) : mix(mid, high, (t - 0.5) * 2.0);
+}
+
+void main() {
+  vec2 offset = gl_PointCoord - vec2(0.5);
+  if (dot(offset, offset) > 0.25) discard;
+  gl_FragColor = vec4(ramp(vHeight * 0.5 + 0.5), 1.0);
+}
+`;
+
+function compile(gl, type, source) {
+  const shader = gl.createShader(type);
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+    throw new Error(gl.getShaderInfoLog(shader) || "shader failed");
+  }
+  return shader;
+}
+
+function perspective(fovRadians, aspect, near, far) {
+  const f = 1 / Math.tan(fovRadians / 2);
+  const range = 1 / (near - far);
+  return new Float32Array([
+    f / aspect, 0, 0, 0,
+    0, f, 0, 0,
+    0, 0, (near + far) * range, -1,
+    0, 0, near * far * range * 2, 0,
+  ]);
+}
+
+function lookAt(eye, centre, up) {
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross = (a, b) => [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+  const norm = (a) => {
+    const len = Math.hypot(a[0], a[1], a[2]) || 1;
+    return [a[0] / len, a[1] / len, a[2] / len];
+  };
+
+  const z = norm(sub(eye, centre));
+  const x = norm(cross(up, z));
+  const y = cross(z, x);
+
+  return new Float32Array([
+    x[0], y[0], z[0], 0,
+    x[1], y[1], z[1], 0,
+    x[2], y[2], z[2], 0,
+    -dot(x, eye), -dot(y, eye), -dot(z, eye), 1,
+  ]);
+}
+
+function multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < 4; col += 1) {
+      let sum = 0;
+      for (let k = 0; k < 4; k += 1) sum += a[k * 4 + row] * b[col * 4 + k];
+      out[col * 4 + row] = sum;
+    }
+  }
+  return out;
+}
+
+function createViewer(canvas) {
+  const gl = canvas.getContext("webgl", {
+    antialias: true,
+    alpha: false,
+    depth: true,
+    preserveDrawingBuffer: false,
+  });
+
+  if (!gl) {
+    canvas.replaceWith(
+      Object.assign(document.createElement("p"), {
+        className: "overlay",
+        textContent: "WebGL is not available in this browser.",
+      }),
+    );
+    return { setPoints() {}, setMessage() {}, reset() {} };
+  }
+
+  const program = gl.createProgram();
+  gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX_SHADER));
+  gl.attachShader(program, compile(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER));
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    throw new Error(gl.getProgramInfoLog(program) || "program failed");
+  }
+  gl.useProgram(program);
+
+  const aPos = gl.getAttribLocation(program, "aPos");
+  const uMatrix = gl.getUniformLocation(program, "uMatrix");
+  const uSize = gl.getUniformLocation(program, "uSize");
+
+  const buffer = gl.createBuffer();
+  let vertexCount = 0;
+
+  const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4 };
+  const HOME = { ...camera };
+  let dirty = true;
+  let message = "";
+
+  const render = () => {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const width = Math.max(1, Math.round(canvas.clientWidth * dpr));
+    const height = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
+
+    gl.viewport(0, 0, width, height);
+    gl.clearColor(0.043, 0.055, 0.075, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+
+    if (vertexCount > 0) {
+      const cosP = Math.cos(camera.pitch);
+      const eye = [
+        camera.dist * cosP * Math.cos(camera.yaw),
+        camera.dist * cosP * Math.sin(camera.yaw),
+        camera.dist * Math.sin(camera.pitch),
+      ];
+      const projection = perspective((55 * Math.PI) / 180, width / height, 0.05, 100);
+      const view = lookAt(eye, [0, 0, 0], [0, 0, 1]);
+      const matrix = multiply(projection, view);
+
+      gl.uniformMatrix4fv(uMatrix, false, matrix);
+      gl.uniform1f(uSize, Math.max(1.4, 2.2 * dpr));
+
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.enableVertexAttribArray(aPos);
+      gl.vertexAttribPointer(aPos, 3, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.POINTS, 0, vertexCount);
+    }
+  };
+
+  const loop = () => {
+    if (dirty) {
+      dirty = false;
+      render();
+    }
+    requestAnimationFrame(loop);
+  };
+  requestAnimationFrame(loop);
+
+  new ResizeObserver(() => {
+    dirty = true;
+  }).observe(canvas);
+
+  // -- interaction -------------------------------------------------------- //
+
+  const pointers = new Map();
+  let pinch = null;
+  let lastTap = 0;
+
+  const distanceBetween = () => {
+    const [a, b] = [...pointers.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
+  canvas.addEventListener("pointerdown", (event) => {
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.size === 2) pinch = { span: distanceBetween(), dist: camera.dist };
+    const now = Date.now();
+    if (pointers.size === 1 && now - lastTap < 300) {
+      Object.assign(camera, HOME);
+      dirty = true;
+      lastTap = 0;
+    } else {
+      lastTap = now;
+    }
+  });
+
+  const release = (event) => {
+    pointers.delete(event.pointerId);
+    if (pointers.size < 2) pinch = null;
+  };
+  canvas.addEventListener("pointerup", release);
+  canvas.addEventListener("pointercancel", release);
+
+  canvas.addEventListener("pointermove", (event) => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const dx = event.clientX - previous.x;
+    const dy = event.clientY - previous.y;
+    pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    if (pointers.size === 2 && pinch) {
+      const span = distanceBetween();
+      if (span > 1) camera.dist = Math.min(8, Math.max(1.1, pinch.dist * (pinch.span / span)));
+    } else if (pointers.size === 1) {
+      camera.yaw -= dx * 0.008;
+      camera.pitch = Math.min(1.45, Math.max(-1.45, camera.pitch + dy * 0.008));
+    } else {
+      return;
+    }
+    dirty = true;
+  });
+
+  canvas.addEventListener(
+    "wheel",
+    (event) => {
+      event.preventDefault();
+      camera.dist = Math.min(8, Math.max(1.1, camera.dist * (1 + event.deltaY * 0.0012)));
+      dirty = true;
+    },
+    { passive: false },
+  );
+
+  return {
+    setPoints(positions, n) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+      vertexCount = n;
+      message = "";
+      dirty = true;
+    },
+    setMessage(text) {
+      vertexCount = 0;
+      message = text;
+      $("viewInfo").textContent = text;
+      dirty = true;
+    },
+    reset() {
+      Object.assign(camera, HOME);
+      dirty = true;
+    },
+  };
+}
+
+const viewer = createViewer($("gl"));
+
+// --------------------------------------------------------------------------
+// new scan dialog
+// --------------------------------------------------------------------------
+
+function openDialog() {
+  const selected = state.sessions.find((row) => row.folder === state.selected);
+  const nameField = $("fName");
+  if (!nameField.value) {
+    const base = (selected && selected.name) || "Scan";
+    nameField.value = `${base} - ${new Date().toISOString().slice(0, 16).replace("T", " ")}`;
+  }
+  updateAddLabel();
+  $("newError").hidden = true;
+  $("newDialog").showModal();
+  nameField.focus();
+  nameField.select();
+}
+
+function updateAddLabel() {
+  const checkbox = $("fAdd");
+  const selected = state.sessions.find((row) => row.folder === state.selected);
+  const canAdd = Boolean(selected && selected.site_id && !selected.in_progress);
+  checkbox.disabled = !canAdd;
+  if (!canAdd) checkbox.checked = false;
+  $("addRow").hidden = !canAdd;
+  if (canAdd) {
+    $("addLabel").textContent = `Add to “${selected.name || selected.folder}”`;
+  }
+}
+
+async function submitScan(event) {
+  event.preventDefault();
+  if (state.busy) return;
+
+  const name = $("fName").value.trim();
+  if (!name) return;
+
+  const body = {
+    name,
+    frames: Number($("fFrames").value) || 1,
+    points: Number($("fPoints").value) || 100,
+    source: state.source === "replay" ? "synthetic" : state.source,
+  };
+
+  const selected = state.sessions.find((row) => row.folder === state.selected);
+  if ($("fAdd").checked && selected && selected.site_id) {
+    body.site_id = selected.site_id;
+    if (selected.session_id) body.link = [selected.session_id];
+  }
+
+  $("submitScan").disabled = true;
+  $("newError").hidden = true;
+  try {
+    const created = await api("/sessions", { method: "POST", body: JSON.stringify(body) });
+    $("newDialog").close();
+    await loadSessions({ quiet: true });
+    await selectSession(created.folder);
+    setStatus("ok", `saved · ${bytes(state.health ? state.health.disk_free_bytes : NaN)} free`);
+    loadHealth();
+  } catch (error) {
+    $("newError").textContent = error.message;
+    $("newError").hidden = false;
+  } finally {
+    $("submitScan").disabled = false;
+  }
+}
+
+// --------------------------------------------------------------------------
+// boot
+// --------------------------------------------------------------------------
+
+$("newScan").addEventListener("click", openDialog);
+$("cancelScan").addEventListener("click", () => $("newDialog").close());
+$("newForm").addEventListener("submit", submitScan);
+$("viewInfo").addEventListener("dblclick", () => viewer.reset());
+
+async function boot() {
+  await loadHealth();
+  await loadSessions();
+  if (state.sessions.length && !state.selected) {
+    const first = state.sessions.find((row) => row.verified) || state.sessions[0];
+    await selectSession(first.folder);
+  }
+  setInterval(() => loadSessions({ quiet: true }), 5000);
+  setInterval(() => {
+    const row = state.sessions.find((item) => item.folder === state.selected);
+    if (row && (row.in_progress || !row.complete_marker) && state.selected) {
+      loadPoints(state.selected).catch(() => {});
+    }
+  }, 2500);
+}
+
+boot();

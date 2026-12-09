@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"
+    />
+    <meta name="theme-color" content="#0d1117" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="piScan" />
+    <title>piScan</title>
+    <link rel="stylesheet" href="/app.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand">
+        <span class="dot" id="statusDot" aria-hidden="true"></span>
+        <h1>piScan</h1>
+      </div>
+      <div class="meta" id="meta">connecting…</div>
+    </header>
+
+    <main>
+      <section class="pane list-pane">
+        <div class="pane-head">
+          <h2>Sessions</h2>
+          <button id="newScan" class="primary" type="button">New scan</button>
+        </div>
+        <ul id="sessions" class="sessions" aria-label="Recorded sessions"></ul>
+        <p id="empty" class="empty" hidden>No sessions yet. Tap “New scan”.</p>
+      </section>
+
+      <section class="pane view-pane">
+        <canvas id="gl" aria-label="Point cloud viewer"></canvas>
+        <div class="overlay" id="viewInfo">Select a session</div>
+        <div class="hint">drag to orbit · pinch or scroll to zoom · double-tap to reset</div>
+      </section>
+    </main>
+
+    <dialog id="newDialog" aria-labelledby="newTitle">
+      <form id="newForm">
+        <h2 id="newTitle">New scan</h2>
+        <label>
+          <span>Name</span>
+          <input id="fName" name="name" type="text" required maxlength="200"
+                 placeholder="Avi Redwood - north face" autocomplete="off" />
+        </label>
+        <div class="row">
+          <label>
+            <span>Frames</span>
+            <input id="fFrames" name="frames" type="number" min="1" max="5000" value="40" />
+          </label>
+          <label>
+            <span>Points / frame</span>
+            <input id="fPoints" name="points" type="number" min="1" max="20000" value="200" />
+          </label>
+        </div>
+        <label class="check" id="addRow" hidden>
+          <input id="fAdd" type="checkbox" />
+          <span id="addLabel">Add to selected site</span>
+        </label>
+        <p class="note" id="newNote">
+          Synthetic capture — no sensor is connected, so these points are generated.
+        </p>
+        <p class="error" id="newError" role="alert" hidden></p>
+        <div class="actions">
+          <button type="button" id="cancelScan" class="ghost">Cancel</button>
+          <button type="submit" id="submitScan" class="primary">Record</button>
+        </div>
+      </form>
+    </dialog>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
