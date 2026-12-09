@@ -12,8 +12,8 @@
 - [x] Git repo initialized in `/Users/brianrandall/Dropbox/PROJECTS/piScan` (branch `main`).
 - [x] `contracts/` v1 scaffold created (metadata/site JSON Schemas, schema_version, synthetic fixture session). `shasum -a 256 -c manifest.sha256` passes on the synthetic fixture (tested).
 - [x] Python 3.12.15 venv at `~/.venvs/piscan-mac` (outside Dropbox), `piscan` installed editable.
-- [x] **82 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
-  package adds 62 more (`PYTHONPATH=pi pytest pi/tests`).
+- [x] **81 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
+  package adds 80 more (`PYTHONPATH=pi pytest pi/tests`).
 
 ## OpenSkp / SketchUp integration (UNRESOLVED)
 - [ ] **Existing openSkp integration code not yet located.** Found only sample `.skp` files at `~/Dropbox/PROJECTS/open-cad/skp_import/` (`MCPtest.skp`, `trumans-house.skp`). `~/Dropbox/PROJECTS/scan-to-cad/` and `~/Dropbox/PROJECTS/open-cad/` inspected superficially — no clear openSkp API/CLI entrypoint identified yet.
@@ -52,8 +52,14 @@
 - [x] Tested: sessions recorded through the Pi's loopback API imported on the
   Mac; reusing a `site_id` grouped two sessions under one site
   (`0f7b5c56`, revision 2).
-- [ ] Untested: real L2 capture, sustained capture throughput, a UI on top of
-  the loopback API.
+- [x] Tested: the 180 000-point session recorded for the UI demo
+  (`c84e2388`, 2 167 575 bytes) imported, verified, and cataloged.
+- [x] Simulated: the touch UI was exercised in headless Chrome (WebGL via
+  SwiftShader) through an SSH tunnel to the **real Pi server** — 7 sessions
+  listed, 180 000 points drawn, `#<folder>` deep link honoured. Not yet opened
+  on an iPad or on a physical touchscreen.
+- [ ] Untested: real L2 capture, sustained capture throughput, touch input on
+  real hardware.
 
 ### Catalog
 - [x] Tested: `piscan catalog` derives valid `site.json`, stable revisions, incremental revision on new sessions, archived membership for missing scans, `--check` without writes.

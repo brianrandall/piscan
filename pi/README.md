@@ -11,11 +11,13 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan_pi.replay` (replay a raw payload) | **tested** — `source: "replay"`, bit-stable, `--repeat` shifts timestamps |
 | `piscan_pi.config` (`pi/config.toml`) | **tested** — CLI > config > default precedence, loopback warning |
 | `piscan_pi.verify` (pre-flight check) | **tested** — agrees with the Mac verifier |
-| `piscan_pi.api` (loopback HTTP) | **tested** — health, list, get, record; loopback-only |
+| `piscan_pi.api` (loopback HTTP) | **tested** — health, list, get, record, points; loopback-only |
+| `piscan_pi.points` (PSCNPTS1 sample) | **tested** — capped/strided point sample for the viewer |
+| `piscan_pi/ui` (touch UI) | **simulated** — renders on headless Chrome against the real Pi API; not yet opened on an iPad |
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
-| L2 driver / live SLAM / UI | **untested** — no hardware yet |
+| L2 driver / live LIO/SLAM | **untested** — no hardware yet |
 
 "Tested" means it ran on the Pi and its output was accepted by the Mac
 verifier and importer. Nothing involving the L2 sensor has been run.
@@ -71,6 +73,7 @@ check on import.
 | GET | `/health` | version, data root, free disk |
 | GET | `/sessions[?complete=1]` | list sessions with a `verified` flag |
 | GET | `/sessions/<folder>` | one session's metadata + verification |
+| GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, ETag) |
 | POST | `/sessions` | record: `{"name": "...", "frames": 20}` |
 
 `POST /sessions` also accepts `source`, `site_id`, `session_id`, `link`,
@@ -81,6 +84,30 @@ It binds loopback only; binding anywhere else requires the explicit
 `--allow-non-loopback` flag, because the Pi must not expose a public listener
 without approval. There is no TLS, no auth and no CORS — it is a local control
 surface, not a web service.
+
+`GET /sessions` includes sessions still being written (`.in-progress/`) with
+`in_progress: true`, and their `/points` payload decodes whatever has landed so
+far — so the UI can show a scan while it records.
+
+## Touch UI
+
+`http://127.0.0.1:8787/` serves a static touch UI from `piscan_pi/ui/`
+(`index.html`, `app.css`, `app.js`). No build step, no bundler, no Node: three
+files that are copied by `rsync` like everything else.
+
+- session list with verified/source badges, 5 s refresh
+- WebGL point cloud, drag to orbit, pinch/scroll to zoom, double-tap to reset
+- **New scan** (name, frames, points) and **Add to existing** (reuses the
+  selected session's `site_id` and links the new session to it)
+- `#<folder>` in the URL selects a session, so a scan can be bookmarked
+
+Reaching it from an iPad needs the Pi's loopback port forwarded. Either
+`tailscale serve 8787` on the Pi (TLS + Tailscale identity; a Tailscale config
+change, so ask first) or an SSH tunnel from the Mac:
+
+```bash
+ssh -N -f -L 8787:127.0.0.1:8787 piscan   # then http://127.0.0.1:8787/
+```
 
 A session is staged in `<data-root>/.in-progress/` and promoted with a single
 rename into `<data-root>/scans/<slug>--<uuid8>/`. `COMPLETE` is written last,

@@ -14,7 +14,7 @@
 - [x] `node`, `npm`, `docker` are **not installed**.
 - [x] Services active: `ssh`, `tailscaled`, `rustdesk`. `sudo -n` works (passwordless).
 - [x] Network: `wlan0` 192.168.50.211, `eth0` down, `tailscale0` 100.68.158.84.
-- [x] LAN port 22 is filtered; SSH works only through Tailscale, whose ACL uses **check mode** (one browser approval per session window).
+- [x] LAN port 22 is filtered; SSH works only through Tailscale. The ACL's `ssh` rule is now `accept` (was `check`), so unattended rsync/import no longer hangs on an approval URL.
 - [x] OpenCode agent is running (`opencode serve --service` + one interactive session) but was idle during setup; it must not edit `~/Documents/piScan`.
 - [x] Repo snapshot at `~/Documents/piScan`, branch `mac-dev`, clean. The Pi has **no GitHub deploy key**, so code arrives via Mac-initiated `mac/scripts/sync-to-pi.sh`.
 
@@ -24,7 +24,7 @@
 - [x] Scaffolding: `pi/` directory skeleton created in shared repo (Mac-side).
 - [x] Tested on Pi: `pi/scripts/install-rsync.sh --check` passes (rsync 3.5.0 already present).
 - [x] Tested on Pi: `pi/scripts/list-completed.py --data-root ~/piscan-test-data --complete --json` returns valid JSON.
-- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **73 tests pass on aarch64/Python 3.13**.
+- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **81 tests pass on aarch64/Python 3.13**, plus the **80 Pi tests**.
 - [x] Tested on Pi: `piscan verify` accepts the synthetic session; contract v1 validation works on the Pi.
 - [x] Pi-local `pi/config.toml` created from the example (data root `~/piscan-test-data`, synthetic/simulation mode).
 - [ ] Untested: systemd service/kiosk (only after a smoke test).
@@ -43,7 +43,7 @@
   `avi_redwood_replayed--3b32c39b` (`source: "replay"`, 6 frames × 2 repeats =
   12 frames, 720 points). Point data is bit-identical to the source and
   timestamps stay monotonic across repeats; it imported and verified on the Mac.
-- [x] **Tested on Pi:** `pi/tests` (39 tests) pass on aarch64 / Python 3.13.
+- [x] **Tested on Pi:** `pi/tests` (80 tests) pass on aarch64 / Python 3.13.
 - [x] Simulated: synthetic frame source only (`source: "synthetic"`,
   `simulation = true`). Points are generated, not measured.
 - [ ] Untested: SDK2 integration (no L2 hardware yet).
@@ -62,11 +62,28 @@
   `avi_redwood_api_replay--f27ec9e3` (4 replayed frames); `GET /sessions?complete=1`
   listed all 6 sessions with `verified: true`; `--bind 0.0.0.0` was refused.
   Both API sessions then imported and verified on the Mac.
-- [x] Simulated: API covers the New Scan / Add to Existing primitives
-  (`POST /sessions` with `site_id` / `link`), but **no touch UI exists yet**.
+- [x] **Tested on Pi:** the touch UI is served by the same process
+  (`/`, `/app.js`, `/app.css` → 200 with the right content types). Opened from
+  the Mac through an SSH tunnel to the Pi, it listed all 7 sessions with
+  `verified` badges, drew `avi_redwood_ui_demo--c84e2388` (180 000 points) as a
+  WebGL point cloud, and showed "102 GB free" from `/health`.
+- [x] **Tested on Pi:** `GET /sessions/<folder>/points` returned a
+  `PSCNPTS1` sample of 100 000 points (bbox ±7 m) in 9 ms for a 180 000-point
+  session; ETag re-requests answer 304.
+- [x] **Tested on Pi:** a session is previewable while it is still being written
+  — `.in-progress/` appears in `GET /sessions` and its partial `raw/frames.bin`
+  decodes (tolerant) instead of erroring.
+- [x] **Tested on Pi:** the UI's New Scan / Add to Existing path works
+  (`POST /sessions` with `site_id` + `link`); two sessions recorded through it
+  imported on the Mac and grouped under one site (revision 2).
+- [x] Simulated: the UI itself was exercised in headless Chrome (WebGL via
+  SwiftShader) against the real Pi API — **it has not yet been opened on an
+  iPad/Safari or on a touchscreen**.
+- [ ] Untested: reaching the UI from another device (needs `tailscale serve` or
+  an SSH tunnel; not configured yet).
 - [ ] Untested: systemd service / kiosk.
 - [ ] Untested: 30-minute sustained replay benchmark.
-- [ ] Untested: any API consumer beyond `curl`/tests.
+- [ ] Untested: touch input (orbit/pinch/double-tap) on real hardware.
 
 ## Transfer pipeline (tested)
 - [x] Mac → Pi: synthetic fixture copied to `~/piscan-test-data/scans/session-synthetic--a1b2c3d4` over rsync.

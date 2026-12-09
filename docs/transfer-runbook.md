@@ -80,6 +80,25 @@ curl -s localhost:8787/health
 curl -s -X POST localhost:8787/sessions \
   -d '{"name": "Avi Redwood - api run", "frames": 20}'
 ```
+
+### 2b. Open the touch UI
+
+The UI is served by the same process. From the Mac, forward the port:
+
+```bash
+ssh -N -f -L 8787:127.0.0.1:8787 piscan   # then http://127.0.0.1:8787/
+```
+
+From an iPad, either tunnel from the Mac the same way (pointing Safari at the
+Mac's `127.0.0.1:8787`), or — **with approval, it is a Tailscale config
+change** — expose it over the tailnet:
+
+```bash
+ssh piscan 'tailscale serve --bg 8787'    # https://<host>.<tailnet>.ts.net/
+```
+
+`tailscale serve` keeps the Python listener on loopback and terminates TLS with
+a real certificate, so the API stays unreachable except through the tailnet.
 To rehearse with an existing payload instead of synthetic points:
 
 ```bash
