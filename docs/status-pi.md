@@ -24,7 +24,7 @@
 - [x] Scaffolding: `pi/` directory skeleton created in shared repo (Mac-side).
 - [x] Tested on Pi: `pi/scripts/install-rsync.sh --check` passes (rsync 3.5.0 already present).
 - [x] Tested on Pi: `pi/scripts/list-completed.py --data-root ~/piscan-test-data --complete --json` returns valid JSON.
-- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **92 tests pass on aarch64/Python 3.13**, plus the **103 Pi tests**.
+- [x] Tested on Pi: local venv `~/.venvs/piscan`; the Mac toolkit's **92 tests pass on aarch64/Python 3.13**, plus the **121 Pi tests**.
 - [x] Tested on Pi: `piscan verify` accepts the synthetic session; contract v1 validation works on the Pi.
 - [x] Pi-local `pi/config.toml` created from the example (data root `~/piscan-test-data`, synthetic/simulation mode).
 - [ ] Untested: systemd service/kiosk (only after a smoke test).
@@ -43,7 +43,7 @@
   `avi_redwood_replayed--3b32c39b` (`source: "replay"`, 6 frames × 2 repeats =
   12 frames, 720 points). Point data is bit-identical to the source and
   timestamps stay monotonic across repeats; it imported and verified on the Mac.
-- [x] **Tested on Pi:** `pi/tests` (103 tests) pass on aarch64 / Python 3.13.
+- [x] **Tested on Pi:** `pi/tests` (121 tests) pass on aarch64 / Python 3.13.
 - [x] **Tested on Pi:** a session created through the tailnet API
   (`avi_redwood_watch_test--0543a6aa`) was listed by `list-completed.py` and
   imported by the Mac's `piscan watch` agent ~15 s later — the Pi itself never
@@ -88,7 +88,7 @@
 - [x] **Simulated:** the protocol module decodes point and IMU packets built
   from the published SDK structs, in both documented payload sizes (1012 and
   1020 bytes), rejects bad magic, size mismatches, unknown sizes and CRC
-  failures, and applies the vendor's calibration transform (17 tests).
+  failures, and applies the vendor's calibration transform (13 tests).
 - [x] **Simulated:** a live capture over a **real UDP socket** records
   `raw/frames.bin` *and* `raw/packets.bin`, counts sequence gaps, logs CRC-bad
   datagrams without decoding them, and verifies on the Pi **and on the Mac**
@@ -96,6 +96,13 @@
 - [x] **Simulated:** `piscan-pi decode <session>` rebuilds a session from the
   saved packet log with identical timestamps and point values — the path we use
   if the decoder turns out to be wrong on real hardware.
+- [x] **Tested on Pi:** `pi/scripts/sensor-net.sh --check/--plan` — eth0 is
+  down and has no address, `wlan0` (192.168.50.211) carries SSH/Tailscale, and
+  the default route stays on Wi-Fi. `--apply` is untested until the sensor is
+  connected, on purpose.
+- [x] **Tested on Pi:** a live capture with the sensor absent fails fast and
+  cleanly: `host_ip 192.168.1.2` is not on any interface, so the bind is
+  refused with a pointer to `sensor-net.sh`; nothing is created in `scans/`.
 - [ ] **Untested on hardware:** everything above. The L2 is owned but not
   connected. The wire layout is a reading of the SDK headers, and the headers
   themselves disagree about payload size (handled by accepting both).
