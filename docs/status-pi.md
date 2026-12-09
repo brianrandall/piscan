@@ -50,11 +50,31 @@
   pushed anything.
 - [x] Simulated: synthetic frame source only (`source: "synthetic"`,
   `simulation = true`). Points are generated, not measured.
-- [ ] Untested: SDK2 integration (no L2 hardware yet).
+- [ ] Untested: SDK2 integration. **The L2 is owned** but is not connected
+  (the user is remote); no driver code has been written or run.
 - [ ] Untested: real lossless L2 capture (timestamps/IMU/calibration from hardware).
 - [ ] Untested: live LIO/SLAM cumulative preview.
 - [ ] Untested: throughput — 40 synthetic frames is a smoke test, not a
   sustained-capture benchmark.
+
+### Capture daemon
+- [x] **Tested on Pi:** `piscan_pi.capture` runs a capture in its own thread, so
+  it survives client disconnects: a session was started over HTTP, left alone
+  for a second, and kept writing frames (14 tests on the Mac/Pi).
+- [x] **Tested on Pi:** one active capture only — a second `POST /captures`
+  returns **409**, and the batch `POST /sessions` refuses while a capture runs.
+- [x] **Tested on Pi:** Stop & Save promotes a verifiable contract-v1 session;
+  `Discard` promotes nothing and leaves no staging folder.
+- [x] **Tested on Pi:** `SIGTERM` (what systemd sends) finalizes an active
+  capture as `status: "complete"` and keeps it; a source that raises midway is
+  preserved as `status: "interrupted"` with **no `COMPLETE` marker**, so the Mac
+  never imports a broken scan but the data is not lost.
+- [x] **Tested in headless Chrome:** the UI starts a capture, shows live
+  frames/points/Hz in the header, and Stop & Save selects the new session.
+- [ ] Untested: a capture longer than a couple of minutes, and behaviour when
+  the disk fills mid-capture.
+- [ ] **Not implemented:** `source: "live"` is refused (503) — the L2 driver is
+  the next hardware-dependent piece.
 
 ### UI / API / ops
 - [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac

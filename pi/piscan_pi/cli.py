@@ -220,6 +220,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
 
 def cmd_serve(args: argparse.Namespace) -> int:
+    import signal
+
     from .api import make_server
 
     loaded = _resolve_config(args)
@@ -246,6 +248,22 @@ def cmd_serve(args: argparse.Namespace) -> int:
         print(f"ERROR {exc}", file=sys.stderr)
         return 1
 
+    manager = server.capture_manager
+
+    def on_signal(signal_number, _frame) -> None:
+        # systemd sends SIGTERM. Keep whatever was captured rather than losing
+        # it: the session is finalized as `interrupted` and stays on disk.
+        print(f"signal {signal_number}: stopping", file=sys.stderr)
+        status = manager.shutdown() if manager is not None else None
+        if status is not None and status.promoted:
+            print(f"kept {status.state} session {status.promoted}", file=sys.stderr)
+        raise SystemExit(0)
+
+    for name in ("SIGTERM", "SIGINT"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            signal.signal(number, on_signal)
+
     host, actual_port = server.server_address[0], server.server_address[1]
     print(f"piscan-pi {__version__} serving {data_root} on http://{host}:{actual_port}")
     if bind not in ("127.0.0.1", "::1", "localhost"):
@@ -255,6 +273,8 @@ def cmd_serve(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         print("stopping", file=sys.stderr)
     finally:
+        if manager is not None:
+            manager.shutdown()
         server.server_close()
     return 0
 

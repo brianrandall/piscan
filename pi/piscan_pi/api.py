@@ -17,6 +17,14 @@ Data::
     GET  /sessions/<folder>             one session: metadata + verification
     GET  /sessions/<folder>/points      PSCNPTS1 binary point sample
     POST /sessions                      record a session (JSON body, 201)
+    GET  /captures                     the active live capture, if any
+    POST /captures                      start a background capture (202)
+    POST /captures/stop                 Stop & Save the active capture (200)
+    POST /captures/abort                discard the active capture (200)
+
+``/captures`` is the live path: the recording runs in its own thread, so closing
+the UI or losing the network does not interrupt it. ``/sessions`` remains the
+batch path (record to completion, then answer) for tests and one-shot runs.
 
 Errors are ``{"error": "..."}`` with a 4xx/5xx status.
 """
@@ -33,6 +41,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import __version__
+from .capture import CaptureActive, CaptureError, CaptureManager, SensorUnavailable
 from .points import DEFAULT_MAX_POINTS, sample_points
 from .recorder import RAW_RELATIVE, RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay
@@ -42,6 +51,7 @@ from .verify import verify_session
 MAX_BODY = 64 * 1024
 MAX_FRAMES = 20_000
 MAX_POINTS_PER_FRAME = 50_000
+MAX_LINKS = 32
 LOOPBACK = ("127.0.0.1", "::1", "localhost")
 _FOLDER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,200}$")
 _UI_DIR = Path(__file__).resolve().with_name("ui")
@@ -58,6 +68,11 @@ STATIC_FILES = {
 class ServerState:
     data_root: Path
     source: str = "synthetic"
+    captures: CaptureManager | None = None
+
+    def __post_init__(self) -> None:
+        if self.captures is None:
+            self.captures = CaptureManager(self.data_root)
 
 
 # --------------------------------------------------------------------------- #
@@ -164,6 +179,85 @@ def _positive_int(value: object, default: int) -> int | None:
 # --------------------------------------------------------------------------- #
 # recording
 # --------------------------------------------------------------------------- #
+
+
+def _capture_payload(state: ServerState, body: dict) -> tuple[int, dict]:
+    """Start a background capture (``POST /captures``)."""
+
+    name = body.get("name")
+    if not isinstance(name, str) or not name.strip():
+        return 400, {"error": "name is required"}
+
+    source = body.get("source") or state.source
+    if source not in ("synthetic", "replay", "live"):
+        return 400, {"error": f"unknown source {source!r}"}
+
+    link = body.get("link") or ()
+    if isinstance(link, str):
+        link = [link]
+    if not isinstance(link, (list, tuple)):
+        return 400, {"error": "link must be a session id or a list of them"}
+    if len(link) > MAX_LINKS:
+        return 400, {"error": f"link accepts at most {MAX_LINKS} session ids"}
+    if not all(isinstance(item, str) and item for item in link):
+        return 400, {"error": "link entries must be non-empty strings"}
+
+    options: dict = {}
+    if source == "synthetic":
+        frames = _positive_int(body.get("frames"), 60)
+        points = _positive_int(body.get("points"), 100)
+        seed = _positive_int(body.get("seed"), 7)
+        rate = body.get("rate", 10.0)
+        if frames is None:
+            return 400, {"error": "frames must be a positive integer"}
+        if points is None:
+            return 400, {"error": "points must be a positive integer"}
+        if seed is None:
+            return 400, {"error": "seed must be a positive integer"}
+        if frames > MAX_FRAMES:
+            return 400, {"error": f"frames must be <= {MAX_FRAMES}"}
+        if points > MAX_POINTS_PER_FRAME:
+            return 400, {"error": f"points must be <= {MAX_POINTS_PER_FRAME}"}
+        if isinstance(rate, bool) or not isinstance(rate, (int, float)) or rate <= 0:
+            return 400, {"error": "rate must be a positive number"}
+        options.update(frames=frames, points=points, seed=seed, rate_hz=float(rate))
+    elif source == "replay":
+        replay_from = body.get("replay_from")
+        if not isinstance(replay_from, str) or not replay_from:
+            return 400, {"error": "replay_from is required when source is replay"}
+        repeat = _positive_int(body.get("repeat"), 1)
+        max_frames = body.get("max_frames")
+        if max_frames is not None:
+            max_frames = _positive_int(max_frames, 1)
+            if max_frames is None:
+                return 400, {"error": "max_frames must be a positive integer"}
+        if repeat is None:
+            return 400, {"error": "repeat must be a positive integer"}
+        options.update(replay_from=replay_from, repeat=repeat, max_frames=max_frames)
+
+    realtime = body.get("realtime")
+    if realtime is not None and not isinstance(realtime, bool):
+        return 400, {"error": "realtime must be a boolean"}
+
+    try:
+        status = state.captures.start(  # type: ignore[union-attr]
+            name=name,
+            source=source,
+            site_id=body.get("site_id"),
+            session_id=body.get("session_id"),
+            linked_session_ids=tuple(link),
+            notes=body.get("notes"),
+            realtime=True if realtime is None else realtime,
+            **options,
+        )
+    except SensorUnavailable as exc:
+        return 503, {"error": str(exc)}
+    except CaptureActive as exc:
+        return 409, {"error": str(exc)}
+    except (CaptureError, RecorderError, SessionExists, ReplayError) as exc:
+        return 400, {"error": str(exc)}
+
+    return 202, status.as_dict()
 
 
 def _record_payload(state: ServerState, body: dict) -> tuple[int, dict]:
@@ -313,6 +407,7 @@ class Handler(BaseHTTPRequestHandler):
 
         if parts == ["health"]:
             usage = shutil.disk_usage(self.state.data_root)
+            capture_status = self.state.captures.status()  # type: ignore[union-attr]
             self._send(
                 200,
                 {
@@ -321,8 +416,13 @@ class Handler(BaseHTTPRequestHandler):
                     "data_root": str(self.state.data_root),
                     "default_source": self.state.source,
                     "disk_free_bytes": usage.free,
+                    "capture": capture_status.state,
                 },
             )
+            return
+
+        if parts == ["captures"]:
+            self._send(200, self.state.captures.status().as_dict())  # type: ignore[union-attr]
             return
 
         if parts == ["sessions"]:
@@ -444,7 +544,19 @@ class Handler(BaseHTTPRequestHandler):
     # -- POST --------------------------------------------------------------- #
 
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
-        if urlparse(self.path).path.rstrip("/") != "/sessions":
+        path = urlparse(self.path).path.rstrip("/") or "/"
+
+        if path in ("/captures/stop", "/captures/abort"):
+            actor = self.state.captures.stop if path.endswith("stop") else self.state.captures.abort  # type: ignore[union-attr]
+            try:
+                status = actor()
+            except CaptureError as exc:
+                self._error(409, str(exc))
+                return
+            self._send(200, status.as_dict())
+            return
+
+        if path not in ("/sessions", "/captures"):
             self._error(404, "not found")
             return
 
@@ -469,6 +581,17 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "JSON body must be an object")
             return
 
+        if path == "/captures":
+            status, payload = _capture_payload(self.state, body)
+            self._send(status, payload)
+            return
+
+        # The batch path must not run alongside a live capture: one recorder.
+        active = self.state.captures.status()  # type: ignore[union-attr]
+        if active.state == "recording":
+            self._error(409, f"a live capture is running: {active.folder}")
+            return
+
         status, payload = _record_payload(self.state, body)
         self._send(status, payload)
 
@@ -491,7 +614,10 @@ def make_server(
     if not root.is_dir():
         raise ValueError(f"data root not found: {root}")
 
-    handler = type("BoundHandler", (Handler,), {"state": ServerState(root, source)})
+    state = ServerState(root, source)
+    handler = type("BoundHandler", (Handler,), {"state": state})
     server = ThreadingHTTPServer((bind, port), handler)
     server.daemon_threads = True
+    # Keep the manager reachable so a signal handler can Stop & Save on exit.
+    server.capture_manager = state.captures
     return server

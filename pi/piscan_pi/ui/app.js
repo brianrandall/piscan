@@ -12,6 +12,8 @@ const state = {
   detail: null,     // {session, verification}
   source: "synthetic",
   busy: false,
+  capture: null,    // last /captures status
+  captureTimer: null,
 };
 
 // --------------------------------------------------------------------------
@@ -556,6 +558,7 @@ async function submitScan(event) {
     frames: Number($("fFrames").value) || 1,
     points: Number($("fPoints").value) || 100,
     source: state.source === "replay" ? "synthetic" : state.source,
+    realtime: true,
   };
 
   const selected = state.sessions.find((row) => row.folder === state.selected);
@@ -567,12 +570,12 @@ async function submitScan(event) {
   $("submitScan").disabled = true;
   $("newError").hidden = true;
   try {
-    const created = await api("/sessions", { method: "POST", body: JSON.stringify(body) });
+    const started = await api("/captures", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
     $("newDialog").close();
-    await loadSessions({ quiet: true });
-    await selectSession(created.folder);
-    setStatus("ok", `saved · ${bytes(state.health ? state.health.disk_free_bytes : NaN)} free`);
-    loadHealth();
+    applyCapture(started);
   } catch (error) {
     $("newError").textContent = error.message;
     $("newError").hidden = false;
@@ -582,17 +585,100 @@ async function submitScan(event) {
 }
 
 // --------------------------------------------------------------------------
+// live capture (the recording runs server-side; this only watches it)
+// --------------------------------------------------------------------------
+
+function applyCapture(status) {
+  state.capture = status;
+  const running = status && status.state === "recording";
+  $("recordingBar").hidden = !running;
+
+  if (running) {
+    $("recordingText").textContent =
+      `${status.name || "capture"} · ${count(status.frames)} frames · ` +
+      `${count(status.points)} pts · ${Math.round(status.elapsed_s)}s` +
+      (status.measured_hz ? ` · ${status.measured_hz.toFixed(1)} Hz` : "");
+    setStatus("live", "recording");
+    if (!state.captureTimer) {
+      state.captureTimer = window.setInterval(pollCapture, 1000);
+    }
+  } else {
+    if (state.captureTimer) {
+      window.clearInterval(state.captureTimer);
+      state.captureTimer = null;
+    }
+    if (status && status.state === "complete" && status.promoted) {
+      setStatus("ok", `saved · ${count(status.frames)} frames`);
+    } else if (status && (status.state === "failed" || status.state === "interrupted")) {
+      setStatus("error", status.error || status.state);
+    }
+  }
+}
+
+async function pollCapture() {
+  try {
+    const status = await api("/captures");
+    const wasRunning = state.capture && state.capture.state === "recording";
+    applyCapture(status);
+    if (wasRunning && status.state !== "recording") {
+      await loadSessions({ quiet: true });
+      if (status.folder) await selectSession(status.folder);
+      loadHealth();
+    }
+  } catch (error) {
+    setStatus("error", error.message);
+  }
+}
+
+async function stopCapture(discard) {
+  const button = discard ? $("abortScan") : $("stopScan");
+  button.disabled = true;
+  try {
+    const status = await api(discard ? "/captures/abort" : "/captures/stop", {
+      method: "POST",
+    });
+    if (!discard) {
+      await loadSessions({ quiet: true });
+      if (status.folder) await selectSession(status.folder);
+    }
+    await loadHealth();
+    // Applied last so the outcome is not overwritten by the free-space text.
+    applyCapture(status);
+  } catch (error) {
+    setStatus("error", error.message);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+// --------------------------------------------------------------------------
 // boot
 // --------------------------------------------------------------------------
 
-$("newScan").addEventListener("click", openDialog);
 $("cancelScan").addEventListener("click", () => $("newDialog").close());
 $("newForm").addEventListener("submit", submitScan);
 $("viewInfo").addEventListener("dblclick", () => viewer.reset());
+$("newScan").addEventListener("click", () => {
+  if (state.capture && state.capture.state === "recording") {
+    setStatus("error", "stop the current capture first");
+    return;
+  }
+  openDialog();
+});
+$("stopScan").addEventListener("click", () => stopCapture(false));
+$("abortScan").addEventListener("click", () => stopCapture(true));
 
 async function boot() {
   await loadHealth();
   await loadSessions();
+  // Pick up a capture that is already running (page reload, second device).
+  // A finished one is history, not news, so it is not re-announced.
+  try {
+    const live = await api("/captures");
+    if (live.state === "recording") applyCapture(live);
+  } catch {
+    /* the API is older than this UI; recording simply is not shown */
+  }
   if (state.sessions.length && !state.selected) {
     const wanted = hashFolder();
     const chosen =

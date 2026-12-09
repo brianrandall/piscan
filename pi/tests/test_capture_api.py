@@ -1,0 +1,204 @@
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+from piscan_pi.api import make_server
+from piscan_pi.verify import verify_session
+
+SITE_ID = "d4e5f6a7-4444-4444-8444-444444444444"
+
+
+@pytest.fixture
+def data_root(tmp_path):
+    root = tmp_path / "piscan-test-data"
+    (root / "scans").mkdir(parents=True)
+    return root
+
+
+@pytest.fixture
+def server(data_root):
+    httpd = make_server(data_root, port=0)
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    host, port = httpd.server_address[0], httpd.server_address[1]
+    yield f"http://{host}:{port}"
+    httpd.capture_manager.shutdown()
+    httpd.shutdown()
+    httpd.server_close()
+    thread.join(timeout=5)
+
+
+def get(url: str) -> tuple[int, dict]:
+    try:
+        with urllib.request.urlopen(url, timeout=10) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def post(url: str, body: dict | str | None) -> tuple[int, dict]:
+    data = None if body is None else (body if isinstance(body, str) else json.dumps(body))
+    request = urllib.request.Request(
+        url,
+        data=data.encode("utf-8") if data is not None else None,
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as exc:
+        return exc.code, json.loads(exc.read())
+
+
+def wait_for_capture(server: str, *, timeout: float = 15.0) -> dict:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        status, payload = get(f"{server}/captures")
+        assert status == 200
+        if payload["state"] != "recording":
+            return payload
+        time.sleep(0.02)
+    raise AssertionError("capture did not finish")
+
+
+def test_captures_is_idle_at_first(server) -> None:
+    status, payload = get(f"{server}/captures")
+    assert status == 200
+    assert payload["state"] == "idle"
+    assert payload["frames"] == 0
+
+
+def test_start_and_stop_a_live_capture(server, data_root) -> None:
+    status, started = post(
+        f"{server}/captures",
+        {"name": "Avi Redwood - live capture", "frames": 400, "points": 8, "rate": 200},
+    )
+    assert status == 202
+    assert started["state"] in ("starting", "recording")
+
+    time.sleep(0.08)
+    status, progress = get(f"{server}/captures")
+    assert status == 200
+    assert progress["state"] == "recording"
+    assert progress["frames"] > 0
+
+    status, stopped = post(f"{server}/captures/stop", None)
+    assert status == 200
+    assert stopped["state"] == "complete"
+    assert stopped["promoted"]
+    assert verify_session(str(stopped["promoted"])).ok
+
+    # The session appears in the normal listing, like any other capture.
+    status, listing = get(f"{server}/sessions?complete=1")
+    assert status == 200
+    assert [row["folder"] for row in listing["sessions"]] == [stopped["folder"]]
+
+
+def test_second_capture_is_rejected_with_409(server) -> None:
+    status, _ = post(
+        f"{server}/captures",
+        {"name": "first", "frames": 4000, "points": 5, "rate": 200},
+    )
+    assert status == 202
+
+    status, payload = post(
+        f"{server}/captures", {"name": "second", "frames": 5, "points": 5}
+    )
+    assert status == 409
+    assert "already running" in payload["error"]
+
+    # The batch path must refuse too: one recorder.
+    status, payload = post(f"{server}/sessions", {"name": "batch", "frames": 2})
+    assert status == 409
+    assert "live capture" in payload["error"]
+
+    post(f"{server}/captures/stop", None)
+
+
+def test_abort_discards_the_capture(server, data_root) -> None:
+    post(
+        f"{server}/captures",
+        {"name": "Avi Redwood - abandoned", "frames": 4000, "points": 5, "rate": 200},
+    )
+    time.sleep(0.05)
+
+    status, payload = post(f"{server}/captures/abort", None)
+    assert status == 200
+    assert payload["state"] == "aborted"
+    assert list((data_root / "scans").iterdir()) == []
+
+
+def test_live_source_reports_503(server) -> None:
+    status, payload = post(f"{server}/captures", {"name": "sensor", "source": "live"})
+    assert status == 503
+    assert "L2" in payload["error"]
+
+
+def test_capture_accepts_multiple_links(server) -> None:
+    status, payload = post(
+        f"{server}/captures",
+        {
+            "name": "Avi Redwood - multi",
+            "site_id": SITE_ID,
+            "link": ["7de7d37f-b5aa-4da1-bf4a-a53804e50d72", "802ab586-123a-497c-8792-aa176834d88c"],
+            "frames": 3,
+            "points": 4,
+        },
+    )
+    assert status == 202
+    final = wait_for_capture(server)
+    assert final["state"] == "complete"
+
+    metadata = json.loads(
+        (Path(final["promoted"]) / "metadata.json").read_text(encoding="utf-8")
+    )
+    assert metadata["linked_session_ids"] == [
+        "7de7d37f-b5aa-4da1-bf4a-a53804e50d72",
+        "802ab586-123a-497c-8792-aa176834d88c",
+    ]
+
+
+def test_capture_validation(server) -> None:
+    status, payload = post(f"{server}/captures", {})
+    assert status == 400 and "name" in payload["error"]
+
+    status, payload = post(f"{server}/captures", {"name": "x", "source": "magic"})
+    assert status == 400 and "unknown source" in payload["error"]
+
+    status, payload = post(
+        f"{server}/captures", {"name": "x", "source": "replay"}
+    )
+    assert status == 400 and "replay_from" in payload["error"]
+
+    status, payload = post(
+        f"{server}/captures", {"name": "x", "link": [1, 2]}
+    )
+    assert status == 400 and "link" in payload["error"]
+
+
+def test_health_reports_capture_state(server) -> None:
+    status, payload = get(f"{server}/health")
+    assert status == 200
+    assert payload["capture"] == "idle"
+
+
+def test_capture_runs_while_a_client_is_absent(server) -> None:
+    """The recording must not depend on the request that started it."""
+
+    post(
+        f"{server}/captures",
+        {"name": "Avi Redwood - detached", "frames": 20, "points": 6, "rate": 20},
+    )
+    # No polling at all for a whole second: the capture must keep going.
+    time.sleep(1.0)
+    status, payload = get(f"{server}/captures")
+    assert status == 200
+    assert payload["frames"] >= 10

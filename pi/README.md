@@ -12,13 +12,14 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan_pi.config` (`pi/config.toml`) | **tested** — CLI > config > default precedence, loopback warning |
 | `piscan_pi.verify` (pre-flight check) | **tested** — agrees with the Mac verifier |
 | `piscan_pi.api` (loopback HTTP) | **tested** — health, list, get, record, points; loopback-only |
+| `piscan_pi.capture` (capture daemon) | **tested** — one active capture in its own thread, Stop & Save, SIGTERM keeps the session |
 | `piscan_pi.points` (PSCNPTS1 sample) | **tested** — capped/strided point sample for the viewer |
 | `piscan_pi/ui` (touch UI) | **simulated** — renders on headless Chrome against the real Pi API, incl. over the tailnet; not yet opened in iPad Safari |
 | `pi/scripts/install-service.sh` (systemd) | **tested** on the Pi — enabled, restarts on kill; reboot not yet observed |
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
-| L2 driver / live LIO/SLAM | **untested** — no hardware yet |
+| L2 driver / live LIO/SLAM | **untested** — the L2 is owned but not connected; no driver code yet |
 
 "Tested" means it ran on the Pi and its output was accepted by the Mac
 verifier and importer. Nothing involving the L2 sensor has been run.
@@ -79,7 +80,27 @@ check on import.
 | GET | `/sessions[?complete=1]` | list sessions with a `verified` flag |
 | GET | `/sessions/<folder>` | one session's metadata + verification |
 | GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, ETag) |
-| POST | `/sessions` | record: `{"name": "...", "frames": 20}` |
+| POST | `/sessions` | record to completion, then answer (batch; 201) |
+| GET | `/captures` | the active capture, with live frame/point/Hz counts |
+| POST | `/captures` | **start** a background capture (202) |
+| POST | `/captures/stop` | **Stop & Save** the active capture (200) |
+| POST | `/captures/abort` | discard it (200) |
+
+`POST /captures` is the live path and what the UI uses. The recording runs in
+its own thread, so closing the browser, losing Wi-Fi or reloading the page does
+not interrupt it; `GET /captures` shows progress. `POST /sessions` remains the
+batch path for tests and one-shot runs, and refuses while a capture is active —
+there is only ever one recorder.
+
+```bash
+curl -s -X POST localhost:8787/captures \
+  -d '{"name": "Avi Redwood - north face", "frames": 400, "points": 1200}'
+curl -s localhost:8787/captures        # frames, points, elapsed, measured Hz
+curl -s -X POST localhost:8787/captures/stop
+```
+
+`source: "live"` is refused with **503** and an explicit message until the L2
+driver exists, rather than recording an empty session.
 
 `POST /sessions` also accepts `source`, `site_id`, `session_id`, `link`,
 `notes`, `points`, `rate`, `seed`, and for replay `replay_from`, `max_frames`,
@@ -105,6 +126,8 @@ files that are copied by `rsync` like everything else.
 - **New scan** (name, frames, points) and **Add to existing** (reuses the
   selected session's `site_id` and links the new session to it)
 - `#<folder>` in the URL selects a session, so a scan can be bookmarked
+- **Stop & save** and **Discard** appear in the header while a capture runs, with
+  live frame/point/Hz counts
 
 It runs as a systemd unit (`pi/scripts/install-service.sh`), so it is up
 after a reboot:

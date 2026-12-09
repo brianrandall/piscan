@@ -337,6 +337,20 @@ class Recorder:
 
         return self._staging
 
+    @property
+    def raw_bytes(self) -> int:
+        """Bytes written to ``raw/frames.bin`` so far (including the header)."""
+
+        return self._raw_bytes
+
+    @property
+    def frame_count(self) -> int:
+        return self._frames
+
+    @property
+    def point_count(self) -> int:
+        return self._points
+
     # -- lifecycle ---------------------------------------------------------- #
 
     def begin(self) -> "Recorder":

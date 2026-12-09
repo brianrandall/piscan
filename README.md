@@ -74,12 +74,18 @@ Early scaffold / work-in-progress, but the transfer path is now real.
   verifier + importer accept them. Sources are synthetic and replay; live L2
   capture is not implemented.
 - The Pi serves a **touch UI** on its loopback port: session list, WebGL point
-  cloud preview, New scan and Add to existing. Static files, no build step, no
-  Node — it runs the same in iPad Safari and on the future touchscreen.
+  cloud preview, New scan and Add to existing, and a live **Stop & save** while
+  a capture runs. Static files, no build step, no Node — it runs the same in
+  iPad Safari and on the future touchscreen.
+- Recording is a **background capture** on the Pi (`POST /captures`), not a
+  request: a dropped connection or a closed browser does not interrupt a scan,
+  and a systemd stop keeps what was captured.
 - The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
   listed over SSH, pulled back, hashed, imported, and cataloged; the same holds
   for a session the Pi recorded itself. A second import is a no-op.
-- Pi capture/live-mapping is **not implemented yet** (and hardware tests are not done).
+- L2 capture/live-mapping is **not implemented yet**: the sensor is owned but
+  not connected, and no SDK2 driver code exists. Everything above runs on
+  synthetic or replayed frames.
 - Reconstruction/Multi-Mapcher/export tooling is **not implemented yet**.
 
 See:
