@@ -261,10 +261,14 @@ def _verified(session_dir: Path) -> bool:
         return cached
 
     ok = verify_session(session_dir).ok
-    with _VERIFY_LOCK:
-        if len(_VERIFY_CACHE) >= _VERIFY_CACHE_MAX:
-            _VERIFY_CACHE.clear()
-        _VERIFY_CACHE[key] = ok
+    # Only cache successes. A session can be polled while rsync is still
+    # writing it (rsync -a preserves mtimes, so the manifest looks unchanged),
+    # and caching that failure would stick for the life of the process.
+    if ok:
+        with _VERIFY_LOCK:
+            if len(_VERIFY_CACHE) >= _VERIFY_CACHE_MAX:
+                _VERIFY_CACHE.clear()
+            _VERIFY_CACHE[key] = True
     return ok
 
 
