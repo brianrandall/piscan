@@ -94,7 +94,10 @@ Early scaffold / work-in-progress, but the transfer path is now real.
   decoded frames. The sensor is owned but not connected, so this path has only
   been exercised with synthetic packets. Live mapping (LIO/SLAM) is not
   implemented.
-- Reconstruction/Multi-Mapcher/export tooling is **not implemented yet**.
+- Reconstruction is **started**: Point-LIO runs offline on the Mac and
+  produced a coherent 30 × 34 × 4 m map from the vendor's indoor recording
+  (`docs/lio-first-run.md`). Multi-Mapcher and export tooling are still not
+  implemented.
 
 See:
 - `docs/status-mac.md`

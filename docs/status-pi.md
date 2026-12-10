@@ -141,7 +141,11 @@
 - [ ] Untested: whether the sensor streams without a start command (we only
   listen).
 - [ ] Not implemented: live LIO/SLAM, so a live capture shows raw frames, not a
-  registered map.
+  registered map. Point-LIO has now been run successfully **offline on the Mac**
+  (`docs/lio-first-run.md`); the Pi-side arm64 build and its CPU budget are
+  still unmeasured.
+- [x] **Tested on Pi:** the registered map from that run (351 376 points, one
+  frame) imported, verified and previewed like any other session.
 
 ### UI / API / ops
 - [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac
