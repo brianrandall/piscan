@@ -144,8 +144,14 @@
   registered map. Point-LIO has now been run successfully **offline on the Mac**
   (`docs/lio-first-run.md`); the Pi-side arm64 build and its CPU budget are
   still unmeasured.
-- [x] **Tested on Pi:** the registered map from that run (351 376 points, one
-  frame) imported, verified and previewed like any other session.
+- [x] **Tested on Pi:** the registered maps from those runs (351 k, 2.14 M and
+  3.32 M points, each one frame) imported, verified and previewed.
+- [x] **Tested on Pi:** sampling a 3.3 M-point single frame took 1.6 s cold and
+  allocated a Python list of every point; with point-striding during decode it
+  is **0.29 s** cold and 2 ms cached.
+- [x] **Tested in headless Chrome:** two-finger drag pans the camera (target
+  moved, yaw/pitch unchanged), pinch still zooms, and a preview fetch aborts
+  with "preview timed out" rather than spinning forever.
 
 ### UI / API / ops
 - [x] **Tested on Pi:** `piscan-pi verify` runs the same rules as the Mac

@@ -161,6 +161,9 @@ missing registration.
 - `?frame=N` returns one revolution, raw and in the sensor frame, for judging
   the sensor itself. `X-Session-Frames` carries the session's frame count for
   the slider.
+- Sampling thins points **while decoding** (`iter_raw_frames(point_stride=…)`),
+  so a single multi-million-point frame (a Point-LIO map) is never turned into a
+  Python list first: 3.3 M points sample in ~0.3 s cold on the Pi.
 
 A registered map therefore requires real poses, which means LIO. Until then the
 vendor sample sessions are correctly labelled unregistered.
@@ -239,7 +242,8 @@ metadata by `GET /projects`. Inside a project:
 (resolving its project first), so both are bookmarkable.
 
 - session list with verified/source badges, 5 s refresh
-- WebGL point cloud, drag to orbit, pinch/scroll to zoom, double-tap to reset
+- WebGL point cloud: drag to orbit, **two-finger drag to pan**, pinch or
+  scroll to zoom, double-tap to reset (shift-drag or middle-drag pans on desktop)
 - **New scan** (name, frames, points) and **Add to existing** (reuses the
   selected session's `site_id` and links the new session to it)
 - `#<folder>` in the URL selects a session, so a scan can be bookmarked
