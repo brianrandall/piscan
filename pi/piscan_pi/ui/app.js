@@ -345,6 +345,40 @@ async function loadPoints(folder) {
   return null;
 }
 
+/**
+ * Per-axis 1st/99th percentile via a coarse histogram: O(n), no sorting.
+ * Returns the header's min/max when there is nothing to measure.
+ */
+function robustBounds(raw, n, min, max) {
+  if (!n) return { min, max };
+  const BINS = 512;
+  const hist = [new Uint32Array(BINS), new Uint32Array(BINS), new Uint32Array(BINS)];
+  const span = [0, 1, 2].map((axis) => Math.max(1e-9, max[axis] - min[axis]));
+
+  for (let i = 0; i < n; i += 1) {
+    for (let axis = 0; axis < 3; axis += 1) {
+      const t = (raw[i * 3 + axis] - min[axis]) / span[axis];
+      const bin = Math.min(BINS - 1, Math.max(0, Math.floor(t * (BINS - 1))));
+      hist[axis][bin] += 1;
+    }
+  }
+
+  const quantile = (axis, q) => {
+    const target = n * q;
+    let seen = 0;
+    for (let bin = 0; bin < BINS; bin += 1) {
+      seen += hist[axis][bin];
+      if (seen >= target) return min[axis] + (bin / (BINS - 1)) * span[axis];
+    }
+    return max[axis];
+  };
+
+  return {
+    min: [quantile(0, 0.01), quantile(1, 0.01), quantile(2, 0.01)],
+    max: [quantile(0, 0.99), quantile(1, 0.99), quantile(2, 0.99)],
+  };
+}
+
 function decodePoints(buffer) {
   const view = new DataView(buffer);
   const magic = new TextDecoder().decode(new Uint8Array(buffer, 0, 8));
@@ -356,12 +390,15 @@ function decodePoints(buffer) {
   const max = [view.getFloat32(24, true), view.getFloat32(28, true), view.getFloat32(32, true)];
 
   const raw = new Float32Array(buffer, 36, n * 3);
-  const centre = [0, 1, 2].map((axis) => (min[axis] + max[axis]) / 2);
+  // Frame on the 1st..99th percentile, not the extremes: one stray return 30 m
+  // up would otherwise shrink a whole park scan into a blob.
+  const bounds = robustBounds(raw, n, min, max);
+  const centre = [0, 1, 2].map((axis) => (bounds.min[axis] + bounds.max[axis]) / 2);
   const extent = Math.max(
     1e-6,
-    (max[0] - min[0]) / 2,
-    (max[1] - min[1]) / 2,
-    (max[2] - min[2]) / 2,
+    (bounds.max[0] - bounds.min[0]) / 2,
+    (bounds.max[1] - bounds.min[1]) / 2,
+    (bounds.max[2] - bounds.min[2]) / 2,
   );
 
   const positions = new Float32Array(n * 3);

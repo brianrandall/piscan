@@ -10,10 +10,10 @@ the wire layout is still a reading of the vendor's headers.
 
 The vendor publishes real L2 recordings with already-decoded point clouds:
 
-| Dataset | Size | Duration | Cloud messages | Points/cloud | Rate |
+| Dataset | Size | Duration | Cloud messages | Points | Rate |
 | --- | --- | --- | --- | --- | --- |
-| `L2 Indoor Point Cloud Data.bag` | 520 MB | 234.9 s | 2 807 | ~5 295 | 11.95 Hz |
-| `L2 Park Point Cloud Data.bag` | 580 MB | — | — | — | — |
+| `L2 Indoor Point Cloud Data.bag` | 520 MB | 234.9 s | 2 807 | 1.27 M (20 s slice) | 11.95 Hz |
+| `L2 Park Point Cloud Data.bag` | 554 MB | 333.4 s | 3 985 | **16.13 M** (full) | 12.0 Hz |
 
 From the indoor bag: **~63 000 points/s** and IMU at **~496 Hz**. At 300 points
 per packet that is **~211 point packets/s**, plus ~496 IMU packets/s — about
@@ -72,6 +72,30 @@ So a 30-minute scan is roughly 2 GB with both the decoded frames and the
 verbatim packets — cheap on the 128 GB card, trivial on the SSD that is still
 to be bought. CPU at the real rate is ~13 % of one core, leaving the other
 three for LIO when it lands.
+
+## Viewer latency with a 16 M-point session
+
+The full park scan (16 132 774 points, 194 MB) is the largest session so far.
+Two things had to be fixed before it felt right, both in the Pi API:
+
+| Problem | Before | After |
+| --- | --- | --- |
+| `GET /sessions` verified every session on every call (the UI polls it every 5 s) | ~0.36 s of hashing per poll, forever | **2.5 ms** (cached on the manifest's mtime+size) |
+| The preview took the *first* 200k points — the first few seconds of a scan | park preview showed a fragment | samples the **whole** session by frame stride + seek: 390 ms cold, **2 ms** cached |
+
+Measured on the Pi:
+
+```
+cold /sessions (all 14 sessions, incl. 194 MB)   0.357 s
+warm /sessions                                  0.0025 s   (x140 faster)
+cold /points  (200k of 16.1 M, 1.9 MB payload)   0.390 s
+warm /points                                    0.002 s
+```
+
+In the browser, over the remote tailnet: project opens in ~2.5 s (0.7 s of that
+is transferring the 1.9 MB sample), and orbiting is a steady **60 fps**
+(avg 16.7 ms, p95 16.7 ms, max 16.8 ms over 180 frames). The viewer draws the
+sampled 200k points, so session size stops mattering for frame rate.
 
 ## Reproduce
 

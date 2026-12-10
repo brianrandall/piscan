@@ -122,6 +122,11 @@
   converted to a session (239 clouds, 1 272 635 points, 15.3 MB), verified,
   imported into its project, and rendered in the UI over the tailnet
   (200 000 points sampled in 253 ms on the Pi).
+- [x] **Tested with a 16.1 M-point session** (`L2 Park Point Cloud Data.bag`,
+  333 s, 194 MB): importing and previewing stay responsive. `/sessions` went
+  from ~0.36 s of hashing per poll to 2.5 ms (cached), and the point sample now
+  covers the whole scan instead of its first seconds (390 ms cold, 2 ms
+  cached). The UI orbited it at a steady 60 fps.
 - [ ] Untested: whether the sensor streams without a start command (we only
   listen).
 - [ ] Not implemented: live LIO/SLAM, so a live capture shows raw frames, not a

@@ -132,8 +132,12 @@
 - [x] Tested: the same session copied onto the Pi was recognised by the watcher
   as already present (`13 on the Mac, nothing new`), so dedupe by `session_id`
   works across the two layouts and there is exactly one Mac copy.
-- [ ] Untested: the park dataset; bag → session for very long recordings
-  (conversion is whole-slice in memory).
+- [x] Tested: the park dataset too — 333.4 s, 3 985 clouds, **16.13 M points**,
+  194 MB, converted whole in one pass and imported in 0.4 s. Height histogram
+  shows a real scene: a heavy ground plane (37k points at z=0) tapering into
+  canopy at z≈14 m.
+- [ ] Untested: bag → session for recordings longer than the park one
+  (conversion holds the slice in memory).
 
 ## Reconstruction / Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
