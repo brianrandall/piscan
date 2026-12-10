@@ -373,7 +373,8 @@ function updatePreviewState(headers, frame) {
   if (frame !== null) $("frameSlider").value = String(frame);
 
   const element = $("previewState");
-  element.hidden = false;
+  // One frame is one cloud: there is no registration to talk about.
+  element.hidden = sessionFrames <= 1;
   element.classList.remove("warn");
 
   if (frame !== null) {

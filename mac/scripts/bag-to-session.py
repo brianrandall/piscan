@@ -67,6 +67,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--out", required=True, type=Path, help="session parent directory")
     parser.add_argument("--name", default=None, help="session name")
+    parser.add_argument(
+        "--poses",
+        type=Path,
+        help="CSV of timestamp_ns,x,y,z,yaw (e.g. from Point-LIO) to attach "
+        "to each cloud, so the session previews as a registered map",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -103,6 +109,37 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR no {CLOUD_TOPIC} messages in {args.bag}", file=sys.stderr)
         return 1
 
+    poses = []
+    if args.poses is not None:
+        for line in args.poses.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or line.lower().startswith("timestamp"):
+                continue
+            fields = [field.strip() for field in line.split(",")]
+            if len(fields) < 5:
+                continue
+            try:
+                poses.append((int(float(fields[0])), *(float(value) for value in fields[1:5])))
+            except ValueError:
+                continue
+        poses.sort()
+    pose_index = 0
+    POSE_TOLERANCE_NS = 100_000_000
+
+    def pose_for(timestamp: int):
+        nonlocal pose_index
+        if not poses:
+            return None
+        while (
+            pose_index + 1 < len(poses)
+            and abs(poses[pose_index + 1][0] - timestamp) <= abs(poses[pose_index][0] - timestamp)
+        ):
+            pose_index += 1
+        at, x, y, z, yaw = poses[pose_index]
+        if abs(at - timestamp) > POSE_TOLERANCE_NS:
+            return None
+        return (x, y, z, yaw)
+
     imu_index = 0
 
     def imu_for(timestamp: int):
@@ -124,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
             yield Frame(
                 timestamp_ns=timestamp,
                 points=tuple(points),
-                pose=None,
+                pose=pose_for(timestamp),
                 imu=imu_for(timestamp),
             )
 
@@ -154,6 +191,8 @@ def main(argv: list[str] | None = None) -> int:
     print(f"bag:     {args.bag}")
     print(f"clouds:  {len(clouds)}  points: {total:,}  ({total / len(clouds):.0f}/cloud)")
     print(f"imu:     {len(imus)}")
+    if args.poses is not None:
+        print(f"poses:   {len(poses)} from {args.poses.name}")
     print(f"session: {session.path}")
     print(f"         {session.frame_count} frames, {session.point_count:,} points, "
           f"{session.raw_bytes / 1e6:.1f} MB")
