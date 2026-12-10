@@ -79,6 +79,31 @@ cannot represent this.** Either the pose becomes a full quaternion
 treats per-frame poses as optional. For an upright pole mount a yaw is usually
 enough, but "usually" is not something to build a site model on.
 
+## Full-length runs: coverage and drift
+
+Both bags run end to end at `-r 0.5`, which is the rate at which LIO keeps up
+under QEMU (at `-r 1.0` it fell behind and dropped ~45 % of scans):
+
+| | Indoor | Park |
+| --- | --- | --- |
+| Data | 234.9 s, 2 807 scans | 333.4 s, 3 985 scans |
+| Poses produced | 2 804 | 3 982 |
+| Coverage | **99.9 %** | **99.9 %** |
+| Processing rate | 5.9 Hz | 6.0 Hz |
+| Path length | 91.6 m | 196.2 m |
+| Start → end | **0.06 m** | **0.19 m** |
+| Vertical drift | −0.01 m | +0.14 m |
+| Map | 2 135 323 pts | 3 319 498 pts |
+| Map extent | 24 × 15 × 0.4 m (floor) | 74 × 36 × 2.7 m (ring of trees) |
+
+Both recordings return to their start, and LIO closes each loop to within
+**6 cm over 92 m (0.07 %)** and **19 cm over 196 m (0.10 %)**. That is the number
+that matters for "super accurate": at this drift rate a 200 m walk is still
+centimetres, not metres. It is not a survey — no loop closure is being applied,
+and a longer or loop-less walk will drift further — but it is a solid base.
+
+Vertical drift is 1–14 cm, which is the gravity-aligned axis behaving itself.
+
 ## What this cost
 
 - 3.6 GB image, ~12 min to build under QEMU; the catkin build is another ~20 min
