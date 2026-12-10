@@ -201,13 +201,21 @@ def iter_raw_frames(
     *,
     tolerant: bool = False,
     stats: dict | None = None,
+    frame_stride: int = 1,
 ) -> Iterator[dict]:
     """Decode a ``piscan-frames-v1`` file.
 
     Strict by default: a short read is an error. With ``tolerant=True`` a
     truncated tail (a session still being written) ends iteration instead, and
     ``stats["truncated"]`` is set so the caller knows the stream was cut short.
+
+    ``frame_stride`` yields only every *n*-th frame. Skipped frames are seeked
+    over without unpacking their points, so a preview can cover a long session
+    without paying to decode all of it.
     """
+
+    if frame_stride < 1:
+        raise RecorderError("frame_stride must be >= 1")
 
     def read(handle, size: int, what: str) -> bytes:
         data = handle.read(size)
@@ -231,6 +239,7 @@ def iter_raw_frames(
         if version != VERSION:
             raise RecorderError(f"unsupported raw version {version}")
 
+        index = -1
         while True:
             try:
                 head = handle.read(_FRAME_HEADER.size)
@@ -239,6 +248,20 @@ def iter_raw_frames(
                 if len(head) != _FRAME_HEADER.size:
                     raise RecorderError("truncated raw file in frame header")
                 timestamp_ns, point_count = _FRAME_HEADER.unpack(head)
+                index += 1
+
+                if frame_stride > 1 and index % frame_stride:
+                    # Skip this frame without decoding it.
+                    handle.seek(_POINT.size * point_count, os.SEEK_CUR)
+                    (flags,) = _FLAGS.unpack(read(handle, _FLAGS.size, "flags"))
+                    skip = 0
+                    if flags & FLAG_POSE:
+                        skip += _POSE.size
+                    if flags & FLAG_IMU:
+                        skip += _IMU.size
+                    if skip:
+                        handle.seek(skip, os.SEEK_CUR)
+                    continue
 
                 blob = read(handle, _POINT.size * point_count, "points")
                 points = list(_POINT.iter_unpack(blob))

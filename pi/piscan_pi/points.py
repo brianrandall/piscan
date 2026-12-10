@@ -12,10 +12,18 @@ upload straight into a WebGL buffer::
 Sampling is deliberately crude (every *stride*-th point, capped at *max_points*)
 because this is a preview surface for a tablet, not a processing pipeline. The
 real geometry work stays on the Mac.
+
+``even=True`` spreads the sample over the **whole** session instead of taking
+the first N points: it reads ``metadata.frames.frame_count`` to pick a frame
+stride, seeks over the frames it skips, and thins the points inside the frames
+it keeps. A 30-minute scan therefore previews as the whole site rather than its
+first three seconds, and the cost stays bounded (about 120 frames decoded).
 """
 
 from __future__ import annotations
 
+import json
+import math
 import struct
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,11 +51,52 @@ def encode(count: int, bbox, points) -> bytes:
     )
 
 
+#: Frames decoded by an ``even`` sample. Enough to show a site's shape without
+#: reading a long session end to end.
+EVEN_TARGET_FRAMES = 120
+
+
+def _session_shape(directory: Path) -> tuple[int, int] | None:
+    """(frame_count, point_count) from metadata, or None if unreadable."""
+
+    try:
+        document = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(document, dict):
+        return None
+    frames = document.get("frames")
+    frame_count = frames.get("frame_count") if isinstance(frames, dict) else None
+    point_count = document.get("point_count")
+    if isinstance(frame_count, int) and isinstance(point_count, int):
+        return frame_count, point_count
+    return None
+
+
+def _even_strides(
+    frame_count: int, point_count: int, max_points: int
+) -> tuple[int, int]:
+    """Frame stride and point stride that spread *max_points* over the file."""
+
+    if frame_count < 1 or point_count < 1:
+        return 1, 1
+
+    target_frames = min(frame_count, EVEN_TARGET_FRAMES)
+    frame_stride = max(1, math.ceil(frame_count / target_frames))
+    kept_frames = math.ceil(frame_count / frame_stride)
+
+    per_frame = max(1, max_points // max(1, kept_frames))
+    points_per_frame = max(1, point_count // frame_count)
+    point_stride = max(1, math.ceil(points_per_frame / per_frame))
+    return frame_stride, point_stride
+
+
 def sample_points(
     session_dir: str | Path,
     *,
     max_points: int = DEFAULT_MAX_POINTS,
     stride: int = 1,
+    even: bool = False,
 ) -> PointSample:
     if max_points < 1:
         raise ValueError("max_points must be >= 1")
@@ -60,6 +109,12 @@ def sample_points(
     if not raw.is_file():
         raise FileNotFoundError(f"no raw payload in {directory}")
 
+    frame_stride = 1
+    if even and stride == 1:
+        shape = _session_shape(directory)
+        if shape is not None:
+            frame_stride, stride = _even_strides(shape[0], shape[1], max_points)
+
     count = 0
     index = 0
     stats: dict = {}
@@ -67,7 +122,9 @@ def sample_points(
     minimum = [float("inf")] * 3
     maximum = [float("-inf")] * 3
 
-    for frame in iter_raw_frames(raw, tolerant=True, stats=stats):
+    for frame in iter_raw_frames(
+        raw, tolerant=True, stats=stats, frame_stride=frame_stride
+    ):
         for x, y, z in frame["points"]:
             if index % stride == 0 and count < max_points:
                 points.append((x, y, z))

@@ -36,6 +36,7 @@ import json
 import re
 import shutil
 import sys
+import threading
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -48,6 +49,19 @@ from .recorder import RAW_RELATIVE, RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay
 from .simulator import synthetic_frames
 from .verify import verify_session
+
+#: Verification hashes every raw byte, so it is cached per session. Sessions
+#: are immutable once COMPLETE, and the key includes the manifest's mtime/size,
+#: so a rewritten session is re-verified rather than trusted.
+_VERIFY_CACHE: dict[tuple[str, int, int], bool] = {}
+_VERIFY_LOCK = threading.Lock()
+_VERIFY_CACHE_MAX = 512
+
+#: Sampled point blobs, keyed by session + raw stat + limits. A 200k-point blob
+#: is ~2.4 MB, so only a handful are kept.
+_SAMPLE_CACHE: dict[tuple[str, int, int, int, int], object] = {}
+_SAMPLE_LOCK = threading.Lock()
+_SAMPLE_CACHE_MAX = 6
 
 MAX_BODY = 64 * 1024
 MAX_FRAMES = 20_000
@@ -226,6 +240,48 @@ def _list_projects(data_root: Path) -> list[dict]:
         reverse=True,
     )
     return projects
+
+
+def _verified(session_dir: Path) -> bool:
+    manifest = session_dir / "manifest.sha256"
+    try:
+        stat = manifest.stat()
+    except OSError:
+        return False
+
+    key = (str(session_dir), stat.st_mtime_ns, stat.st_size)
+    with _VERIFY_LOCK:
+        cached = _VERIFY_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    ok = verify_session(session_dir).ok
+    with _VERIFY_LOCK:
+        if len(_VERIFY_CACHE) >= _VERIFY_CACHE_MAX:
+            _VERIFY_CACHE.clear()
+        _VERIFY_CACHE[key] = ok
+    return ok
+
+
+def _cached_sample(session_dir: Path, *, max_points: int, stride: int):
+    raw = session_dir / RAW_RELATIVE
+    try:
+        stat = raw.stat()
+    except OSError:
+        return sample_points(session_dir, max_points=max_points, stride=stride, even=True)
+
+    key = (str(session_dir), stat.st_mtime_ns, stat.st_size, max_points, stride)
+    with _SAMPLE_LOCK:
+        cached = _SAMPLE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    sample = sample_points(session_dir, max_points=max_points, stride=stride, even=True)
+    with _SAMPLE_LOCK:
+        if len(_SAMPLE_CACHE) >= _SAMPLE_CACHE_MAX:
+            _SAMPLE_CACHE.clear()
+        _SAMPLE_CACHE[key] = sample
+    return sample
 
 
 def _resolve_session(data_root: Path, folder: object) -> Path | None:
@@ -517,9 +573,9 @@ class Handler(BaseHTTPRequestHandler):
                 if row["in_progress"]:
                     row["verified"] = False
                     continue
-                row["verified"] = verify_session(
+                row["verified"] = _verified(
                     self.state.data_root / row["relative_path"]
-                ).ok
+                )
             self._send(200, {"data_root": str(self.state.data_root), "sessions": rows})
             return
 
@@ -610,7 +666,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            sample = sample_points(session_path, max_points=max_points, stride=stride)
+            sample = _cached_sample(session_path, max_points=max_points, stride=stride)
         except (OSError, RecorderError) as exc:
             self._error(500, f"cannot decode raw payload: {exc}")
             return
