@@ -111,9 +111,19 @@
 - [ ] **Untested on hardware:** everything above. The L2 is owned but not
   connected. The wire layout is a reading of the SDK headers, and the headers
   themselves disagree about payload size (handled by accepting both).
+- [x] **Measured on the Pi 5 with real L2 rates** (from the vendor's sample
+  bag: 5 295 points/cloud at 11.95 Hz = ~63 000 points/s, IMU at 496 Hz):
+  a live capture at the real rate (211 point packets/s + 496 IMU/s) kept
+  **4 220/4 220 frames using 0.13 cores**; 5× the real rate still kept up at
+  0.38 cores. Decode alone is 4 152 packets/s = 1.15 M points/s. The Python
+  path has ~20× headroom, so the C++ SDK is not needed on the hot path.
+  See `docs/l2-benchmark.md`.
+- [x] **Tested with real L2 geometry:** 20 s of `L2 Indoor Point Cloud Data.bag`
+  converted to a session (239 clouds, 1 272 635 points, 15.3 MB), verified,
+  imported into its project, and rendered in the UI over the tailnet
+  (200 000 points sampled in 253 ms on the Pi).
 - [ ] Untested: whether the sensor streams without a start command (we only
-  listen), and the real point rate — if Python decoding cannot keep up, the
-  packet log is still complete and decoding moves off the hot path.
+  listen).
 - [ ] Not implemented: live LIO/SLAM, so a live capture shows raw frames, not a
   registered map.
 

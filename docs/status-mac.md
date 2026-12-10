@@ -121,6 +121,20 @@
 - [ ] Untested: importing a very large live capture (the test sessions are
   seconds long); throughput at real L2 rates is unmeasured.
 
+## Real L2 data (vendor sample)
+- [x] Tested: `L2 Indoor Point Cloud Data.bag` (520 MB, 234.9 s, 2 807 clouds,
+  ~5 295 points each, 11.95 Hz, IMU 496 Hz) downloaded and converted with
+  `mac/scripts/bag-to-session.py` (needs `rosbags`, pure Python, no ROS).
+- [x] Tested: a 20 s slice became a real session (239 clouds, 1 272 635 points,
+  15.3 MB), verified, imported into
+  `projects/l2_sample_indoor_unitree--16218c30/`, cataloged, and rendered in
+  the UI. Bounding box 4.6 × 29.4 × 14.7 m — plausible indoor geometry.
+- [x] Tested: the same session copied onto the Pi was recognised by the watcher
+  as already present (`13 on the Mac, nothing new`), so dedupe by `session_id`
+  works across the two layouts and there is exactly one Mac copy.
+- [ ] Untested: the park dataset; bag → session for very long recordings
+  (conversion is whole-slice in memory).
+
 ## Reconstruction / Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
 - [ ] Untested: synthetic overlapping sessions, no-overlap rejection, repetitive-tree rejection.

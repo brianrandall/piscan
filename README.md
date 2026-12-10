@@ -86,6 +86,9 @@ Early scaffold / work-in-progress, but the transfer path is now real.
 - The Mac ↔ Pi pipeline is tested end-to-end: fixture pushed to the Pi,
   listed over SSH, pulled back, hashed, imported, and cataloged; the same holds
   for a session the Pi recorded itself. A second import is a no-op.
+- Throughput has been measured against the vendor's real L2 recording
+  (~63 000 points/s): the Python path keeps up on the Pi at ~13 % of one core.
+  See `docs/l2-benchmark.md`.
 - **L2 live capture is written but unproven**: it listens on UDP, decodes from
   the published SDK headers, and records every datagram verbatim alongside the
   decoded frames. The sensor is owned but not connected, so this path has only

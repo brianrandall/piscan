@@ -19,6 +19,7 @@ Pi owns: sensor ingestion, lossless recording, live cumulative LIO/SLAM preview,
 | `piscan-pi record` CLI | **tested** on the Pi (aarch64, Python 3.13) |
 | `scripts/list-completed.py` | **tested** on the Pi |
 | `scripts/install-rsync.sh` | **tested** on the Pi (rsync 3.5.0 already present) |
+| `scripts/bench-decode.py` | **measured** on the Pi — decode 4 152 packets/s; real-rate capture kept up at 0.13 cores |
 | `scripts/sensor-net.sh` | **tested (--check/--plan)** on the Pi — eth0 is free, Wi-Fi carries SSH; `--apply` untested until the sensor is connected |
 | `piscan_pi.l2_protocol` (L2 wire format) | **untested on hardware** — ported from the published SDK headers; exercised against synthetic packets |
 | `piscan_pi.l2_source` (live UDP capture) | **untested on hardware** — captures verbatim packets + decoded frames over a real UDP socket in tests |
@@ -131,6 +132,17 @@ Decoding notes:
 **None of the live path has been run against a physical L2.** It is written from
 the vendor's headers and tested by sending synthetic packets at the same UDP
 socket; the first real capture is the acceptance test.
+
+What *has* been measured is throughput, using the vendor's own sample recording
+(`L2 Indoor Point Cloud Data.bag`: ~5 295 points per cloud at 11.95 Hz, i.e.
+~63 000 points/s, IMU at 496 Hz). At that rate the Python path uses about
+**13 % of one Pi core** and loses no frames; see `docs/l2-benchmark.md` and
+`pi/scripts/bench-decode.py`:
+
+```bash
+~/.venvs/piscan/bin/python pi/scripts/bench-decode.py decode --packets 2000
+~/.venvs/piscan/bin/python pi/scripts/bench-decode.py capture --seconds 20 --rate 211
+```
 
 ## Local API
 
