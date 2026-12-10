@@ -606,6 +606,9 @@ function createViewer(canvas) {
 
   const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
   const HOME = { yaw: camera.yaw, pitch: camera.pitch, dist: camera.dist };
+  const MIN_DIST = 0.03;
+  const MAX_DIST = 8;
+  const clampDist = (value) => Math.min(MAX_DIST, Math.max(MIN_DIST, value));
   let dirty = true;
 
   const render = () => {
@@ -632,7 +635,11 @@ function createViewer(canvas) {
         target[1] + camera.dist * cosP * Math.sin(camera.yaw),
         target[2] + camera.dist * Math.sin(camera.pitch),
       ];
-      const projection = perspective((55 * Math.PI) / 180, width / height, 0.05, 100);
+      // Near scales with the distance, or a close-up would be clipped away
+      // the moment the camera gets inside the model.
+      const near = Math.max(0.001, camera.dist * 0.02);
+      const far = Math.max(20, camera.dist * 30);
+      const projection = perspective((55 * Math.PI) / 180, width / height, near, far);
       const view = lookAt(eye, target, [0, 0, 1]);
       const matrix = multiply(projection, view);
 
@@ -735,10 +742,7 @@ function createViewer(canvas) {
       gesture.mid = mid;
       const span = distanceBetween();
       if (span > 1 && gesture.span > 1) {
-        camera.dist = Math.min(
-          8,
-          Math.max(1.1, gesture.dist * (gesture.span / span)),
-        );
+        camera.dist = clampDist(gesture.dist * (gesture.span / span));
       }
     } else if (pointers.size === 1) {
       if (event.shiftKey || event.button === 1) {
@@ -757,7 +761,7 @@ function createViewer(canvas) {
     "wheel",
     (event) => {
       event.preventDefault();
-      camera.dist = Math.min(8, Math.max(1.1, camera.dist * (1 + event.deltaY * 0.0012)));
+      camera.dist = clampDist(camera.dist * (1 + event.deltaY * 0.0012));
       dirty = true;
     },
     { passive: false },
