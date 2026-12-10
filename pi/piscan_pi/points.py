@@ -42,6 +42,12 @@ class PointSample:
     count: int
     truncated: bool
     bbox: tuple[float, float, float, float, float, float]
+    #: Frames that carried a pose, and frames read. When ``composed`` is false
+    #: the points are stacked at the origin: every revolution is drawn where the
+    #: scanner wasn't, which looks like a blob.
+    posed_frames: int = 0
+    total_frames: int = 0
+    composed: bool = False
 
 
 def encode(count: int, bbox, points) -> bytes:
@@ -54,6 +60,14 @@ def encode(count: int, bbox, points) -> bytes:
 #: Frames decoded by an ``even`` sample. Enough to show a site's shape without
 #: reading a long session end to end.
 EVEN_TARGET_FRAMES = 120
+
+
+def _session_meta(directory: Path) -> dict:
+    try:
+        document = json.loads((directory / "metadata.json").read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    return document if isinstance(document, dict) else {}
 
 
 def _session_shape(directory: Path) -> tuple[int, int] | None:
@@ -71,6 +85,13 @@ def _session_shape(directory: Path) -> tuple[int, int] | None:
     if isinstance(frame_count, int) and isinstance(point_count, int):
         return frame_count, point_count
     return None
+
+
+def session_frame_count(session_dir: str | Path) -> int:
+    """Frames in the session, from metadata (0 when it cannot say)."""
+
+    shape = _session_shape(Path(session_dir))
+    return shape[0] if shape is not None else 0
 
 
 def _even_strides(
@@ -115,6 +136,14 @@ def sample_points(
         if shape is not None:
             frame_stride, stride = _even_strides(shape[0], shape[1], max_points)
 
+    # Only compose when the session says its points are in the sensor frame.
+    # Guessing here would double-transform anything already in world space.
+    frames_meta = _session_meta(directory).get("frames")
+    point_frame = frames_meta.get("point_frame") if isinstance(frames_meta, dict) else None
+    compose = point_frame == "sensor"
+    posed_frames = 0
+    total_frames = 0
+
     count = 0
     index = 0
     stats: dict = {}
@@ -125,7 +154,25 @@ def sample_points(
     for frame in iter_raw_frames(
         raw, tolerant=True, stats=stats, frame_stride=frame_stride
     ):
-        for x, y, z in frame["points"]:
+        total_frames += 1
+        pose = frame["pose"] if compose else None
+        if pose is not None:
+            posed_frames += 1
+            px, py, pz, yaw = pose
+            cos_yaw = math.cos(yaw)
+            sin_yaw = math.sin(yaw)
+            points_in = [
+                (
+                    px + cos_yaw * x - sin_yaw * y,
+                    py + sin_yaw * x + cos_yaw * y,
+                    pz + z,
+                )
+                for x, y, z in frame["points"]
+            ]
+        else:
+            points_in = frame["points"]
+
+        for x, y, z in points_in:
             if index % stride == 0 and count < max_points:
                 points.append((x, y, z))
                 count += 1
@@ -140,11 +187,80 @@ def sample_points(
 
     truncated = bool(stats.get("truncated", False))
 
+    composed = compose and total_frames > 0 and posed_frames == total_frames
+
     if count == 0:
-        return PointSample(data=_HEADER.pack(MAGIC, 0, *([0.0] * 6)), count=0, truncated=truncated, bbox=(0.0,) * 6)
+        return PointSample(
+            data=_HEADER.pack(MAGIC, 0, *([0.0] * 6)),
+            count=0,
+            truncated=truncated,
+            bbox=(0.0,) * 6,
+            posed_frames=posed_frames,
+            total_frames=total_frames,
+            composed=composed,
+        )
 
     bbox = (*minimum, *maximum)
-    return PointSample(data=encode(count, bbox, points), count=count, truncated=truncated, bbox=tuple(bbox))
+    return PointSample(
+        data=encode(count, bbox, points),
+        count=count,
+        truncated=truncated,
+        bbox=tuple(bbox),
+        posed_frames=posed_frames,
+        total_frames=total_frames,
+        composed=composed,
+    )
+
+
+def sample_frame(
+    session_dir: str | Path,
+    index: int,
+    *,
+    max_points: int = DEFAULT_MAX_POINTS,
+) -> PointSample:
+    """One revolution, raw and in the sensor frame — for judging the sensor.
+
+    No pose is applied: this is what the scanner saw from where it stood.
+    """
+
+    if index < 0:
+        raise ValueError("index must be >= 0")
+    max_points = min(max_points, HARD_MAX_POINTS)
+
+    directory = Path(session_dir)
+    raw = directory / RAW_RELATIVE
+    if not raw.is_file():
+        raise FileNotFoundError(f"no raw payload in {directory}")
+
+    stats: dict = {}
+    frame = next(
+        iter_raw_frames(raw, tolerant=True, stats=stats, skip_frames=index),
+        None,
+    )
+    if frame is None:
+        raise IndexError(f"session has no frame {index}")
+
+    points = list(frame["points"])[:max_points]
+    if not points:
+        return PointSample(
+            data=_HEADER.pack(MAGIC, 0, *([0.0] * 6)),
+            count=0,
+            truncated=False,
+            bbox=(0.0,) * 6,
+            total_frames=1,
+        )
+
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    zs = [p[2] for p in points]
+    bbox = (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
+    return PointSample(
+        data=encode(len(points), bbox, points),
+        count=len(points),
+        truncated=len(frame["points"]) > len(points),
+        bbox=bbox,
+        total_frames=1,
+    )
 
 
 def decode(blob: bytes) -> dict:

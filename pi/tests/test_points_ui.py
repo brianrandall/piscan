@@ -310,3 +310,15 @@ def test_ui_starts_on_the_project_chooser(server) -> None:
     assert b"/projects" in js
     assert b"openProject" in js
     assert b"showChooser" in js
+
+
+def test_ui_can_inspect_a_single_frame(server) -> None:
+    _, _, html = raw_get(server + "/")
+    assert b'id="frameSlider"' in html
+    assert b'id="frameLabel"' in html
+    assert b'id="previewState"' in html
+
+    _, _, js = raw_get(server + "/app.js")
+    # It must read the honesty headers rather than assume registration.
+    assert b"X-Preview-Posed" in js
+    assert b"unregistered" in js

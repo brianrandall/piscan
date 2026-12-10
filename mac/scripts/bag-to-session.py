@@ -136,6 +136,7 @@ def main(argv: list[str] | None = None) -> int:
         frames(),
         name=name,
         source="replay",
+        point_frame="sensor",
         frame_metadata={
             "dataset": args.bag.name,
             "dataset_slice_s": args.seconds,

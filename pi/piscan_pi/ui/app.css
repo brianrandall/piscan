@@ -570,3 +570,66 @@ label.check input {
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
+
+/* -- preview honesty + per-frame inspection --------------------------------- */
+
+.preview-state {
+  position: absolute;
+  bottom: 108px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(13, 17, 23, 0.78);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  letter-spacing: 0.01em;
+  pointer-events: none;
+}
+
+.preview-state[hidden] {
+  display: none;
+}
+
+.preview-state.warn {
+  color: var(--warn);
+  border-color: rgba(210, 153, 34, 0.4);
+}
+
+.frame-bar {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 40px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(13, 17, 23, 0.8);
+  border: 1px solid var(--line);
+}
+
+.frame-bar[hidden] {
+  display: none;
+}
+
+.frame-bar input[type="range"] {
+  flex: 1 1 auto;
+  accent-color: var(--accent);
+}
+
+.frame-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-width: 84px;
+  text-align: right;
+}
+
+.frame-bar .ghost {
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: 12px;
+}

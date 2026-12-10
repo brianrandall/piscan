@@ -375,6 +375,7 @@ def decode_packet_session(
         },
     )
     recorder_options.setdefault("sensor_clock", "lidar_epoch_ns")
+    recorder_options.setdefault("point_frame", "sensor")
 
     return record_session(
         data_root,

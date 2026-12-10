@@ -44,7 +44,12 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .capture import CaptureActive, CaptureError, CaptureManager, SensorUnavailable
-from .points import DEFAULT_MAX_POINTS, sample_points
+from .points import (
+    DEFAULT_MAX_POINTS,
+    sample_frame,
+    sample_points,
+    session_frame_count,
+)
 from .recorder import RAW_RELATIVE, RecorderError, SessionExists, record_session
 from .replay import ReplayError, record_replay
 from .simulator import synthetic_frames
@@ -59,7 +64,7 @@ _VERIFY_CACHE_MAX = 512
 
 #: Sampled point blobs, keyed by session + raw stat + limits. A 200k-point blob
 #: is ~2.4 MB, so only a handful are kept.
-_SAMPLE_CACHE: dict[tuple[str, int, int, int, int], object] = {}
+_SAMPLE_CACHE: dict[tuple[str, int, int, int, int, int], object] = {}
 _SAMPLE_LOCK = threading.Lock()
 _SAMPLE_CACHE_MAX = 6
 
@@ -263,20 +268,34 @@ def _verified(session_dir: Path) -> bool:
     return ok
 
 
-def _cached_sample(session_dir: Path, *, max_points: int, stride: int):
+def _cached_sample(
+    session_dir: Path, *, max_points: int, stride: int, frame: int | None = None
+):
     raw = session_dir / RAW_RELATIVE
     try:
         stat = raw.stat()
     except OSError:
+        if frame is not None:
+            return sample_frame(session_dir, frame, max_points=max_points)
         return sample_points(session_dir, max_points=max_points, stride=stride, even=True)
 
-    key = (str(session_dir), stat.st_mtime_ns, stat.st_size, max_points, stride)
+    key = (
+        str(session_dir),
+        stat.st_mtime_ns,
+        stat.st_size,
+        max_points,
+        stride,
+        -1 if frame is None else frame,
+    )
     with _SAMPLE_LOCK:
         cached = _SAMPLE_CACHE.get(key)
     if cached is not None:
         return cached
 
-    sample = sample_points(session_dir, max_points=max_points, stride=stride, even=True)
+    if frame is not None:
+        sample = sample_frame(session_dir, frame, max_points=max_points)
+    else:
+        sample = sample_points(session_dir, max_points=max_points, stride=stride, even=True)
     with _SAMPLE_LOCK:
         if len(_SAMPLE_CACHE) >= _SAMPLE_CACHE_MAX:
             _SAMPLE_CACHE.clear()
@@ -642,6 +661,18 @@ class Handler(BaseHTTPRequestHandler):
             self._error(400, "max and stride must be >= 1")
             return
 
+        frame_param = query.get("frame", [None])[0]
+        frame: int | None = None
+        if frame_param is not None:
+            try:
+                frame = int(frame_param)
+            except ValueError:
+                self._error(400, "frame must be an integer")
+                return
+            if frame < 0:
+                self._error(400, "frame must be >= 0")
+                return
+
         raw = session_path / "raw" / "frames.bin"
         try:
             stat = raw.stat()
@@ -666,7 +697,12 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            sample = _cached_sample(session_path, max_points=max_points, stride=stride)
+            sample = _cached_sample(
+                session_path, max_points=max_points, stride=stride, frame=frame
+            )
+        except IndexError as exc:
+            self._error(404, str(exc))
+            return
         except (OSError, RecorderError) as exc:
             self._error(500, f"cannot decode raw payload: {exc}")
             return
@@ -679,6 +715,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Point-Count", str(sample.count))
         self.send_header("X-Point-Truncated", "1" if sample.truncated else "0")
+        # Whether the preview was placed in the world, and how many frames
+        # carried a pose. 0 means "stacked at the origin": honest, but a blob.
+        self.send_header("X-Preview-Posed", "1" if sample.composed else "0")
+        self.send_header(
+            "X-Preview-Frames", f"{sample.posed_frames}/{sample.total_frames}"
+        )
+        self.send_header("X-Preview-Frame-Index", "-1" if frame is None else str(frame))
+        # The session's own frame count, whatever this response sampled.
+        self.send_header("X-Session-Frames", str(session_frame_count(session_path)))
         self.end_headers()
         self.wfile.write(body)
 

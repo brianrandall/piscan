@@ -44,6 +44,13 @@
       <section class="pane view-pane">
         <canvas id="gl" aria-label="Point cloud viewer"></canvas>
         <div class="overlay" id="viewInfo">Select a session</div>
+        <div class="preview-state" id="previewState" hidden></div>
+        <div class="frame-bar" id="frameBar" hidden>
+          <input type="range" id="frameSlider" min="0" max="0" value="0"
+                 aria-label="Frame" />
+          <span class="frame-label" id="frameLabel">all</span>
+          <button type="button" id="frameAll" class="ghost">All</button>
+        </div>
         <div class="hint">drag to orbit · pinch or scroll to zoom · double-tap to reset</div>
       </section>
     </main>

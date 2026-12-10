@@ -112,6 +112,16 @@ curl -O 'https://oss-global-cdn.unitree.com/static/L2%20Indoor%20Point%20Cloud%2
 piscan import --data-root ~/piScan-data --session /tmp/l2-session/<folder>
 ```
 
+## They are unregistered, by construction
+
+Both sample projects look like blobs. That is correct and expected: the bag's
+`/unilidar/cloud` messages are in `unilidar_lidar` — the **sensor** frame — so
+each of the 3 985 revolutions is centred on the scanner. Stacking them without
+poses draws every scan where the scanner wasn't. The viewer now labels this
+explicitly (`unregistered preview — every scan stacked at the origin`) and
+composes frames only when a session declares `frames.point_frame: sensor` *and*
+carries poses. Real poses come from LIO; the bags are its input, not its output.
+
 ## Caveats
 
 - The bag's clouds are **already decoded by the vendor**. Point *values* are

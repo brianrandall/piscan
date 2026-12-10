@@ -79,6 +79,17 @@
   A restart is now safe for a recording in progress.
 - [x] **Tested in headless Chrome:** the UI starts a capture, shows live
   frames/points/Hz in the header, and Stop & Save selects the new session.
+- [x] **Tested in headless Chrome (2026-12-09):** the preview reports honesty.
+  Two demo sessions built from the *same* walk, one with poses and one without:
+  the posed one renders as a 30 m corridor with `registered preview · 120/120
+  frames posed`; the unposed one stacks into a short tube with the amber
+  `unregistered preview — every scan stacked at the origin`. The frame slider
+  shows `single revolution 61 of 120 — raw, sensor frame`.
+- [x] **Tested:** composition only happens when `metadata.frames.point_frame ==
+  "sensor"` (6 tests in `test_preview.py`), so sessions in world coordinates are
+  never double-transformed.
+- [ ] **Untested:** composition with real LIO poses — none exist yet. The
+  vendor sample sessions are unregistered by nature (bags carry no poses).
 - [x] **Tested in headless Chrome:** the start screen offers exactly two
   choices. *New project* opens the dialog and, on Create, jumps straight into
   the new project while the first scan is still recording (project and scan

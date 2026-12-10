@@ -144,6 +144,27 @@ What *has* been measured is throughput, using the vendor's own sample recording
 ~/.venvs/piscan/bin/python pi/scripts/bench-decode.py capture --seconds 20 --rate 211
 ```
 
+## Preview honesty: poses or a blob
+
+A frame's points are in the **sensor frame**: each revolution is centred on the
+scanner. Stacking revolutions without their poses draws every scan where the
+scanner wasn't, which reads as a fuzzy blob. That is not a data problem — it is
+missing registration.
+
+- Producers that know their geometry set `metadata.frames.point_frame = "sensor"`
+  (live L2 capture, packet re-decode, the bag converter).
+- When it is set, `/points` composes each frame with its `(x, y, z, yaw)` before
+  sampling, and reports `X-Preview-Posed: 1` with `X-Preview-Frames: posed/total`.
+- When it is absent the points are stacked **and the UI says so** — it never
+  guesses, because a session already in world coordinates would be
+  double-transformed.
+- `?frame=N` returns one revolution, raw and in the sensor frame, for judging
+  the sensor itself. `X-Session-Frames` carries the session's frame count for
+  the slider.
+
+A registered map therefore requires real poses, which means LIO. Until then the
+vendor sample sessions are correctly labelled unregistered.
+
 ## Local API
 
 ```bash
@@ -156,7 +177,7 @@ What *has* been measured is throughput, using the vendor's own sample recording
 | GET | `/projects` | sessions grouped by `site_id` (what the UI calls a project) |
 | GET | `/sessions[?complete=1]` | list sessions with a `verified` flag |
 | GET | `/sessions/<folder>` | one session's metadata + verification |
-| GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, ETag) |
+| GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, `?frame=N`, ETag) |
 | POST | `/sessions` | record to completion, then answer (batch; 201) |
 | GET | `/captures` | the active capture, with live frame/point/Hz counts |
 | POST | `/captures` | **start** a background capture (202) |
@@ -224,6 +245,10 @@ metadata by `GET /projects`. Inside a project:
 - `#<folder>` in the URL selects a session, so a scan can be bookmarked
 - **Stop & save** and **Discard** appear in the header while a capture runs, with
   live frame/point/Hz counts
+- the preview says whether it is **registered** (frames composed by pose) or
+  **unregistered** (every revolution stacked at the origin — which is what a
+  blob actually is), and a slider steps through single revolutions to inspect
+  the raw sensor data
 
 It runs as a systemd unit (`pi/scripts/install-service.sh`), so it is up
 after a reboot:

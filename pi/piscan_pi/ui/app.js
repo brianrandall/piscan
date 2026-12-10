@@ -18,6 +18,9 @@ const state = {
   newProject: false, // the dialog is creating a project
   capture: null,     // last /captures status
   captureTimer: null,
+  frame: null,       // null = whole-session preview, else one revolution
+  frameCount: 0,     // frames in the selected session
+  posedFrames: 0,
 };
 
 // --------------------------------------------------------------------------
@@ -285,6 +288,7 @@ function hashProject() {
 
 async function selectSession(folder) {
   state.selected = folder;
+  state.frame = null;
   if (hashFolder() !== folder) {
     history.replaceState(null, "", `#${encodeURIComponent(folder)}`);
   }
@@ -301,7 +305,7 @@ async function selectSession(folder) {
   const name = meta.name || folder;
   $("viewInfo").textContent = `${name} — loading points…`;
 
-  const problem = await loadPoints(folder);
+  const problem = await loadPoints(folder, { frame: state.frame });
 
   const parts = [name];
   if (meta.source) parts.push(meta.source);
@@ -315,10 +319,13 @@ async function selectSession(folder) {
 }
 
 /** Returns a short human message when there is nothing to draw, else null. */
-async function loadPoints(folder) {
+async function loadPoints(folder, { frame = null } = {}) {
+  const query = frame === null ? "" : `&frame=${frame}`;
   let response;
   try {
-    response = await fetch(`/sessions/${encodeURIComponent(folder)}/points?max=200000`);
+    response = await fetch(
+      `/sessions/${encodeURIComponent(folder)}/points?max=200000${query}`,
+    );
   } catch {
     viewer.setMessage("no preview");
     return "no preview";
@@ -338,11 +345,59 @@ async function loadPoints(folder) {
 
   const loaded = decodePoints(await response.arrayBuffer());
   viewer.setPoints(loaded.positions, loaded.count);
+  updatePreviewState(response.headers, frame);
   if (loaded.count === 0) {
     viewer.setMessage("no points in this session");
     return "empty";
   }
   return null;
+}
+
+/**
+ * Say plainly whether the preview is placed in the world. A session with no
+ * poses is every revolution stacked at the origin — that reads as a blob, and
+ * the UI should not let that look like a reconstruction.
+ */
+function updatePreviewState(headers, frame) {
+  const posed = headers.get("X-Preview-Posed") === "1";
+  const [posedFrames, sampledFrames] = String(headers.get("X-Preview-Frames") || "0/0")
+    .split("/")
+    .map((value) => Number.parseInt(value, 10) || 0);
+  const sessionFrames =
+    Number.parseInt(headers.get("X-Session-Frames") || "0", 10) || sampledFrames;
+
+  state.frameCount = sessionFrames;
+  state.posedFrames = posedFrames;
+  $("frameBar").hidden = sessionFrames <= 1;
+  $("frameSlider").max = String(Math.max(0, sessionFrames - 1));
+  if (frame !== null) $("frameSlider").value = String(frame);
+
+  const element = $("previewState");
+  element.hidden = false;
+  element.classList.remove("warn");
+
+  if (frame !== null) {
+    $("frameLabel").textContent = `frame ${frame + 1} / ${sessionFrames}`;
+    element.textContent = `single revolution ${frame + 1} of ${sessionFrames} — raw, sensor frame`;
+  } else {
+    $("frameLabel").textContent = "all frames";
+    if (posed) {
+      element.textContent = `registered preview · ${posedFrames}/${sampledFrames} frames posed`;
+    } else if (posedFrames === 0) {
+      element.textContent = "unregistered preview — every scan stacked at the origin";
+      element.classList.add("warn");
+    } else {
+      element.textContent =
+        `partially posed (${posedFrames}/${sampledFrames} frames) — stacked`;
+      element.classList.add("warn");
+    }
+  }
+}
+
+function setFrame(frame) {
+  state.frame = frame;
+  if (!state.selected) return;
+  loadPoints(state.selected, { frame }).catch(() => {});
 }
 
 /**
@@ -861,6 +916,14 @@ async function stopCapture(discard) {
 $("cancelScan").addEventListener("click", () => $("newDialog").close());
 $("newForm").addEventListener("submit", submitScan);
 $("viewInfo").addEventListener("dblclick", () => viewer.reset());
+
+let frameTimer = null;
+$("frameSlider").addEventListener("input", (event) => {
+  const index = Number(event.target.value);
+  if (frameTimer) window.clearTimeout(frameTimer);
+  frameTimer = window.setTimeout(() => setFrame(index), 140);
+});
+$("frameAll").addEventListener("click", () => setFrame(null));
 $("newProjectBtn").addEventListener("click", () => {
   if (state.capture && state.capture.state === "recording") {
     setStatus("error", "stop the current capture first");
@@ -920,7 +983,7 @@ async function boot() {
   setInterval(() => loadSessions({ quiet: true }), 5000);
   setInterval(() => {
     const row = state.sessions.find((item) => item.folder === state.selected);
-    if (row && (row.in_progress || !row.complete_marker) && state.selected) {
+    if (row && (row.in_progress || !row.complete_marker) && state.selected && state.frame === null) {
       loadPoints(state.selected).catch(() => {});
     }
   }, 2500);

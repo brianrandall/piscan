@@ -85,6 +85,10 @@ class Source:
     #: Packet gaps measured by the source, evaluated at finalize.
     packet_gaps_hook: Callable[[], int | None] | None = None
     sensor_clock: str | None = None
+    #: Where this source's points are expressed. "sensor" means they need the
+    #: frame pose to be placed in the world; None means "not stated", and the
+    #: preview stacks them rather than guessing.
+    point_frame: str | None = None
 
     def describe(self) -> dict:
         return {"kind": self.kind, "rate_hz": self.rate_hz, **self.details}
@@ -150,6 +154,7 @@ def build_source(
             metadata_hook=lambda: {"live": live.stats.as_dict()},
             packet_gaps_hook=lambda: live.stats.gaps,
             sensor_clock="lidar_epoch_ns",
+            point_frame="sensor",
         )
     if kind == "synthetic":
         return Source(
@@ -522,6 +527,7 @@ class CaptureManager:
                 device=device,
                 calibration=calibration,
                 frame_metadata=source_obj.details,
+                point_frame=source_obj.point_frame,
                 clock=self._wallclock,
             )
 

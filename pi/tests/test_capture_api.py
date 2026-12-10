@@ -245,3 +245,59 @@ def test_projects_is_empty_without_sessions(server) -> None:
     status, payload = get(f"{server}/projects")
     assert status == 200
     assert payload["projects"] == []
+
+
+def test_points_reports_whether_the_preview_is_registered(server) -> None:
+    import urllib.request
+
+    status, payload = post(
+        f"{server}/captures",
+        {"name": "posed", "frames": 3, "points": 4, "realtime": False},
+    )
+    assert status == 202
+    final = wait_for_capture(server)
+    folder = final["folder"]
+
+    request = urllib.request.Request(
+        f"{server}/sessions/{folder}/points?max=1000"
+    )
+    with urllib.request.urlopen(request, timeout=20) as response:
+        headers = response.headers
+        response.read()
+
+    # A synthetic capture says nothing about its point frame, so the preview
+    # must not silently claim to be registered.
+    assert headers["X-Preview-Posed"] == "0"
+    assert headers["X-Preview-Frames"] == "0/3"
+    assert headers["X-Preview-Frame-Index"] == "-1"
+
+
+def test_single_frame_preview(server) -> None:
+    status, _ = post(
+        f"{server}/captures",
+        {"name": "frames", "frames": 4, "points": 5, "realtime": False},
+    )
+    assert status == 202
+    final = wait_for_capture(server)
+    folder = final["folder"]
+
+    status, payload = get(f"{server}/sessions/{folder}")
+    assert status == 200
+
+    import urllib.request
+
+    with urllib.request.urlopen(
+        f"{server}/sessions/{folder}/points?max=1000&frame=2", timeout=20
+    ) as response:
+        headers = response.headers
+        body = response.read()
+    assert headers["X-Preview-Frame-Index"] == "2"
+    assert int(headers["X-Point-Count"]) == 5
+    assert body[:8] == b"PSCNPTS1"
+
+    status, error = get(f"{server}/sessions/{folder}/points?frame=99")
+    assert status == 404
+    assert "frame" in error["error"]
+
+    status, error = get(f"{server}/sessions/{folder}/points?frame=abc")
+    assert status == 400

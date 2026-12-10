@@ -202,6 +202,7 @@ def iter_raw_frames(
     tolerant: bool = False,
     stats: dict | None = None,
     frame_stride: int = 1,
+    skip_frames: int = 0,
 ) -> Iterator[dict]:
     """Decode a ``piscan-frames-v1`` file.
 
@@ -211,11 +212,14 @@ def iter_raw_frames(
 
     ``frame_stride`` yields only every *n*-th frame. Skipped frames are seeked
     over without unpacking their points, so a preview can cover a long session
-    without paying to decode all of it.
+    without paying to decode all of it. ``skip_frames`` starts that many frames
+    in, for jumping straight to one frame.
     """
 
     if frame_stride < 1:
         raise RecorderError("frame_stride must be >= 1")
+    if skip_frames < 0:
+        raise RecorderError("skip_frames must be >= 0")
 
     def read(handle, size: int, what: str) -> bytes:
         data = handle.read(size)
@@ -250,7 +254,7 @@ def iter_raw_frames(
                 timestamp_ns, point_count = _FRAME_HEADER.unpack(head)
                 index += 1
 
-                if frame_stride > 1 and index % frame_stride:
+                if index < skip_frames or (frame_stride > 1 and index % frame_stride):
                     # Skip this frame without decoding it.
                     handle.seek(_POINT.size * point_count, os.SEEK_CUR)
                     (flags,) = _FLAGS.unpack(read(handle, _FLAGS.size, "flags"))
@@ -357,6 +361,7 @@ class Recorder:
         frame_metadata: dict | None = None,
         packet_gaps: int | None = 0,
         sensor_clock: str = "monotonic_ns",
+        point_frame: str | None = None,
         clock=_utc_now,
     ) -> None:
         if not name or not name.strip():
@@ -383,6 +388,11 @@ class Recorder:
         self.frame_metadata = dict(frame_metadata or {})
         self.packet_gaps = packet_gaps
         self.sensor_clock = sensor_clock
+        #: Where frame points are expressed: "sensor" means every frame is in
+        #: the scanner's own frame and needs its pose to be placed in the world.
+        #: Left unset when the producer cannot say, so nothing is transformed on
+        #: a guess.
+        self.point_frame = point_frame
         reserved = {"map", "sensor", "imu", "raw", "layout", "frame_count"} & set(
             self.frame_metadata
         )
@@ -642,6 +652,7 @@ class Recorder:
                 "raw": RAW_RELATIVE,
                 "layout": self.raw_format,
                 "frame_count": self._frames,
+                **({"point_frame": self.point_frame} if self.point_frame else {}),
                 **self.frame_metadata,
             },
             "units": "m",
