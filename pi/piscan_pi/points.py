@@ -131,10 +131,14 @@ def sample_points(
         raise FileNotFoundError(f"no raw payload in {directory}")
 
     frame_stride = 1
+    point_stride = 1
     if even and stride == 1:
         shape = _session_shape(directory)
         if shape is not None:
-            frame_stride, stride = _even_strides(shape[0], shape[1], max_points)
+            frame_stride, point_stride = _even_strides(
+                shape[0], shape[1], max_points
+            )
+            stride = 1
 
     # Only compose when the session says its points are in the sensor frame.
     # Guessing here would double-transform anything already in world space.
@@ -152,7 +156,11 @@ def sample_points(
     maximum = [float("-inf")] * 3
 
     for frame in iter_raw_frames(
-        raw, tolerant=True, stats=stats, frame_stride=frame_stride
+        raw,
+        tolerant=True,
+        stats=stats,
+        frame_stride=frame_stride,
+        point_stride=point_stride,
     ):
         total_frames += 1
         pose = frame["pose"] if compose else None
@@ -173,7 +181,7 @@ def sample_points(
             points_in = frame["points"]
 
         for x, y, z in points_in:
-            if index % stride == 0 and count < max_points:
+            if (point_stride > 1 or index % stride == 0) and count < max_points:
                 points.append((x, y, z))
                 count += 1
                 for axis, value in enumerate((x, y, z)):
@@ -233,8 +241,20 @@ def sample_frame(
         raise FileNotFoundError(f"no raw payload in {directory}")
 
     stats: dict = {}
+    # Look at one frame of a huge session: thin its points while decoding so a
+    # multi-million-point single frame is not built as a Python list first.
+    estimate = 1
+    shape = _session_shape(directory)
+    if shape is not None and shape[0] > 0:
+        estimate = max(1, math.ceil(shape[1] / shape[0] / max_points))
     frame = next(
-        iter_raw_frames(raw, tolerant=True, stats=stats, skip_frames=index),
+        iter_raw_frames(
+            raw,
+            tolerant=True,
+            stats=stats,
+            skip_frames=index,
+            point_stride=estimate,
+        ),
         None,
     )
     if frame is None:

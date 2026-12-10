@@ -203,6 +203,7 @@ def iter_raw_frames(
     stats: dict | None = None,
     frame_stride: int = 1,
     skip_frames: int = 0,
+    point_stride: int = 1,
 ) -> Iterator[dict]:
     """Decode a ``piscan-frames-v1`` file.
 
@@ -213,9 +214,13 @@ def iter_raw_frames(
     ``frame_stride`` yields only every *n*-th frame. Skipped frames are seeked
     over without unpacking their points, so a preview can cover a long session
     without paying to decode all of it. ``skip_frames`` starts that many frames
-    in, for jumping straight to one frame.
+    in, for jumping straight to one frame. ``point_stride`` decodes only every
+    *n*-th point of a frame, which is what keeps a single multi-million-point
+    frame from being turned into a Python list of tuples.
     """
 
+    if point_stride < 1:
+        raise RecorderError("point_stride must be >= 1")
     if frame_stride < 1:
         raise RecorderError("frame_stride must be >= 1")
     if skip_frames < 0:
@@ -268,7 +273,13 @@ def iter_raw_frames(
                     continue
 
                 blob = read(handle, _POINT.size * point_count, "points")
-                points = list(_POINT.iter_unpack(blob))
+                if point_stride == 1:
+                    points = list(_POINT.iter_unpack(blob))
+                else:
+                    points = [
+                        _POINT.unpack_from(blob, offset)
+                        for offset in range(0, len(blob), _POINT.size * point_stride)
+                    ]
                 (flags,) = _FLAGS.unpack(read(handle, _FLAGS.size, "flags"))
                 pose = (
                     _POSE.unpack(read(handle, _POSE.size, "pose"))

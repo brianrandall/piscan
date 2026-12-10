@@ -93,3 +93,54 @@ def test_the_metadata_records_the_point_frame(tmp_path) -> None:
     unstated = make_session(tmp_path / "two", point_frame=None)
     metadata = json.loads((unstated.path / "metadata.json").read_text(encoding="utf-8"))
     assert "point_frame" not in metadata["frames"]
+
+
+def test_point_stride_decodes_every_nth_point(tmp_path) -> None:
+    from piscan_pi.recorder import iter_raw_frames
+
+    points = tuple((float(index), 0.0, 0.0) for index in range(100))
+    session = record_session(
+        tmp_path,
+        [Frame(timestamp_ns=0, points=points, pose=None, imu=None)],
+        name="stride fixture",
+        source="replay",
+    )
+    raw = session.path / "raw" / "frames.bin"
+
+    strided = next(iter_raw_frames(raw, point_stride=10))
+    assert len(strided["points"]) == 10
+    assert strided["points"][0][0] == 0.0
+    assert strided["points"][1][0] == 10.0
+    assert strided["points"][-1][0] == 90.0
+
+
+def test_a_single_huge_frame_is_sampled_without_building_every_point(tmp_path) -> None:
+    points = tuple((float(index), 1.0, 2.0) for index in range(5000))
+    session = record_session(
+        tmp_path,
+        [Frame(timestamp_ns=0, points=points, pose=None, imu=None)],
+        name="one big frame",
+        source="replay",
+    )
+
+    sample = sample_points(session.path, max_points=500, even=True)
+
+    assert 400 <= sample.count <= 500
+    decoded = decode(sample.data)["points"]
+    assert decoded[1][0] == pytest.approx(10.0)  # every 10th point
+    assert all(point[1:] == (1.0, 2.0) for point in decoded)
+
+
+def test_sample_frame_strides_a_huge_frame(tmp_path) -> None:
+    points = tuple((float(index), 0.0, 0.0) for index in range(3000))
+    session = record_session(
+        tmp_path,
+        [Frame(timestamp_ns=0, points=points, pose=None, imu=None)],
+        name="big frame",
+        source="replay",
+    )
+
+    sample = sample_frame(session.path, 0, max_points=300)
+
+    assert 200 <= sample.count <= 300
+    assert decode(sample.data)["points"][1][0] == pytest.approx(10.0)

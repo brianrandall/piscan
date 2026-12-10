@@ -321,14 +321,23 @@ async function selectSession(folder) {
 /** Returns a short human message when there is nothing to draw, else null. */
 async function loadPoints(folder, { frame = null } = {}) {
   const query = frame === null ? "" : `&frame=${frame}`;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 30000);
   let response;
   try {
     response = await fetch(
       `/sessions/${encodeURIComponent(folder)}/points?max=200000${query}`,
+      { signal: controller.signal },
     );
-  } catch {
+  } catch (error) {
+    $("viewInfo").textContent =
+      error.name === "AbortError"
+        ? "preview timed out — the session may be very large"
+        : "preview unavailable";
     viewer.setMessage("no preview");
     return "no preview";
+  } finally {
+    window.clearTimeout(timeout);
   }
 
   if (!response.ok) {
@@ -595,8 +604,8 @@ function createViewer(canvas) {
   const buffer = gl.createBuffer();
   let vertexCount = 0;
 
-  const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4 };
-  const HOME = { ...camera };
+  const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
+  const HOME = { yaw: camera.yaw, pitch: camera.pitch, dist: camera.dist };
   let dirty = true;
 
   const render = () => {
@@ -617,13 +626,14 @@ function createViewer(canvas) {
 
     if (vertexCount > 0) {
       const cosP = Math.cos(camera.pitch);
+      const target = camera.target;
       const eye = [
-        camera.dist * cosP * Math.cos(camera.yaw),
-        camera.dist * cosP * Math.sin(camera.yaw),
-        camera.dist * Math.sin(camera.pitch),
+        target[0] + camera.dist * cosP * Math.cos(camera.yaw),
+        target[1] + camera.dist * cosP * Math.sin(camera.yaw),
+        target[2] + camera.dist * Math.sin(camera.pitch),
       ];
       const projection = perspective((55 * Math.PI) / 180, width / height, 0.05, 100);
-      const view = lookAt(eye, [0, 0, 0], [0, 0, 1]);
+      const view = lookAt(eye, target, [0, 0, 1]);
       const matrix = multiply(projection, view);
 
       gl.uniformMatrix4fv(uMatrix, false, matrix);
@@ -652,7 +662,7 @@ function createViewer(canvas) {
   // -- interaction -------------------------------------------------------- //
 
   const pointers = new Map();
-  let pinch = null;
+  let gesture = null; // two-finger pan + pinch
   let lastTap = 0;
 
   const distanceBetween = () => {
@@ -660,10 +670,40 @@ function createViewer(canvas) {
     return Math.hypot(a.x - b.x, a.y - b.y);
   };
 
+  const midpoint = () => {
+    const [a, b] = [...pointers.values()];
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+
+  /**
+   * Move the camera in its own picture plane: one world unit per pixel is set
+   * by the distance and the field of view, so a drag tracks the point under
+   * the finger at any zoom.
+   */
+  const panBy = (dxPixels, dyPixels) => {
+    const height = Math.max(1, canvas.clientHeight);
+    const worldPerPixel =
+      (2 * camera.dist * Math.tan((55 * Math.PI) / 180 / 2)) / height;
+    const sinY = Math.sin(camera.yaw);
+    const cosY = Math.cos(camera.yaw);
+    const sinP = Math.sin(camera.pitch);
+    const cosP = Math.cos(camera.pitch);
+    // Camera basis: right is horizontal, up leans with the pitch.
+    const right = [-sinY, cosY, 0];
+    const up = [-cosY * sinP, -sinY * sinP, cosP];
+    const k = worldPerPixel;
+    camera.target[0] += (-dxPixels * right[0] + dyPixels * up[0]) * k;
+    camera.target[1] += (-dxPixels * right[1] + dyPixels * up[1]) * k;
+    camera.target[2] += (-dxPixels * right[2] + dyPixels * up[2]) * k;
+    dirty = true;
+  };
+
   canvas.addEventListener("pointerdown", (event) => {
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    if (pointers.size === 2) pinch = { span: distanceBetween(), dist: camera.dist };
+    if (pointers.size === 2) {
+      gesture = { mid: midpoint(), span: distanceBetween(), dist: camera.dist };
+    }
     const now = Date.now();
     if (pointers.size === 1 && now - lastTap < 300) {
       Object.assign(camera, HOME);
@@ -676,7 +716,7 @@ function createViewer(canvas) {
 
   const release = (event) => {
     pointers.delete(event.pointerId);
-    if (pointers.size < 2) pinch = null;
+    if (pointers.size < 2) gesture = null;
   };
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
@@ -688,12 +728,25 @@ function createViewer(canvas) {
     const dy = event.clientY - previous.y;
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 
-    if (pointers.size === 2 && pinch) {
+    if (pointers.size >= 2 && gesture) {
+      // Two fingers: the midpoint slides the camera, the span zooms it.
+      const mid = midpoint();
+      panBy(mid.x - gesture.mid.x, mid.y - gesture.mid.y);
+      gesture.mid = mid;
       const span = distanceBetween();
-      if (span > 1) camera.dist = Math.min(8, Math.max(1.1, pinch.dist * (pinch.span / span)));
+      if (span > 1 && gesture.span > 1) {
+        camera.dist = Math.min(
+          8,
+          Math.max(1.1, gesture.dist * (gesture.span / span)),
+        );
+      }
     } else if (pointers.size === 1) {
-      camera.yaw -= dx * 0.008;
-      camera.pitch = Math.min(1.45, Math.max(-1.45, camera.pitch + dy * 0.008));
+      if (event.shiftKey || event.button === 1) {
+        panBy(dx, dy); // desktop: shift-drag or middle-drag
+      } else {
+        camera.yaw -= dx * 0.008;
+        camera.pitch = Math.min(1.45, Math.max(-1.45, camera.pitch + dy * 0.008));
+      }
     } else {
       return;
     }
@@ -723,12 +776,24 @@ function createViewer(canvas) {
     },
     reset() {
       Object.assign(camera, HOME);
+      camera.target = [0, 0, 0];
       dirty = true;
+    },
+    // Read-only view state: used by the UI tests to prove a gesture moved the
+    // camera rather than just repainting.
+    state() {
+      return {
+        yaw: camera.yaw,
+        pitch: camera.pitch,
+        dist: camera.dist,
+        target: [...camera.target],
+      };
     },
   };
 }
 
 const viewer = createViewer($("gl"));
+window.__piscanView = () => viewer.state();
 
 // --------------------------------------------------------------------------
 // new scan dialog
