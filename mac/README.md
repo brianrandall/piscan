@@ -73,6 +73,9 @@ mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
 mac/scripts/install-agent.sh --check
 mac/scripts/install-agent.sh --uninstall
 
+# Write a scan as a SketchUp .skp block model (needs `pip install openskp`)
+piscan export --data-root ~/piScan-data --project <project> --voxel 0.5
+
 # Derive project catalogs (project.json) from imported scans
 piscan catalog --data-root ~/piScan-data [--check]
 

@@ -11,6 +11,7 @@ from . import __version__
 from .catalog import build_catalogs
 from .importer import import_session
 from .migrate import migrate_layout
+from .skp_export import DEFAULT_VOXEL, ExportError, export_session
 from .pull import DEFAULT_REMOTE_SCRIPT, PullError, pull_completed, watch_completed
 from .session import verify_session
 
@@ -97,6 +98,96 @@ def _cmd_import(args: argparse.Namespace) -> int:
                 print(f"  ERROR {error}")
 
     return 0 if result.ok else 1
+
+
+def _cmd_export(args: argparse.Namespace) -> int:
+    from . import layout
+
+    root = args.data_root.expanduser().resolve()
+    sessions: list[Path] = []
+
+    if args.session is not None:
+        given = args.session.expanduser()
+        if not given.is_dir():
+            found = layout.find_session(root, str(args.session))
+            if found is None:
+                print(f"ERROR no such session: {args.session}", file=sys.stderr)
+                return 2
+            given = found
+        sessions = [given]
+    elif args.project is not None:
+        matches = [
+            project
+            for project in layout.iter_project_dirs(root)
+            if args.project in project.name
+        ]
+        if not matches:
+            print(f"ERROR no project matching {args.project!r}", file=sys.stderr)
+            return 2
+        if len(matches) > 1:
+            print(
+                "ERROR project name is ambiguous: "
+                + ", ".join(project.name for project in matches),
+                file=sys.stderr,
+            )
+            return 2
+        sessions = [s for s in layout.iter_sessions(root) if s.parent.parent == matches[0]]
+    else:
+        print("ERROR choose --session or --project", file=sys.stderr)
+        return 2
+
+    if not sessions:
+        print("ERROR nothing to export", file=sys.stderr)
+        return 1
+
+    results = []
+    failures = 0
+    for session in sessions:
+        try:
+            results.append(
+                export_session(
+                    root,
+                    session,
+                    voxel=args.voxel,
+                    name=args.name,
+                    out_dir=args.out,
+                    trim=args.trim,
+                )
+            )
+        except (ExportError, OSError, ValueError) as exc:
+            failures += 1
+            print(f"SKIPPED {session.name}: {exc}", file=sys.stderr)
+
+    if args.json:
+        print(
+            json.dumps(
+                [
+                    {
+                        "path": str(result.path),
+                        "session": result.session,
+                        "faces": result.faces,
+                        "cells": result.cells,
+                        "points": result.points,
+                        "voxel": result.voxel,
+                        "bytes": result.bytes,
+                        "seconds": round(result.seconds, 2),
+                    }
+                    for result in results
+                ],
+                indent=2,
+            )
+        )
+    else:
+        for result in results:
+            print(
+                f"EXPORTED {result.path}  faces={result.faces:,} "
+                f"points={result.points:,} {result.bytes / 1e6:.1f} MB "
+                f"({result.seconds:.1f}s)"
+            )
+        if not results:
+            print("Nothing exported")
+
+    return 0 if results and not failures else 1
 
 
 def _cmd_migrate(args: argparse.Namespace) -> int:
@@ -363,6 +454,31 @@ def build_parser() -> argparse.ArgumentParser:
     migrate.add_argument("--dry-run", action="store_true", help="report the plan only")
     migrate.add_argument("--json", action="store_true")
     migrate.set_defaults(func=_cmd_migrate)
+
+    export = subparsers.add_parser(
+        "export",
+        help="write a scan as a SketchUp .skp block model (openSkp)",
+    )
+    export.add_argument("--data-root", type=Path, required=True)
+    target = export.add_mutually_exclusive_group(required=True)
+    target.add_argument("--session", help="session folder name or id")
+    target.add_argument("--project", help="project folder name (or part of one)")
+    export.add_argument(
+        "--voxel",
+        type=float,
+        default=DEFAULT_VOXEL,
+        help=f"voxel size in metres (default {DEFAULT_VOXEL})",
+    )
+    export.add_argument(
+        "--trim",
+        type=float,
+        default=0.999,
+        help="drop points beyond this radial quantile (default 0.999)",
+    )
+    export.add_argument("--name", help="override the export name")
+    export.add_argument("--out", type=Path, help="output directory (default: project exports/)")
+    export.add_argument("--json", action="store_true")
+    export.set_defaults(func=_cmd_export)
 
     catalog = subparsers.add_parser(
         "catalog", help="derive project catalogs (project.json) from imported scans"

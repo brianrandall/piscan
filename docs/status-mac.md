@@ -15,7 +15,20 @@
 - [x] **92 tests pass** (`~/.venvs/piscan-mac/bin/pytest mac/tests`); the Pi
   package adds 103 more (`PYTHONPATH=pi pytest pi/tests`).
 
-## OpenSkp / SketchUp integration (located; exporter deferred)
+## OpenSkp / SketchUp integration (first pass working)
+- [x] **Tested:** `piscan export` writes `.skp` files via openskp 1.8.0 — the
+  indoor full map at 0.5 m (8 555 quads, 2.3 MB) and 0.25 m (38 853 quads,
+  10.9 MB), the park at 1.0 m (20 690 quads, 5.4 MB). Every file re-opens
+  through openskp with no warnings, and a unit test re-reads the geometry in
+  metres to prove the inch conversion. See `docs/skp-export.md`.
+- [ ] **Caveat:** this is a voxel block model — quantised to the voxel, stepped
+  by lidar noise, and a solid shell rather than planar surfaces. Good for
+  tracing over, not for dimensioning.
+- [ ] Untested: opening the files in SketchUp itself (no Desktop on this
+  machine); openskp's own parser is the only check.
+
+### Earlier note
+
 - [x] **Located:** `openskp` **1.3.0** (`pip show openskp`) in
   `~/Dropbox/PROJECTS/BIMSKP/venv`, Python `>=3.10`, depends on numpy/trimesh/
   shapely. It publishes `SkpBuilder` (`add_face`, `add_group`, `add_material`,
@@ -145,7 +158,8 @@
 - [ ] Untested: real L2 / field scan alignment.
 
 ### Exports
-- [ ] Untested: openSkp `.skp` export (blocked on locating integration).
+- [x] Tested: openSkp `.skp` export of a registered map (see above).
+- [ ] Untested: a mesh (Poisson) or plane-fitted backend; `.glb`/`.ply`/measurement JSON.
 - [ ] Untested: `.glb`/`.ply`/measurement JSON export.
 
 ## Environment notes / risks
