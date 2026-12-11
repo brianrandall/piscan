@@ -606,8 +606,11 @@ function createViewer(canvas) {
 
   const camera = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
   const HOME = { yaw: camera.yaw, pitch: camera.pitch, dist: camera.dist };
-  const MIN_DIST = 0.03;
-  const MAX_DIST = 8;
+  // No practical floor: you can keep zooming into the scan. The tiny epsilon
+  // only exists so the projection matrix stays invertible.
+  const MIN_DIST = 1e-4;
+  const MAX_DIST = 50;
+  const FOV = (55 * Math.PI) / 180;
   const clampDist = (value) => Math.min(MAX_DIST, Math.max(MIN_DIST, value));
   let dirty = true;
 
@@ -635,11 +638,11 @@ function createViewer(canvas) {
         target[1] + camera.dist * cosP * Math.sin(camera.yaw),
         target[2] + camera.dist * Math.sin(camera.pitch),
       ];
-      // Near scales with the distance, or a close-up would be clipped away
-      // the moment the camera gets inside the model.
-      const near = Math.max(0.001, camera.dist * 0.02);
-      const far = Math.max(20, camera.dist * 30);
-      const projection = perspective((55 * Math.PI) / 180, width / height, near, far);
+      // Near and far scale with the distance, or a close-up would be clipped
+      // away the moment the camera gets inside the model.
+      const near = Math.max(1e-6, camera.dist * 0.02);
+      const far = Math.max(2, camera.dist * 50);
+      const projection = perspective(FOV, width / height, near, far);
       const view = lookAt(eye, target, [0, 0, 1]);
       const matrix = multiply(projection, view);
 
@@ -689,8 +692,7 @@ function createViewer(canvas) {
    */
   const panBy = (dxPixels, dyPixels) => {
     const height = Math.max(1, canvas.clientHeight);
-    const worldPerPixel =
-      (2 * camera.dist * Math.tan((55 * Math.PI) / 180 / 2)) / height;
+    const worldPerPixel = (2 * camera.dist * Math.tan(FOV / 2)) / height;
     const sinY = Math.sin(camera.yaw);
     const cosY = Math.cos(camera.yaw);
     const sinP = Math.sin(camera.pitch);
@@ -702,6 +704,43 @@ function createViewer(canvas) {
     camera.target[0] += (-dxPixels * right[0] + dyPixels * up[0]) * k;
     camera.target[1] += (-dxPixels * right[1] + dyPixels * up[1]) * k;
     camera.target[2] += (-dxPixels * right[2] + dyPixels * up[2]) * k;
+    dirty = true;
+  };
+
+  /**
+   * Zoom toward whatever is under the cursor: the point on the view plane stays
+   * put while the camera moves towards it, so repeated zooming travels through
+   * the scan rather than stopping at the centre.
+   */
+  const zoomAt = (factor, clientX, clientY) => {
+    const rect = canvas.getBoundingClientRect();
+    const width = Math.max(1, rect.width);
+    const height = Math.max(1, rect.height);
+    const ndcX = ((clientX - rect.left) / width) * 2 - 1;
+    const ndcY = 1 - ((clientY - rect.top) / height) * 2;
+
+    const halfHeight = camera.dist * Math.tan(FOV / 2);
+    const halfWidth = halfHeight * (width / height);
+    const sinY = Math.sin(camera.yaw);
+    const cosY = Math.cos(camera.yaw);
+    const sinP = Math.sin(camera.pitch);
+    const cosP = Math.cos(camera.pitch);
+    const right = [-sinY, cosY, 0];
+    const up = [-cosY * sinP, -sinY * sinP, cosP];
+
+    const anchor = [0, 1, 2].map(
+      (axis) =>
+        camera.target[axis] +
+        right[axis] * ndcX * halfWidth +
+        up[axis] * ndcY * halfHeight,
+    );
+
+    const next = clampDist(camera.dist * factor);
+    const applied = next / camera.dist;
+    for (let axis = 0; axis < 3; axis += 1) {
+      camera.target[axis] = anchor[axis] + (camera.target[axis] - anchor[axis]) * applied;
+    }
+    camera.dist = next;
     dirty = true;
   };
 
@@ -742,7 +781,8 @@ function createViewer(canvas) {
       gesture.mid = mid;
       const span = distanceBetween();
       if (span > 1 && gesture.span > 1) {
-        camera.dist = clampDist(gesture.dist * (gesture.span / span));
+        const wanted = clampDist(gesture.dist * (gesture.span / span));
+        zoomAt(wanted / camera.dist, mid.x, mid.y);
       }
     } else if (pointers.size === 1) {
       if (event.shiftKey || event.button === 1) {
@@ -761,7 +801,7 @@ function createViewer(canvas) {
     "wheel",
     (event) => {
       event.preventDefault();
-      camera.dist = clampDist(camera.dist * (1 + event.deltaY * 0.0012));
+      zoomAt(1 + event.deltaY * 0.0012, event.clientX, event.clientY);
       dirty = true;
     },
     { passive: false },
