@@ -186,11 +186,15 @@ canvas {
   position: absolute;
   top: 14px;
   left: 16px;
-  right: 16px;
+  max-width: calc(100% - 32px);
+  padding: 4px 10px;
+  border-radius: 8px;
+  /* Bright points can sit right behind the label when you zoom in. */
+  background: rgba(13, 17, 23, 0.72);
+  border: 1px solid var(--line);
   font-size: 13px;
-  color: var(--muted);
+  color: var(--text);
   pointer-events: none;
-  text-shadow: 0 1px 3px #000;
 }
 
 .hint {
