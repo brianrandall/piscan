@@ -165,8 +165,15 @@
   (median), the map's 6.5 cm / 17.5 cm p90 over 196 m. The mess was geometry,
   not SLAM.
 - [ ] Untested: a real redwood or bare-trunk scan (the park is leafy).
-- [ ] Not built: the selection UI, platform-height scoring, automatic approvable
-  detection.
+- [x] **Tested:** `piscan export --mode auto` follows the project's
+  exterior/interior type: exterior exports a site model (ground + canopy +
+  automatically detected trunks, 39 of 40 candidates on the park at a 1 m grid:
+  5 883 ground faces, 4 957 canopy, 4.7 MB); interior falls back to the voxel
+  block model until plane fitting replaces it.
+- [ ] **Open:** automatic trunk detection on a leafy park also accepts bushes;
+  it is tuned for the redwood-style trunk and needs a real bare-trunk scan to
+  confirm.
+- [ ] Not built: platform-height scoring, interior plane export.
 
 ## Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.

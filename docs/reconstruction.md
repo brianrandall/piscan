@@ -69,8 +69,17 @@ costs 20 821 ground faces, 15 483 canopy faces and 452 trunk faces.
   contamination it saw.
 - The platform reading at 3 m is therefore reported as inferred, not measured.
 
+## The operator answers one question, once
+
+There is no selection UI. When a project is created, the dialog asks
+**Exterior** or **Interior** and the answer is stored in the session metadata,
+so it travels with the scan to the Mac. `piscan export` reads it and picks the
+path — exterior → site model with automatic trunk detection, interior → block
+model until plane fitting replaces it. A scan started inside a project inherits
+its type.
+
 ## Next
 
-1. Selection UI: draw a region, fit, preview over the cloud, approve.
-2. Platform-height scoring: fit quality judged where the hardware attaches.
-3. Automation over `find_trunks` once the manual fits are trusted.
+1. Platform-height scoring: fit quality judged where the hardware attaches.
+2. Interior plane export (walls/floors as real rectangles).
+3. Tighten automatic trunk detection on a real bare-trunk scan.

@@ -79,6 +79,10 @@
   A restart is now safe for a recording in progress.
 - [x] **Tested in headless Chrome:** the UI starts a capture, shows live
   frames/points/Hz in the header, and Stop & Save selects the new session.
+- [x] **Tested in headless Chrome:** the New project dialog shows
+  Exterior/Interior (Exterior default), a project created as Interior reports
+  `scan_type: interior` from `GET /projects`, and a scan started inside a
+  project inherits the project's type — the question is asked once.
 - [x] **Tested in headless Chrome (2026-12-09):** the preview reports honesty.
   Two demo sessions built from the *same* walk, one with poses and one without:
   the posed one renders as a 30 m corridor with `registered preview · 120/120

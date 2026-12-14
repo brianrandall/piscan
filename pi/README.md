@@ -183,7 +183,7 @@ vendor sample sessions are correctly labelled unregistered.
 | GET | `/sessions/<folder>/points` | `PSCNPTS1` binary sample (`?max=`, `?stride=`, `?frame=N`, ETag) |
 | POST | `/sessions` | record to completion, then answer (batch; 201) |
 | GET | `/captures` | the active capture, with live frame/point/Hz counts |
-| POST | `/captures` | **start** a background capture (202) |
+| POST | `/captures` | **start** a background capture (202; accepts `scan_type`) |
 | POST | `/captures/stop` | **Stop & Save** the active capture (200) |
 | POST | `/captures/abort` | discard it (200) |
 
@@ -224,9 +224,11 @@ files that are copied by `rsync` like everything else.
 
 It opens on a **start screen with two choices**:
 
-- **New project** — the new-scan dialog (name, and frame/point counts when the
-  source is synthetic). The project is created by its first scan, so there is
-  nothing to configure first.
+- **New project** — the new-scan dialog: name, **Exterior / Interior**, and
+  frame/point counts when the source is synthetic. The project is created by its
+  first scan, so there is nothing to configure first. The site type is asked
+  once, stored in the session metadata, and travels with the scan to the Mac,
+  where it picks the reconstruction path.
 - **Open** — the project list (name, scan count, points, last activity), newest
   first. Picking one opens it.
 
