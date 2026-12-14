@@ -1,0 +1,348 @@
+"""Assemble ``site.json``: the one structured description of a scanned site.
+
+Downstream tools — openSkp, Sculta, PyMuz, the viewer — should never have to
+understand our session format or refit anything. They read this file:
+
+* **ground** — the measured terrain surface, its resolution, and how much of it
+  was interpolated;
+* **trees** — one entry per reconstructed stem, carrying the per-slice radial
+  profile, so a tool with no knowledge of us can loft the same solid, plus the
+  height at which measurement stopped;
+* **structures** — fitted planes for decks, walls and roofs.
+
+Everything that was inferred says so (``platform.measured``, ``ground.interpolated``).
+A ``site.glb`` sits beside it with the same geometry, one named mesh per layer.
+"""
+
+from __future__ import annotations
+
+import datetime as _datetime
+import json
+import os
+import tempfile
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import __version__, layout
+from .mesh import trim_points
+from .reconstruct import (
+    GroundSurface,
+    TrunkFit,
+    fit_ground,
+    fit_planes,
+    fit_trunk,
+    find_trunks,
+    trunk_solid,
+)
+from .site import build_site
+
+SITE_FILE = "site.json"
+MESH_FILE = "site.glb"
+
+
+class SiteError(RuntimeError):
+    pass
+
+
+@dataclass
+class SiteBuild:
+    document: dict
+    ground_faces: list[list[tuple[float, float, float]]] = field(default_factory=list)
+    canopy_faces: list[list[tuple[float, float, float]]] = field(default_factory=list)
+    trunk_faces: list[list[tuple[float, float, float]]] = field(default_factory=list)
+    structure_faces: list[list[tuple[float, float, float]]] = field(default_factory=list)
+    paths: dict = field(default_factory=dict)
+
+
+def _utc_now() -> str:
+    return (
+        _datetime.datetime.now(_datetime.timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _metadata(session: Path) -> dict:
+    try:
+        document = json.loads((session / "metadata.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _project_of(session: Path) -> Path | None:
+    candidate = session.parent.parent
+    return candidate if (candidate / layout.PROJECT_FILE).is_file() else None
+
+
+def _read_json(path: Path) -> dict:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def _tree_entry(index: int, fit: TrunkFit) -> dict:
+    slices = [
+        {
+            "z": round(item.z, 3),
+            "centre": [round(item.centre[0], 3), round(item.centre[1], 3)],
+            "radii": [
+                round(float(value), 4)
+                for value in (item.profile or [item.radius] * 16)
+            ],
+            "coverage": round(item.coverage, 3),
+            "inliers": int(item.inliers),
+        }
+        for item in fit.measured
+    ]
+    entry = {
+        "id": f"T{index:02d}",
+        "centre": [round(fit.centre[0], 3), round(fit.centre[1], 3)],
+        "ground_z": round(fit.ground_z, 3),
+        "measured_top_z": round(fit.measured_top or fit.ground_z, 3),
+        "slices_measured": len(fit.measured),
+        "profile": {
+            "bins": len(slices[0]["radii"]) if slices else 16,
+            "slices": slices,
+        },
+        "notes": list(fit.notes),
+    }
+    if fit.radius_at_base:
+        entry["diameter_at_base_m"] = round(fit.radius_at_base * 2, 3)
+    if fit.measured:
+        entry["eccentricity"] = round(
+            max(item.eccentricity for item in fit.measured), 3
+        )
+    if fit.platform_height is not None:
+        entry["platform"] = {
+            "height_m": round(fit.platform_height, 3),
+            "measured": bool(fit.platform_measured),
+        }
+        if fit.radius_at_platform is not None:
+            entry["platform"]["radius_m"] = round(fit.radius_at_platform, 3)
+    else:
+        entry["platform"] = {"height_m": 0.0, "measured": False}
+    return entry
+
+
+def build_site_document(
+    data_root: str | os.PathLike[str],
+    session_dir: str | os.PathLike[str],
+    *,
+    grid: float = 1.0,
+    canopy_min: float = 1.0,
+    platform_height: float | None = None,
+    include_canopy: bool = True,
+    include_planes: bool = True,
+    ground_method: str = "csf",
+    trunk_regions: list[tuple[float, float]] | None = None,
+    auto_trunks: bool = True,
+    max_trunks: int = 20,
+    trim: float = 0.999,
+) -> SiteBuild:
+    """Fit everything and assemble the document (no files written yet)."""
+
+    session = Path(session_dir).expanduser().resolve()
+    metadata = _metadata(session)
+    if not metadata:
+        raise SiteError(f"{session.name}: no readable metadata.json")
+
+    from .skp_export import load_points
+
+    points = trim_points(load_points(session), quantile=trim)
+    ground: GroundSurface = fit_ground(points, grid=grid, method=ground_method)
+    canopy = build_site(points, grid=grid, canopy_min=canopy_min, detect_trunks=False)
+
+    fit_list: list[TrunkFit] = []
+    if trunk_regions:
+        for cx, cy in trunk_regions:
+            fit = fit_trunk(
+                points,
+                (cx, cy),
+                ground_z=ground.z_at(cx, cy),
+                platform_height=platform_height,
+            )
+            if fit is not None and fit.fitted:
+                fit_list.append(fit)
+    elif auto_trunks:
+        fit_list = find_trunks(
+            points,
+            ground,
+            platform_height=platform_height,
+            limit=max_trunks,
+        )
+
+    trunk_faces = []
+    for fit in fit_list:
+        top = (fit.ground_z + platform_height) if platform_height else None
+        measured, inferred = trunk_solid(
+            fit, top=top, inferred_tail=bool(platform_height)
+        )
+        trunk_faces.extend(measured)
+        trunk_faces.extend(inferred)
+
+    structures = []
+    structure_faces = []
+    if include_planes and len(points) > 1000:
+        above = points[points[:, 2] > ground.z_min + 0.4]
+        for plane in fit_planes(above, min_inliers=800):
+            if abs(plane.normal[2]) >= 0.9 and plane.offset <= ground.z_min + 1.0:
+                continue
+            structures.append(
+                {
+                    "normal": [round(value, 4) for value in plane.normal],
+                    "offset": round(plane.offset, 3),
+                    "inliers": plane.inliers,
+                    "residual_m": round(plane.residual, 4),
+                    "corners": [[round(v, 3) for v in corner] for corner in plane.corners],
+                }
+            )
+            structure_faces.append(plane.corners)
+
+    project = _project_of(session)
+    catalog = _read_json(project / layout.PROJECT_FILE) if project else {}
+
+    xs, ys, zs = points[:, 0], points[:, 1], points[:, 2]
+    document = {
+        "schema_version": 1,
+        "site_id": metadata.get("site_id") or "",
+        "site_name": catalog.get("site_name") or metadata.get("name") or session.name,
+        "units": "m",
+        "created_utc": _utc_now(),
+        "generator": {"name": "piscan", "version": __version__},
+        "sessions": [
+            {
+                "folder": session.name,
+                "session_id": metadata.get("session_id") or "",
+                "points": int(len(points)),
+            }
+        ],
+        "ground": {
+            "method": ground.method,
+            "grid_m": grid,
+            "bounds": [
+                round(float(xs.min()), 2),
+                round(float(ys.min()), 2),
+                round(float(zs.min()), 2),
+                round(float(xs.max()), 2),
+                round(float(ys.max()), 2),
+                round(float(zs.max()), 2),
+            ],
+            "z_range": [round(ground.z_min, 2), round(ground.z_max, 2)],
+            "faces": len(ground.faces()),
+            "interpolated": round(ground.interpolated, 4),
+            "mesh": f"{MESH_FILE}#Ground",
+        },
+        "canopy": {
+            "included": bool(include_canopy),
+            "grid_m": grid,
+            "faces": len(canopy.canopy_faces) if include_canopy else 0,
+            "max_z": round(canopy.canopy_max, 2),
+        },
+        "trees": [_tree_entry(index + 1, fit) for index, fit in enumerate(fit_list)],
+        "structures": structures,
+        "exports": {"glb": MESH_FILE, "skp": None},
+    }
+    if metadata.get("scan_type"):
+        document["scan_type"] = metadata["scan_type"]
+
+    return SiteBuild(
+        document=document,
+        ground_faces=ground.faces(),
+        canopy_faces=list(canopy.canopy_faces) if include_canopy else [],
+        trunk_faces=trunk_faces,
+        structure_faces=structure_faces,
+    )
+
+
+def _triangles(faces, precision: int = 6) -> tuple[list, list]:
+    """Triangulate and weld by coordinate.
+
+    Trimesh's own merge leaves neighbouring grid faces unshared, which shows up
+    downstream as thousands of disconnected shells; a coordinate-keyed cache is
+    unambiguous and makes the surface one connected sheet.
+    """
+
+    lookup: dict[tuple[float, float, float], int] = {}
+    vertices: list[tuple[float, float, float]] = []
+    triangles: list[tuple[int, int, int]] = []
+
+    for face in faces:
+        ids = []
+        for point in face:
+            key = (round(point[0], precision), round(point[1], precision), round(point[2], precision))
+            index = lookup.get(key)
+            if index is None:
+                index = len(vertices)
+                lookup[key] = index
+                vertices.append(key)
+            ids.append(index)
+        for k in range(1, len(ids) - 1):
+            triangles.append((ids[0], ids[k], ids[k + 1]))
+
+    return vertices, triangles
+
+
+def write_site(build: SiteBuild, directory: str | os.PathLike[str]) -> dict:
+    """Write site.json atomically, and site.glb beside it."""
+
+    target = Path(directory).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+
+    document = dict(build.document)
+    mesh_path = target / MESH_FILE
+
+    try:
+        import trimesh
+
+        scene = trimesh.Scene()
+        for name, faces in (
+            ("Ground", build.ground_faces),
+            ("Canopy", build.canopy_faces),
+            ("Trunks", build.trunk_faces),
+            ("Structures", build.structure_faces),
+        ):
+            if not faces:
+                continue
+            vertices, triangles = _triangles(faces)
+            if not triangles:
+                continue
+            mesh = trimesh.Trimesh(
+                vertices=np.asarray(vertices, dtype=np.float64),
+                faces=np.asarray(triangles, dtype=np.int64),
+                process=False,  # already welded by _triangles
+            )
+            # Consistent winding matters to any downstream solid modeller, and
+            # costs nothing here.
+            try:
+                trimesh.repair.fix_winding(mesh)
+            except Exception:  # noqa: BLE001 - winding repair is best effort
+                pass
+            scene.add_geometry(mesh, geom_name=name, node_name=name)
+        scene.export(str(mesh_path))
+        document.setdefault("exports", {})["glb"] = MESH_FILE
+    except ImportError:  # pragma: no cover - trimesh ships with openskp
+        document.setdefault("exports", {})["glb"] = None
+
+    descriptor, temporary = tempfile.mkstemp(prefix=".site-", dir=target)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target / SITE_FILE)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+    build.document = document
+    build.paths = {
+        "site": target / SITE_FILE,
+        "glb": mesh_path if mesh_path.exists() else None,
+    }
+    return build.paths

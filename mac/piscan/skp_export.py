@@ -233,13 +233,35 @@ def export_site(
 
     skipped = 0
 
+    def is_planar(points, tolerance: float = 1e-6) -> bool:
+        if len(points) < 4:
+            return True
+        p0, p1, p2 = (np.asarray(p, dtype=float) for p in points[:3])
+        normal = np.cross(p1 - p0, p2 - p0)
+        length = np.linalg.norm(normal)
+        if length < 1e-12:
+            return False
+        normal /= length
+        return all(abs(float(np.dot(np.asarray(p, float) - p0, normal))) <= tolerance
+                   for p in points[3:])
+
     def add_all(faces, material, layer):
         nonlocal skipped
         for face in faces:
             if _area(face) < 1e-6:
                 skipped += 1
                 continue
-            builder.add_face(_quad(face), material=material, layer=layer)
+            if is_planar(face):
+                builder.add_face(_quad(face), material=material, layer=layer)
+                continue
+            # Terrain quads follow the node heights and can be slightly warped;
+            # SketchUp only takes planar faces, so split those into triangles.
+            for index in range(1, len(face) - 1):
+                builder.add_face(
+                    _quad([face[0], face[index], face[index + 1]]),
+                    material=material,
+                    layer=layer,
+                )
 
     add_all(ground_faces, ground_mat, ground_layer)
     if include_canopy and canopy_layer is not None:

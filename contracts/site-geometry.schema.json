@@ -1,0 +1,368 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piscan.local/contracts/site-geometry.schema.json",
+  "title": "piScan site geometry (v1)",
+  "description": "Structured site: measured ground, reconstructed trees with their evidence, fitted structures. One source of truth downstream.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "site_id",
+    "site_name",
+    "units",
+    "created_utc",
+    "generator",
+    "ground",
+    "trees",
+    "structures"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "site_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "site_name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "scan_type": {
+      "type": "string",
+      "enum": [
+        "exterior",
+        "interior"
+      ]
+    },
+    "units": {
+      "const": "m"
+    },
+    "created_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      }
+    },
+    "sessions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "folder",
+          "session_id"
+        ],
+        "properties": {
+          "folder": {
+            "type": "string",
+            "minLength": 1
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "points": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "ground": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "method",
+        "grid_m",
+        "bounds",
+        "faces",
+        "interpolated"
+      ],
+      "properties": {
+        "method": {
+          "type": "string",
+          "enum": [
+            "csf",
+            "lowest"
+          ]
+        },
+        "grid_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "bounds": {
+          "type": "array",
+          "minItems": 6,
+          "maxItems": 6,
+          "items": {
+            "type": "number"
+          }
+        },
+        "z_range": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "number"
+          }
+        },
+        "faces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "interpolated": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "mesh": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "canopy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "included"
+      ],
+      "properties": {
+        "included": {
+          "type": "boolean"
+        },
+        "grid_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "faces": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_z": {
+          "type": "number"
+        }
+      }
+    },
+    "trees": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "centre",
+          "ground_z",
+          "measured_top_z",
+          "slices_measured",
+          "profile",
+          "platform",
+          "notes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "centre": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": {
+              "type": "number"
+            }
+          },
+          "ground_z": {
+            "type": "number"
+          },
+          "measured_top_z": {
+            "type": "number"
+          },
+          "diameter_at_base_m": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "slices_measured": {
+            "type": "integer",
+            "minimum": 3
+          },
+          "eccentricity": {
+            "type": "number",
+            "minimum": 1
+          },
+          "profile": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bins",
+              "slices"
+            ],
+            "properties": {
+              "bins": {
+                "type": "integer",
+                "minimum": 8,
+                "maximum": 64
+              },
+              "slices": {
+                "type": "array",
+                "minItems": 3,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "z",
+                    "centre",
+                    "radii",
+                    "coverage"
+                  ],
+                  "properties": {
+                    "z": {
+                      "type": "number"
+                    },
+                    "centre": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "type": "number"
+                      }
+                    },
+                    "radii": {
+                      "type": "array",
+                      "minItems": 8,
+                      "maxItems": 64,
+                      "items": {
+                        "type": "number",
+                        "exclusiveMinimum": 0
+                      }
+                    },
+                    "coverage": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "inliers": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "platform": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "height_m",
+              "measured"
+            ],
+            "properties": {
+              "height_m": {
+                "type": "number",
+                "minimum": 0
+              },
+              "radius_m": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "measured": {
+                "type": "boolean"
+              }
+            }
+          },
+          "notes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "structures": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "normal",
+          "offset",
+          "corners",
+          "inliers"
+        ],
+        "properties": {
+          "normal": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          },
+          "offset": {
+            "type": "number"
+          },
+          "inliers": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "residual_m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "corners": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        }
+      }
+    },
+    "exports": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "glb": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

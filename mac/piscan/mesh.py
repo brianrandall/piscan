@@ -75,6 +75,48 @@ def _greedy_rects(mask: np.ndarray) -> list[tuple[int, int, int, int]]:
     return rects
 
 
+def grid_quad_faces(
+    heights: np.ndarray,
+    mask: np.ndarray,
+    origin,
+    grid: float,
+) -> list[list[tuple[float, float, float]]]:
+    """Quads from a heightfield, sharing corner heights with their neighbours.
+
+    A per-cell flat quad is a step: adjacent cells sit at different z, so no
+    corner is shared and the surface arrives downstream as thousands of loose
+    islands. Averaging the four cell heights into node heights makes one
+    continuous sheet, which welds, renders and booleans properly.
+    """
+
+    h = np.asarray(heights, dtype=np.float64)
+    nx, ny = h.shape
+    nodes = np.zeros((nx + 1, ny + 1), dtype=np.float64)
+    counts = np.zeros((nx + 1, ny + 1), dtype=np.float64)
+    for di in (0, 1):
+        for dj in (0, 1):
+            nodes[di : di + nx, dj : dj + ny] += h
+            counts[di : di + nx, dj : dj + ny] += 1
+    nodes /= np.maximum(counts, 1)
+
+    faces = []
+    covered = np.asarray(mask, dtype=bool)
+    for i, j in zip(*np.nonzero(covered)):
+        x0 = (origin[0] + i) * grid
+        y0 = (origin[1] + j) * grid
+        x1 = x0 + grid
+        y1 = y0 + grid
+        faces.append(
+            [
+                (x0, y0, float(nodes[i, j])),
+                (x1, y0, float(nodes[i + 1, j])),
+                (x1, y1, float(nodes[i + 1, j + 1])),
+                (x0, y1, float(nodes[i, j + 1])),
+            ]
+        )
+    return faces
+
+
 def trim_points(points: np.ndarray, *, quantile: float = 0.999) -> np.ndarray:
     """Drop the far tail of a cloud, radially, so a few stray returns cannot
     stretch the model across the county.

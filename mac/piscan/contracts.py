@@ -19,6 +19,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 SCHEMA_FILES = {
     "metadata": "metadata.schema.json",
     "project": "project.schema.json",
+    "site_geometry": "site-geometry.schema.json",
     # The Pi-side catalog schema, superseded by `project` on the Mac. Kept so
     # older snapshots still validate.
     "site": "site.schema.json",

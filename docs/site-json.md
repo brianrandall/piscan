@@ -1,0 +1,68 @@
+# site.json — the structured site
+
+**One file that describes the site. Every tool downstream reads it; none of them
+refits anything.**
+
+Written by `piscan site build` into the project folder, beside `project.json`
+(which is the catalog: membership and revision). `site.json` is the geometry.
+
+```bash
+piscan site build --data-root ~/piScan-data --project <slug> --platform-height 3
+piscan site show  --data-root ~/piScan-data --project <slug>     # human summary
+piscan site show  --data-root ~/piScan-data --project <slug> --json
+```
+
+Outputs `site.json` (47 KB for the whole park) and `site.glb` — the same
+geometry, one named mesh per layer: Ground, Canopy, Trunks, Structures.
+
+## What it contains
+
+| Section | Why it is there |
+| --- | --- |
+| `ground` | method (csf/lowest), resolution, faces, **interpolated share**, z range |
+| `trees[]` | centre, ground z, **measured_top_z**, base diameter, eccentricity, `profile.slices[].radii`, `platform {height, radius, measured}`, notes |
+| `structures[]` | plane normal/offset, inliers, residual, four corners |
+| `canopy` | included or not, resolution, faces, max z |
+| `sessions[]` | which capture this came from |
+| `exports` | the `.glb`, and the `.skp` when one was written |
+
+The key design rule: **a tool with no knowledge of us can rebuild the solids.**
+Trunk cross-sections are carried as per-slice radial profiles (16 bins), not as
+a mesh, so anything can loft the same stem. And everything inferred says so —
+`platform.measured: false`, `ground.interpolated: 0.18` — so a downstream tool
+never mistakes a guess for a measurement.
+
+Schema: `contracts/site-geometry.schema.json` (draft 2020-12,
+`additionalProperties: false`). `piscan site build` validates before writing.
+
+## Downstream trial: Sculta
+
+`wrong-nebula/sculta` 0.4.6 (GPL-3.0, pure Rust). Built natively in 41 s
+(`cargo build --release`, 3.1 MB binary) because the npm/WASM sandbox disables
+filesystem import.
+
+| Check | Result |
+| --- | --- |
+| Import `site.glb` (24 k triangles) | **21 ms**, 14 397 verts, 530 components |
+| Render 4 views, export GLB | works; PNG in ~150 KB |
+| Strict mode (`--strict`) | rejects: our site is *open surfaces*, not solids |
+| Non-strict (`--no-strict`) | imports; warns "use `\| solidify(t)` to give it thickness" |
+| Axis handling | needs `load("site.glb", yup=false)` — our GLB is Z-up |
+| Authoring | a 0.15 m post with a 0.3 m saddle cut placed `\| on(trunk)`: watertight, 32 faces, **1.15 ms** |
+
+Two findings worth keeping:
+
+- **The first GLB was 9 593 disconnected islands.** Per-cell quads sit at
+  different heights, so no corner is shared. Fixed by sampling the heightfield at
+  *nodes* and welding by coordinate: 530 components now. The remainder are the
+  four layers, trunk solids and ground holes — expected.
+- **Site geometry is a reference surface, not a solid.** That is correct for
+  terrain and canopy; Sculta can solidify it if it needs a boolean operand.
+
+## Next
+
+1. Use the real `five_trees` layout (2 880 verts) as the presentation fixture,
+   converted to GLB.
+2. Test framing authoring against a fitted trunk profile: posts, a beam seat, a
+   birdsmouth, measured in `site.json` dimensions.
+3. Keep SketchUp (openSkp) for the field model — Sculta has no `.skp` export.

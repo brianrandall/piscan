@@ -184,6 +184,24 @@
   it is tuned for the redwood-style trunk and needs a real bare-trunk scan.
 - [ ] Not built: platform-height scoring, interior plane export.
 
+## site.json (single source of truth)
+- [x] **Tested:** `piscan site build` writes `site.json` (47 KB for the park)
+  plus `site.glb`, validated against `contracts/site-geometry.schema.json`:
+  ground method/resolution/interpolation, per-tree radial profiles (16 bins per
+  slice) with measured top and platform flag, structures, canopy, sessions.
+- [x] **Tested:** `piscan site show` prints the human summary and `--json` the
+  document.
+- [x] **Tested:** a tool with no knowledge of us can rebuild a trunk from
+  `profile.slices[].radii`; a platform below `measured_top_z` reports
+  `measured: true`, above it `false`.
+- [x] **Tested (Sculta 0.4.6, native build):** imports `site.glb` in 21 ms
+  (`yup=false`, `--no-strict`), renders and re-exports; a saddle-cut post placed
+  on a trunk is watertight in 1.15 ms.
+- [x] **Fixed:** `site.glb` was 9 593 disconnected islands (per-cell quads at
+  different heights); node-sampled, coordinate-welded surfaces now give 530.
+- [ ] Untested: Sculta on the five-trees layout; framing against a fitted
+  profile; GPL boundary (external CLI only, never linked).
+
 ## Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
 - [ ] Untested: synthetic overlapping sessions, no-overlap rejection, repetitive-tree rejection.

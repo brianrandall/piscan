@@ -595,14 +595,11 @@ class GroundSurface:
         return None
 
     def faces(self) -> list[list[tuple[float, float, float]]]:
-        faces = []
-        for i, j in zip(*np.nonzero(self.covered)):
-            x0 = (self.origin[0] + i) * self.grid
-            y0 = (self.origin[1] + j) * self.grid
-            x1, y1 = x0 + self.grid, y0 + self.grid
-            z = float(self.heights[i, j])
-            faces.append([(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)])
-        return faces
+        from .mesh import grid_quad_faces
+
+        return grid_quad_faces(
+            self.heights, self.covered, self.origin, self.grid
+        )
 
 
 def _csf_ground_mask(points: np.ndarray, *, downsample: float = 0.25) -> np.ndarray | None:

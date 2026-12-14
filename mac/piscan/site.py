@@ -180,8 +180,9 @@ def build_site(
         model.ground_faces.append(_quad(int(i), int(j), float(dtm[i, j]), origin, grid))
     model.ground_cells = len(model.ground_faces)
 
-    for i, j in zip(*np.nonzero(canopy_mask)):
-        model.canopy_faces.append(_quad(int(i), int(j), float(dsm[i, j]), origin, grid))
+    from .mesh import grid_quad_faces
+
+    model.canopy_faces = grid_quad_faces(dsm, canopy_mask, origin, grid)
     model.canopy_cells = len(model.canopy_faces)
 
     # Skirt: drop the canopy edge to the ground so it reads as a mass.

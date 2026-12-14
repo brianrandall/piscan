@@ -11,6 +11,7 @@ from . import __version__
 from .catalog import build_catalogs
 from .importer import import_session
 from .migrate import migrate_layout
+from .site_document import SITE_FILE, SiteError, build_site_document, write_site
 from .skp_export import DEFAULT_VOXEL, ExportError, export_session, export_site
 from .pull import DEFAULT_REMOTE_SCRIPT, PullError, pull_completed, watch_completed
 from .session import verify_session
@@ -178,6 +179,129 @@ def _cmd_reconstruct(args: argparse.Namespace) -> int:
             kind = "measured" if fit.platform_measured else "inferred"
             print(f"  diameter at {fit.platform_height:.2f} m   "
                   f"{fit.radius_at_platform * 200:.0f} cm ({kind})")
+    return 0
+
+
+def _cmd_site(args: argparse.Namespace) -> int:
+    from . import contracts, layout
+
+    root = args.data_root.expanduser().resolve()
+
+    if args.action == "show":
+        directory = Path(args.directory).expanduser() if args.directory else None
+        if directory is None:
+            if not args.project:
+                print("ERROR --project or --directory is required", file=sys.stderr)
+                return 2
+            matches = [
+                project for project in layout.iter_project_dirs(root) if args.project in project.name
+            ]
+            if len(matches) != 1:
+                print(f"ERROR project {args.project!r} not found or ambiguous", file=sys.stderr)
+                return 2
+            directory = matches[0]
+        path = directory / SITE_FILE if directory.is_dir() else directory
+        if not path.is_file():
+            print(f"ERROR no {SITE_FILE} at {path}", file=sys.stderr)
+            return 1
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if args.json:
+            print(json.dumps(document, indent=2))
+            return 0
+        trees = document.get("trees", [])
+        ground = document.get("ground", {})
+        print(f"{document.get('site_name')}  ({path})")
+        print(f"  ground   {ground.get('method')} {ground.get('grid_m')} m, "
+              f"{ground.get('faces')} faces, {ground.get('interpolated', 0) * 100:.0f}% interpolated")
+        print(f"  canopy   {'yes' if document.get('canopy', {}).get('included') else 'no'}, "
+              f"{document.get('canopy', {}).get('faces')} faces")
+        print(f"  trees    {len(trees)}")
+        for tree in trees:
+            platform = tree.get("platform", {})
+            measured = "measured" if platform.get("measured") else "inferred"
+            radius = platform.get("radius_m")
+            print(f"    {tree['id']}  ({tree['centre'][0]:7.1f},{tree['centre'][1]:6.1f})  "
+                  f"d {tree.get('diameter_at_base_m', 0) * 100:3.0f} cm  "
+                  f"measured→{tree['measured_top_z']:4.1f} m  "
+                  f"platform d {'' if radius is None else f'{radius * 200:3.0f} cm'} ({measured})")
+        print(f"  structures {len(document.get('structures', []))}")
+        return 0
+
+    if args.project:
+        matches = [
+            project for project in layout.iter_project_dirs(root) if args.project in project.name
+        ]
+        if len(matches) != 1:
+            print(f"ERROR project {args.project!r} not found or ambiguous", file=sys.stderr)
+            return 2
+        sessions = [
+            session
+            for session in layout.iter_sessions(root)
+            if session.parent.parent == matches[0]
+        ]
+        if not sessions:
+            print("ERROR project has no imported scans", file=sys.stderr)
+            return 1
+        session = max(sessions, key=lambda p: p.stat().st_size)
+        directory = matches[0]
+    elif args.session:
+        session = Path(args.session).expanduser()
+        if not session.is_dir():
+            found = layout.find_session_by_folder(root, str(args.session)) or layout.find_session(
+                root, str(args.session)
+            )
+            if found is None:
+                print(f"ERROR no such session: {args.session}", file=sys.stderr)
+                return 2
+            session = found
+        directory = session.parent.parent
+    else:
+        print("ERROR use --project or --session", file=sys.stderr)
+        return 2
+
+    regions = []
+    for value in args.trunk or []:
+        parts = [float(item) for item in value.split(",")]
+        if len(parts) != 2:
+            print(f"ERROR --trunk expects x,y (got {value!r})", file=sys.stderr)
+            return 2
+        regions.append((parts[0], parts[1]))
+
+    try:
+        build = build_site_document(
+            root,
+            session,
+            grid=args.grid,
+            platform_height=args.platform_height,
+            include_canopy=not args.no_canopy,
+            include_planes=not args.no_planes,
+            ground_method=args.ground,
+            trunk_regions=regions or None,
+            auto_trunks=not args.no_trunks,
+            max_trunks=args.max_trunks,
+            trim=args.trim,
+        )
+    except (SiteError, OSError, ValueError) as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+
+    errors = contracts.validate("site_geometry", build.document)
+    if errors:
+        print("ERROR generated site.json is invalid: " + "; ".join(errors), file=sys.stderr)
+        return 1
+
+    paths = write_site(build, directory)
+
+    if args.json:
+        print(json.dumps({"document": build.document, "paths": {k: str(v) for k, v in paths.items() if v}}, indent=2))
+    else:
+        print(f"SITE  {paths['site']}")
+        if paths.get("glb"):
+            print(f"  mesh {paths['glb']}")
+        stats = build.document
+        print(f"  ground {stats['ground']['faces']} faces ({stats['ground']['method']}), "
+              f"canopy {stats['canopy']['faces']}, trees {len(stats['trees'])}, "
+              f"structures {len(stats['structures'])}")
     return 0
 
 
@@ -616,6 +740,28 @@ def build_parser() -> argparse.ArgumentParser:
     importer.add_argument("--contracts", type=Path, help="path to contracts/ (default: repo)")
     importer.add_argument("--json", action="store_true")
     importer.set_defaults(func=_cmd_import)
+
+    site = subparsers.add_parser(
+        "site",
+        help="build or show site.json — the structured site geometry",
+    )
+    site.add_argument("action", choices=("build", "show"))
+    site.add_argument("--data-root", type=Path, required=True)
+    site.add_argument("--project", help="project folder name (or part of one)")
+    site.add_argument("--session", help="session folder or id (build) / site.json path (show)")
+    site.add_argument("--directory", help="directory holding site.json (show)")
+    site.add_argument("--grid", type=float, default=1.0, help="sample grid in metres")
+    site.add_argument("--platform-height", type=float, default=None,
+                      help="height above ground where the platform attaches")
+    site.add_argument("--ground", choices=("csf", "lowest"), default="csf")
+    site.add_argument("--no-canopy", action="store_true")
+    site.add_argument("--no-planes", action="store_true")
+    site.add_argument("--no-trunks", action="store_true", help="skip trunk detection")
+    site.add_argument("--trunk", action="append", default=[], metavar="X,Y")
+    site.add_argument("--max-trunks", type=int, default=20)
+    site.add_argument("--trim", type=float, default=0.999)
+    site.add_argument("--json", action="store_true")
+    site.set_defaults(func=_cmd_site)
 
     migrate = subparsers.add_parser(
         "migrate",
