@@ -170,9 +170,18 @@
   automatically detected trunks, 39 of 40 candidates on the park at a 1 m grid:
   5 883 ground faces, 4 957 canopy, 4.7 MB); interior falls back to the voxel
   block model until plane fitting replaces it.
-- [ ] **Open:** automatic trunk detection on a leafy park also accepts bushes;
-  it is tuned for the redwood-style trunk and needs a real bare-trunk scan to
-  confirm.
+- [x] **Tested:** trunk cross-sections are radial profiles, not circles: a
+  synthetic 0.34 × 0.20 m ellipse fits at eccentricity 1.50 (profile
+  0.213–0.318 m), while a 45 % arc stays circular at 1.01. Centres and profiles
+  are smoothed across slices before lofting.
+- [x] **Tested:** terrain uses **CSF** (`pip install cloth-simulation-filter`):
+  on the park it reports 18 % interpolated cells and a ground range of
+  −2.6…3.9 m, against −2.5…12.1 m with lowest-per-cell (bushes became terrain).
+- [x] **Tested:** the export carries fitted structures on a `Structures` layer,
+  20 000 scan points on a hidden `Scan` layer, and can omit the canopy
+  (`--no-canopy`) or the planes (`--no-planes`).
+- [ ] **Open:** automatic trunk detection on a leafy park still accepts shrubs;
+  it is tuned for the redwood-style trunk and needs a real bare-trunk scan.
 - [ ] Not built: platform-height scoring, interior plane export.
 
 ## Multi-Mapcher

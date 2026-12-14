@@ -24,7 +24,7 @@ import numpy as np
 
 from . import layout
 from .mesh import Surface, trim_points, voxel_surface
-from .reconstruct import fit_trunk, trunk_solid
+from .reconstruct import fit_ground, fit_planes, fit_trunk, trunk_solid
 from .site import DEFAULT_CANOPY_MIN, DEFAULT_GRID, SiteModel, build_site
 
 #: openSkp stores geometry in inches (1 in = 0.0254 m).
@@ -136,9 +136,12 @@ def export_site(
     name: str | None = None,
     out_dir: str | os.PathLike[str] | None = None,
     trim: float = 0.999,
-    scan_points: int = 0,
+    scan_points: int = 20000,
     trunk_regions: list[tuple[float, float]] | None = None,
     platform_height: float | None = None,
+    include_canopy: bool = True,
+    include_planes: bool = True,
+    ground_method: str = "csf",
 ) -> "SiteExportResult":
     """Write an outdoor site model: ground mesh, canopy surface, trunk solids."""
 
@@ -149,16 +152,25 @@ def export_site(
     root = Path(data_root).expanduser().resolve()
 
     points = trim_points(load_points(session), quantile=trim)
+    ground = fit_ground(points, grid=grid, method=ground_method)
     model = build_site(points, grid=grid, canopy_min=canopy_min, detect_trunks=False)
+    ground_faces = ground.faces()
+
+    planes = []
+    if include_planes:
+        above = points[points[:, 2] > ground.z_min + 0.4]
+        planes = [
+            plane
+            for plane in fit_planes(above, min_inliers=800)
+            if abs(plane.normal[2]) < 0.9  # ground itself is terrain, not structure
+            or plane.offset > ground.z_min + 1.0  # or a deck/roof well above it
+        ]
 
     # Trunks are reconstructed from regions the caller gives, never guessed.
     measured_trunks: list[list[tuple[float, float, float]]] = []
     inferred_trunks: list[list[tuple[float, float, float]]] = []
     trunk_fits: list[dict] = []
     if trunk_regions:
-        from .reconstruct import fit_ground
-
-        ground = fit_ground(points, grid=grid)
         for cx, cy in trunk_regions:
             fit = fit_trunk(
                 points,
@@ -198,9 +210,16 @@ def export_site(
         else None
     )
 
+    structure_mat = builder.add_material("structures", [150, 160, 175], 1.0) if planes else None
+
     ground_layer = builder.add_layer("Ground", color=[146, 138, 110])
-    canopy_layer = builder.add_layer("Canopy", color=[96, 170, 96])
+    canopy_layer = (
+        builder.add_layer("Canopy", color=[96, 170, 96]) if include_canopy else None
+    )
     trunk_layer = builder.add_layer("Trunks", color=[120, 92, 66])
+    structure_layer = (
+        builder.add_layer("Structures", color=[150, 160, 175]) if planes else None
+    )
     inferred_layer = (
         builder.add_layer("Trunks (inferred)", color=[190, 160, 120])
         if inferred_trunks
@@ -222,8 +241,14 @@ def export_site(
                 continue
             builder.add_face(_quad(face), material=material, layer=layer)
 
-    add_all(model.ground_faces, ground_mat, ground_layer)
-    add_all(model.canopy_faces, canopy_mat, canopy_layer)
+    add_all(ground_faces, ground_mat, ground_layer)
+    if include_canopy and canopy_layer is not None:
+        add_all(model.canopy_faces, canopy_mat, canopy_layer)
+    if planes and structure_layer is not None and structure_mat is not None:
+        for plane in planes:
+            builder.add_face(
+                _quad(plane.corners), material=structure_mat, layer=structure_layer
+            )
     add_all(model.trunk_faces + measured_trunks, trunk_mat, trunk_layer)
     if inferred_trunks and inferred_layer is not None and inferred_mat is not None:
         add_all(inferred_trunks, inferred_mat, inferred_layer)
@@ -265,6 +290,11 @@ def export_site(
         raise
 
     stats = model.stats()
+    stats["ground_method"] = ground.method
+    stats["ground_interpolated"] = round(ground.interpolated, 3)
+    stats["ground_faces"] = len(ground_faces)
+    stats["canopy_faces"] = len(model.canopy_faces) if include_canopy else 0
+    stats["structures"] = len(planes)
     stats["trunks"] = len(trunk_fits)
     stats["trunk_faces"] = len(measured_trunks) + len(inferred_trunks)
     stats["degenerate_faces_skipped"] = skipped

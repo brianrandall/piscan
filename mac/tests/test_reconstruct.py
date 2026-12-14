@@ -160,3 +160,62 @@ def test_planes_find_a_wall() -> None:
     normals = [np.abs(np.array(plane.normal)) for plane in planes]
     assert any(abs(n[0]) > 0.95 for n in normals)  # the wall faces x
     assert any(abs(n[2]) > 0.95 for n in normals)  # the floor faces z
+
+
+def test_an_elliptical_trunk_is_not_forced_to_a_circle() -> None:
+    """A redwood buttress is not round; the profile must show it."""
+
+    rng = np.random.default_rng(7)
+    rows = []
+    for z in np.arange(0.2, 3.0, 0.1):
+        for angle in np.linspace(0, 2 * math.pi, 120, endpoint=False):
+            # 0.34 m across x, 0.20 m across y, mildly tapering with height.
+            shrink = 1.0 - 0.05 * (z - 0.2)
+            rows.append(
+                (
+                    0.34 * shrink * math.cos(angle) + rng.normal(0, 0.004),
+                    0.20 * shrink * math.sin(angle) + rng.normal(0, 0.004),
+                    z + rng.normal(0, 0.004),
+                )
+            )
+
+    fit = fit_trunk(np.asarray(rows), (0.0, 0.0), ground_z=0.0)
+
+    assert fit is not None and fit.fitted
+    eccentricities = [item.eccentricity for item in fit.measured]
+    assert max(eccentricities) > 1.3
+    widest = max(fit.measured, key=lambda item: item.eccentricity)
+    assert widest.profile is not None
+    assert max(widest.profile) / min(widest.profile) > 1.3
+
+
+def test_ground_can_use_csf() -> None:
+    pytest.importorskip("CSF")
+
+    rng = np.random.default_rng(8)
+    plane = np.column_stack(
+        [rng.uniform(-8, 8, 6000), rng.uniform(-8, 8, 6000), rng.normal(0, 0.01, 6000)]
+    )
+    bushes = np.column_stack(
+        [
+            rng.uniform(-8, 8, 3000),
+            rng.uniform(-8, 8, 3000),
+            rng.uniform(0.4, 1.6, 3000),
+        ]
+    )
+
+    ground = fit_ground(np.vstack([plane, bushes]), grid=1.0, method="csf")
+
+    assert ground.method == "csf"
+    # A bush must not become terrain.
+    assert ground.z_max < 0.4
+    assert 0.0 <= ground.interpolated <= 1.0
+
+
+def test_ground_falls_back_to_lowest_without_csf() -> None:
+    rng = np.random.default_rng(9)
+    points = np.column_stack(
+        [rng.uniform(0, 10, 2000), rng.uniform(0, 10, 2000), rng.normal(0, 0.01, 2000)]
+    )
+    ground = fit_ground(points, grid=1.0, method="lowest")
+    assert ground.method == "lowest"

@@ -39,9 +39,19 @@ which parts it measured.
 
 | Fitter | Method | Honest limit |
 | --- | --- | --- |
-| `fit_trunk` | horizontal slices, RANSAC circle, robust taper | stops where foliage starts; above that it is a guess |
-| `fit_ground` | lowest return per cell, gap fill, smoothing | 48 % of cells on the park scan were interpolated under canopy |
-| `fit_planes` | RANSAC planes with in-plane extents | finds decks/walls/roofs; not furniture |
+| `fit_trunk` | 20 cm slices, RANSAC circle for the centre, **radial profile** per slice (16 angular bins, 75th percentile), centres and profiles smoothed across z, clamped taper above the measured zone | stops where foliage starts; a redwood buttress is captured, a leaning trunk still is not |
+| `fit_ground` | **CSF** cloth-simulation ground classification (python `CSF`), then a heightfield from ground points only | 18 % of the park's cells had no ground return and are interpolated |
+| `fit_planes` | RANSAC planes with in-plane extents, corners snapped to the plane | finds decks/walls/roofs; not furniture |
+
+Cross-sections are **profiles, not circles**. A circle fit gives the centre, then
+the radius is sampled in 16 angular bins around it and smoothed, so an elliptical
+or buttressed stem lofts as what it is. Bands between rings are triangulated:
+with a profile the four-point band is twisted, and openSkp refuses non-planar
+faces. On a partial arc the centroid would be biased, so the centre refinement
+only runs when at least 70 % of the ring is seen.
+
+Measured on a synthetic ellipse (0.34 × 0.20 m): fitted eccentricity 1.50,
+profile 0.213–0.318 m. A 45 % arc of a circle stays circular at 1.01.
 
 `find_trunks` proposes candidates from dense, tight clusters in the 0.5–2.5 m
 band, but on a leafy park it is suggestive rather than reliable: pointing
@@ -55,9 +65,13 @@ piscan export --data-root ~/piScan-data --project <project> --mode site \
   --trunk=-45.3,-9.0 --trunk=-54.3,-5.0 --platform-height 3.0
 ```
 
-Layers: `Ground`, `Canopy`, `Trunks`, `Trunks (inferred)`, and optionally
-`Scan` (hidden construction points) with `--points N`. At a 1 m grid the park
-costs 20 821 ground faces, 15 483 canopy faces and 452 trunk faces.
+Layers: `Ground` (CSF terrain), `Canopy`, `Trunks`, `Trunks (inferred)`,
+`Structures` (fitted planes) and `Scan` (hidden construction points, 20 000 by
+default). Flags: `--no-canopy`, `--no-planes`, `--ground csf|lowest`,
+`--points N`.
+
+At a 1 m grid the park is 5 350 ground faces, 4 957 canopy faces, 12 trunks and
+6 structures — 5.5 MB.
 
 ## Measured behaviour on the vendor park scan
 
@@ -82,4 +96,5 @@ its type.
 
 1. Platform-height scoring: fit quality judged where the hardware attaches.
 2. Interior plane export (walls/floors as real rectangles).
-3. Tighten automatic trunk detection on a real bare-trunk scan.
+3. Tighten automatic trunk detection on a real bare-trunk scan — on this leafy
+   park it still proposes 12+ candidates for what are mostly shrubs.

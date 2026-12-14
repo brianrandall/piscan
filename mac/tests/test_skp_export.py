@@ -154,3 +154,47 @@ def test_site_export_splits_layers_and_keeps_trunk_evidence(tmp_path: Path) -> N
     assert entry["trunks"][0]["measured_top_z"] > 0.5
     # 2 m is above the measured trunk, so it must be reported as inferred.
     assert entry["trunks"][0]["platform"]["measured"] is False
+
+
+def test_site_export_can_skip_the_canopy(tmp_path: Path) -> None:
+    import math
+
+    rng = np.random.default_rng(11)
+    ground = np.column_stack(
+        [rng.uniform(-5, 5, 3000), rng.uniform(-5, 5, 3000), rng.normal(0, 0.01, 3000)]
+    )
+    canopy = np.column_stack(
+        [rng.normal(0, 1.0, 1500), rng.normal(0, 1.0, 1500), rng.uniform(2, 3.5, 1500)]
+    )
+    session = make_map_session(tmp_path, np.vstack([ground, canopy]))
+
+    from piscan.skp_export import export_site
+
+    result = export_site(tmp_path, session.path, grid=0.5, include_canopy=False)
+
+    assert result.stats["canopy_faces"] == 0
+    scene = pyproject_skp.SkpFile(str(result.path)).build_scene()
+    assert "Canopy" not in scene.layer_hidden
+
+
+def test_site_export_writes_structures(tmp_path: Path) -> None:
+    rng = np.random.default_rng(12)
+    floor = np.column_stack(
+        [rng.uniform(-5, 5, 3000), rng.uniform(-5, 5, 3000), rng.normal(0, 0.01, 3000)]
+    )
+    wall = np.column_stack(
+        [
+            np.full(2000, 3.0) + rng.normal(0, 0.01, 2000),
+            rng.uniform(-3, 3, 2000),
+            rng.uniform(0.5, 3.0, 2000),
+        ]
+    )
+    session = make_map_session(tmp_path, np.vstack([floor, wall]))
+
+    from piscan.skp_export import export_site
+
+    result = export_site(tmp_path, session.path, grid=0.5)
+
+    assert result.stats["structures"] >= 1
+    scene = pyproject_skp.SkpFile(str(result.path)).build_scene()
+    assert "Structures" in scene.layer_hidden

@@ -293,6 +293,9 @@ def _cmd_export(args: argparse.Namespace) -> int:
                     canopy_min=args.canopy_min,
                     platform_height=args.platform_height,
                     trunk_regions=trunk_regions,
+                    include_canopy=not args.no_canopy,
+                    include_planes=not args.no_planes,
+                    ground_method=args.ground,
                     scan_points=args.points,
                     name=args.name,
                     out_dir=args.out,
@@ -648,12 +651,18 @@ def build_parser() -> argparse.ArgumentParser:
                         help="height above ground that counts as canopy (default 1.0)")
     export.add_argument("--platform-height", type=float, default=None,
                         help="height above ground where a platform attaches")
+    export.add_argument("--no-canopy", action="store_true",
+                        help="omit the canopy surface (ground and trunks only)")
+    export.add_argument("--no-planes", action="store_true",
+                        help="omit fitted structures (walls, decks, roofs)")
+    export.add_argument("--ground", choices=("csf", "lowest"), default="csf",
+                        help="terrain extraction: CSF cloth simulation (default) or lowest-per-cell")
     export.add_argument("--trunk", action="append", default=[], metavar="X,Y",
                         help="reconstruct a trunk at this plan position (repeatable)")
     export.add_argument("--max-trunks", type=int, default=40,
                         help="cap on automatically detected trunks (default 40)")
-    export.add_argument("--points", type=int, default=0,
-                        help="also write this many scan points on a hidden layer")
+    export.add_argument("--points", type=int, default=20000,
+                        help="scan points kept on a hidden layer (0 disables)")
     export.add_argument(
         "--voxel",
         type=float,

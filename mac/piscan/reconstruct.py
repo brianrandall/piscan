@@ -110,6 +110,10 @@ class Slice:
     tolerance: float
     coverage: float  # share of the circle seen, 0..1
     residual: float | None
+    #: Radius per angular bin around the centre — the fitted cross-section.
+    #: A redwood buttress is not a circle, so this is what gets lofted.
+    profile: list[float] | None = None
+    eccentricity: float = 1.0
 
     @property
     def ratio(self) -> float:
@@ -181,6 +185,56 @@ class TrunkFit:
         return self.radius_at_base, False
 
 
+PROFILE_BINS = 16
+
+
+def radial_profile(
+    centre: tuple[float, float],
+    xy: np.ndarray,
+    mask: np.ndarray,
+    *,
+    bins: int = PROFILE_BINS,
+) -> tuple[list[float], float]:
+    """Radius per angular bin — the fitted cross-section of one slice.
+
+    Bins need real support: a single stray point near the axis must not become
+    a notch in the trunk, so a bin is only trusted with several points and the
+    rest is interpolated around the circle. Returns the profile and its
+    eccentricity (max/min): 1.0 is a circle, larger is a buttress or a flute.
+    """
+
+    if not mask.any():
+        return [], 1.0
+
+    dx = xy[mask][:, 0] - centre[0]
+    dy = xy[mask][:, 1] - centre[1]
+    angles = np.arctan2(dy, dx)
+    radii = np.hypot(dx, dy)
+    index = ((angles + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+
+    values = np.full(bins, np.nan)
+    for b in range(bins):
+        selected = radii[index == b]
+        if len(selected) >= 2:
+            values[b] = float(np.percentile(selected, 75))
+
+    known = ~np.isnan(values)
+    if known.sum() < 4:
+        if known.any():
+            values[:] = np.nanmean(values)
+            return [round(float(v), 4) for v in values], 1.0
+        return [], 1.0
+
+    x = np.arange(bins, dtype=float)
+    xk = np.concatenate([x[known] - bins, x[known], x[known] + bins])
+    vk = np.tile(values[known], 3)
+    filled = np.interp(x, xk, vk)
+    values = (filled + np.roll(filled, 1) + np.roll(filled, -1)) / 3.0
+
+    eccentricity = float(values.max() / max(values.min(), 1e-6))
+    return [round(float(v), 4) for v in values], eccentricity
+
+
 def _angular_coverage(centre, xy, mask, bins: int = 18) -> float:
     if not mask.any():
         return 0.0
@@ -242,8 +296,30 @@ def fit_trunk(
             misses += 1
         else:
             fx, fy, radius, mask = result
-            coverage = _angular_coverage((fx, fy), band[:, :2], mask)
+            # How much of the stem we actually see: measured on every
+            # plausible point, not on the circle inliers (an ellipse keeps only
+            # part of its ring inside a circle test).
+            limit = max(radius * 1.8, radius + tolerance * 2)
+            distances = np.hypot(band[:, 0] - fx, band[:, 1] - fy)
+            plausible = distances <= limit
+            coverage = _angular_coverage((fx, fy), band[:, :2], plausible)
             distance = np.abs(np.hypot(band[mask, 0] - fx, band[mask, 1] - fy) - radius)
+            # Profile from every plausible trunk point, not just the circle
+            # inliers: an ellipse's extremes are precisely what a circle
+            # inlier test throws away.
+            centre_for_profile = (fx, fy)
+            if coverage >= 0.7 and plausible.sum() >= 12:
+                # A full ring: its centroid is the true centre, which a circle
+                # fit to an ellipse does not give. On a partial arc that would
+                # be biased, so it is only used when most of the ring is seen.
+                cx2 = float(band[plausible, 0].mean())
+                cy2 = float(band[plausible, 1].mean())
+                distances2 = np.hypot(band[:, 0] - cx2, band[:, 1] - cy2)
+                plausible = distances2 <= limit
+                centre_for_profile = (cx2, cy2)
+            profile, eccentricity = radial_profile(
+                centre_for_profile, band[:, :2], plausible
+            )
             item = Slice(
                 z=float(z),
                 centre=(fx, fy),
@@ -253,6 +329,8 @@ def fit_trunk(
                 tolerance=tolerance,
                 coverage=coverage,
                 residual=float(np.median(distance)),
+                profile=profile or None,
+                eccentricity=eccentricity,
             )
             fit.slices.append(item)
             good = item.ratio >= MIN_INLIER_RATIO and coverage >= 0.15
@@ -267,6 +345,28 @@ def fit_trunk(
 
     if not fit.measured:
         return None
+
+    # Smooth the measured sequence: slice-to-slice jitter must not become
+    # facets in the loft. Centres and profiles are averaged over neighbours.
+    if len(fit.measured) >= 3:
+        centres = np.array([item.centre for item in fit.measured], dtype=float)
+        smoothed = centres.copy()
+        for index in range(1, len(centres) - 1):
+            smoothed[index] = (centres[index - 1] + 2 * centres[index] + centres[index + 1]) / 4
+        for item, centre in zip(fit.measured, smoothed):
+            item.centre = (float(centre[0]), float(centre[1]))
+
+        profiles = [item.profile for item in fit.measured]
+        if all(profiles):
+            matrix = np.array(profiles, dtype=float)
+            for index in range(1, len(matrix) - 1):
+                matrix[index] = (
+                    matrix[index - 1] + 2 * matrix[index] + matrix[index + 1]
+                ) / 4
+            for item, row in zip(fit.measured, matrix):
+                item.profile = [round(float(v), 4) for v in row]
+                item.radius = float(row.mean())
+                item.eccentricity = float(row.max() / max(row.min(), 1e-6))
 
     # Base radius from the lowest few accepted slices, not from a taper
     # intercept: foliage creeping into the top slices would skew an intercept.
@@ -330,40 +430,51 @@ def trunk_solid(
     measured: list[list[tuple[float, float, float]]] = []
     inferred: list[list[tuple[float, float, float]]] = []
 
-    def ring(z: float, radius: float):
+    def ring_points(z: float, profile, centre, radius: float):
+        values = profile if profile else [radius] * sides
         return [
             (
-                fit.centre[0] + radius * math.cos(2 * math.pi * i / sides),
-                fit.centre[1] + radius * math.sin(2 * math.pi * i / sides),
+                centre[0] + values[i % len(values)] * math.cos(2 * math.pi * i / sides),
+                centre[1] + values[i % len(values)] * math.sin(2 * math.pi * i / sides),
                 z,
             )
             for i in range(sides)
         ]
 
-    def band(z0, r0, z1, r1, target):
-        lower = ring(z0, r0)
-        upper = ring(z1, r1)
+    def band(lower, upper, target):
+        # Triangles, not quads: with a radial profile the two rings generally
+        # differ in radius, so a four-point band is twisted and openSkp refuses
+        # non-planar faces.
         for i in range(sides):
             j = (i + 1) % sides
-            target.append([lower[i], lower[j], upper[j], upper[i]])
+            target.append([lower[i], lower[j], upper[j]])
+            target.append([lower[i], upper[j], upper[i]])
 
-    for (z0, r0), (z1, r1) in zip(rings, rings[1:]):
-        if z1 > stop:
+    previous = ring_points(rings[0][0], fit.measured[0].profile, fit.measured[0].centre, rings[0][1])
+    for item in fit.measured[1:]:
+        if item.z > stop:
             break
-        band(z0, r0, z1, r1, measured)
+        current = ring_points(item.z, item.profile, item.centre, item.radius)
+        band(previous, current, measured)
+        previous = current
 
-    measured.append(ring(rings[0][0], rings[0][1])[::-1])  # base cap
+    measured.append(
+        ring_points(rings[0][0], fit.measured[0].profile, fit.measured[0].centre, rings[0][1])[::-1]
+    )  # base cap
 
     if inferred_tail and fit.taper is not None and stop > (fit.measured_top or 0):
         last_z, last_r = fit.measured_top, fit.radius_at_base
         radius, _ = fit.radius_at(last_z)
         z = last_z
+        previous_ring = ring_points(z, None, fit.centre, radius)
         while z < stop:
             nxt = min(stop, z + DEFAULT_STEP)
             r_next, _ = fit.radius_at(nxt)
-            band(z, radius, nxt, r_next, inferred)
+            next_ring = ring_points(nxt, None, fit.centre, r_next)
+            band(previous_ring, next_ring, inferred)
+            previous_ring = next_ring
             z, radius = nxt, r_next
-        inferred.append(ring(stop, radius))
+        inferred.append(ring_points(stop, None, fit.centre, radius))
 
     return measured, inferred
 
@@ -377,7 +488,9 @@ def find_trunks(
     min_points: int = 120,
     max_spread: float = 0.45,
     min_separation: float = 2.0,
-    min_span: float = 0.8,
+    min_span: float = 1.2,
+    max_base_radius: float = 0.5,
+    min_coverage: float = 0.35,
     platform_height: float | None = None,
     limit: int = 40,
 ) -> list["TrunkFit"]:
@@ -442,7 +555,13 @@ def find_trunks(
             ground_z=ground.z_at(cx, cy),
             platform_height=platform_height,
         )
-        if fit is None or not fit.fitted or fit.measured_span < min_span:
+        if fit is None or not fit.fitted:
+            continue
+        if fit.measured_span < min_span:
+            continue
+        if (fit.radius_at_base or 0.0) > max_base_radius:
+            continue
+        if np.mean([item.coverage for item in fit.measured]) < min_coverage:
             continue
         centres.append((cx, cy))
         fits.append(fit)
@@ -466,6 +585,7 @@ class GroundSurface:
     z_min: float = 0.0
     z_max: float = 0.0
     interpolated: float = 0.0
+    method: str = "lowest"
 
     def z_at(self, x: float, y: float) -> float | None:
         i = int(math.floor(x / self.grid) - self.origin[0])
@@ -485,10 +605,73 @@ class GroundSurface:
         return faces
 
 
-def fit_ground(points: np.ndarray, *, grid: float = 0.5, margin: float = 3.0) -> GroundSurface:
-    """Heightfield from the lowest return per cell, over the scanned footprint."""
+def _csf_ground_mask(points: np.ndarray, *, downsample: float = 0.25) -> np.ndarray | None:
+    """Ground points via Cloth Simulation Filtering, or None if unavailable.
+
+    CSF hangs a cloth above an inverted copy of the cloud and lets it settle, so
+    a bush or a rock does not become terrain the way it does with "lowest point
+    per cell".
+    """
+
+    try:
+        import CSF  # type: ignore
+    except ImportError:
+        return None
 
     xyz = np.asarray(points, dtype=np.float64)
+    keep = np.ones(len(xyz), dtype=bool)
+    if downsample > 0:
+        cells = np.floor(xyz / downsample).astype(np.int64)
+        _, first = np.unique(cells, axis=0, return_index=True)
+        keep = np.zeros(len(xyz), dtype=bool)
+        keep[first] = True
+    sample = xyz[keep]
+
+    import contextlib
+    import os
+
+    filter_ = CSF.CSF()
+    filter_.params.cloth_resolution = max(0.5, downsample * 2 if downsample else 1.0)
+    filter_.params.rigidness = 2
+    filter_.params.class_threshold = 0.5
+    filter_.params.time_step = 0.65
+    filter_.setPointCloud(sample.tolist())
+
+    ground = CSF.VecInt()
+    off_ground = CSF.VecInt()
+    # The library prints progress straight to stdout; keep it out of our output.
+    saved = os.dup(1)
+    try:
+        with open(os.devnull, "w") as devnull:
+            os.dup2(devnull.fileno(), 1)
+            filter_.do_filtering(ground, off_ground)
+    finally:
+        os.dup2(saved, 1)
+        os.close(saved)
+
+    index = np.array(list(ground), dtype=np.int64)
+    mask = np.zeros(len(xyz), dtype=bool)
+    mask[np.flatnonzero(keep)[index]] = True
+    return mask
+
+
+def fit_ground(
+    points: np.ndarray,
+    *,
+    grid: float = 0.5,
+    margin: float = 3.0,
+    method: str = "csf",
+) -> GroundSurface:
+    """Terrain heightfield, by default from CSF-classified ground points."""
+
+    xyz = np.asarray(points, dtype=np.float64)
+    ground_mask = _csf_ground_mask(xyz) if method == "csf" else None
+    if ground_mask is not None and ground_mask.sum() >= 100:
+        method_used = "csf"
+        source = xyz[ground_mask]
+    else:
+        method_used = "lowest"
+        source = xyz
     origin = np.floor(xyz[:, :2].min(axis=0) / grid).astype(np.int64) - 1
     ij = np.floor(xyz[:, :2] / grid).astype(np.int64) - origin
     shape = tuple(int(v) for v in ij.max(axis=0) + 2)
@@ -498,6 +681,18 @@ def fit_ground(points: np.ndarray, *, grid: float = 0.5, margin: float = 3.0) ->
     np.add.at(count, (ij[:, 0], ij[:, 1]), 1)
     np.minimum.at(low, (ij[:, 0], ij[:, 1]), xyz[:, 2])
     data = count > 0
+
+    if method_used == "csf":
+        # Recompute the cells from ground points only, but keep the same grid so
+        # the footprint still matches the whole scan.
+        ground_count = np.zeros(shape, dtype=np.int32)
+        ground_low = np.full(shape, np.inf)
+        gij = np.floor(source[:, :2] / grid).astype(np.int64) - origin
+        np.add.at(ground_count, (gij[:, 0], gij[:, 1]), 1)
+        np.minimum.at(ground_low, (gij[:, 0], gij[:, 1]), source[:, 2])
+        has_ground = ground_count > 0
+        low = np.where(has_ground, ground_low, low)
+        data = has_ground
 
     heights = low.copy()
     heights[~data] = np.nan
@@ -511,6 +706,11 @@ def fit_ground(points: np.ndarray, *, grid: float = 0.5, margin: float = 3.0) ->
     distance = ndimage.distance_transform_edt(~data)
     covered = distance <= margin / grid
 
+    any_cells = count > 0
+    interpolated = float(
+        ((any_cells & ~data).sum() / max(1, any_cells.sum()))
+    )
+
     return GroundSurface(
         grid=grid,
         heights=filled,
@@ -518,7 +718,8 @@ def fit_ground(points: np.ndarray, *, grid: float = 0.5, margin: float = 3.0) ->
         covered=covered,
         z_min=float(np.nanmin(filled)),
         z_max=float(np.nanmax(filled)),
-        interpolated=float((~data).sum() / max(1, data.size)),
+        interpolated=interpolated,
+        method=method_used,
     )
 
 
@@ -598,11 +799,22 @@ def fit_planes(
         local = subset - centre
         a = local @ u
         b = local @ v
+        raw_corners = [
+            centre + u * a.min() + v * b.min(),
+            centre + u * a.max() + v * b.min(),
+            centre + u * a.max() + v * b.max(),
+            centre + u * a.min() + v * b.max(),
+        ]
+        # Snap exactly onto the plane: openSkp rejects a face that is even a
+        # fraction of a millimetre out, and float arithmetic drifts.
         corners = [
-            tuple((centre + u * a.min() + v * b.min()).tolist()),
-            tuple((centre + u * a.max() + v * b.min()).tolist()),
-            tuple((centre + u * a.max() + v * b.max()).tolist()),
-            tuple((centre + u * a.min() + v * b.max()).tolist()),
+            tuple(
+                (
+                    corner
+                    - normal * float(np.dot(corner - centre, normal))
+                ).tolist()
+            )
+            for corner in raw_corners
         ]
         planes.append(
             PlaneFit(
