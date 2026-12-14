@@ -1,0 +1,162 @@
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from piscan.reconstruct import fit_ground, fit_planes, fit_trunk, trunk_solid
+
+
+def cylinder(
+    *,
+    centre=(1.0, 2.0),
+    radius=0.25,
+    z0=0.0,
+    z1=4.0,
+    taper=0.0,
+    per_slice=90,
+    step=0.1,
+    noise=0.004,
+    seed=1,
+    arc=None,
+):
+    """Points on a cylinder's surface, optionally a partial arc."""
+
+    rng = np.random.default_rng(seed)
+    angles = np.linspace(0, 2 * math.pi, per_slice, endpoint=False)
+    if arc is not None:
+        angles = angles[: int(per_slice * arc)]
+    rows = []
+    for z in np.arange(z0, z1, step):
+        r = radius + taper * (z - z0)
+        for a in angles:
+            rows.append(
+                (
+                    centre[0] + r * math.cos(a) + rng.normal(0, noise),
+                    centre[1] + r * math.sin(a) + rng.normal(0, noise),
+                    z + rng.normal(0, noise),
+                )
+            )
+    return np.asarray(rows)
+
+
+def foliage(centre=(1.0, 2.0), radius=0.9, z0=1.0, z1=5.0, n=6000, seed=2):
+    """Vegetation: points scattered in a wide annulus above the trunk."""
+
+    rng = np.random.default_rng(seed)
+    angles = rng.uniform(0, 2 * math.pi, n)
+    radii = rng.uniform(0.25, radius, n)
+    z = rng.uniform(z0, z1, n)
+    return np.column_stack(
+        [centre[0] + radii * np.cos(angles), centre[1] + radii * np.sin(angles), z]
+    )
+
+
+def test_fits_a_clean_cylinder() -> None:
+    points = cylinder()
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=2.5)
+
+    assert fit is not None and fit.fitted
+    assert fit.radius_at_base == pytest.approx(0.25, abs=0.015)
+    assert fit.centre[0] == pytest.approx(1.0, abs=0.02)
+    assert fit.centre[1] == pytest.approx(2.0, abs=0.02)
+    assert fit.measured_top > 3.5
+    assert fit.platform_measured is True
+    assert fit.radius_at_platform == pytest.approx(0.25, abs=0.02)
+
+
+def test_a_tapered_trunk_reports_its_taper() -> None:
+    points = cylinder(radius=0.40, taper=-0.04)
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=3.0)
+
+    assert fit is not None and fit.fitted
+    assert fit.taper is not None
+    assert fit.taper[1] < 0  # narrowing with height
+    assert fit.radius_at_platform is not None
+    assert fit.radius_at_platform < fit.radius_at_base
+
+
+def test_foliage_stops_the_measured_zone_and_is_labelled_inferred() -> None:
+    points = np.vstack([cylinder(z1=1.2), foliage(z0=1.2)])
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=3.5)
+
+    assert fit is not None and fit.fitted
+    # It must not claim to have measured up where the leaves are.
+    assert fit.measured_top < 2.0
+    assert fit.platform_measured is False
+    assert fit.radius_at_platform is not None
+    assert any("inferred" in note for note in fit.notes)
+
+
+def test_a_partly_occluded_trunk_still_fits() -> None:
+    points = cylinder(arc=0.45)  # seen from one side only
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0)
+
+    assert fit is not None and fit.fitted
+    assert fit.radius_at_base == pytest.approx(0.25, abs=0.02)
+    assert min(item.coverage for item in fit.measured) < 0.7
+
+
+def test_a_bush_is_not_a_trunk() -> None:
+    points = foliage(radius=1.4, z0=0.2, z1=1.5, n=4000)
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0)
+
+    # Either it refuses, or it reports a poor fit — it must not look confident.
+    if fit is not None and fit.fitted:
+        assert fit.measured_top is None or fit.measured_top < 1.0
+
+
+def test_trunk_solid_splits_measured_from_inferred() -> None:
+    points = np.vstack([cylinder(z1=1.2), foliage(z0=1.2)])
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=4.0)
+    assert fit is not None
+
+    measured, inferred = trunk_solid(fit, top=4.0, inferred_tail=True)
+
+    assert measured, "expected a measured solid"
+    assert inferred, "expected an inferred upper taper"
+    top_measured = max(v[2] for f in measured for v in f)
+    assert top_measured <= fit.measured_top + 0.3
+    assert max(v[2] for f in inferred for v in f) == pytest.approx(4.0, abs=0.3)
+
+
+def test_ground_heightfield_recovers_a_slope() -> None:
+    rng = np.random.default_rng(3)
+    x = rng.uniform(0, 20, 20000)
+    y = rng.uniform(0, 20, 20000)
+    z = 0.05 * x - 0.02 * y + rng.normal(0, 0.01, len(x))
+    points = np.column_stack([x, y, z])
+
+    ground = fit_ground(points, grid=1.0)
+
+    assert ground.z_at(2.0, 2.0) == pytest.approx(0.06, abs=0.08)
+    assert ground.z_at(18.0, 18.0) == pytest.approx(0.54, abs=0.08)
+    assert len(ground.faces()) > 100
+
+
+def test_planes_find_a_wall() -> None:
+    rng = np.random.default_rng(4)
+    y = rng.uniform(0, 6, 3000)
+    z = rng.uniform(0, 3, 3000)
+    x = np.full(len(y), 5.0) + rng.normal(0, 0.01, len(y))
+    wall = np.column_stack([x, y, z])
+    floor = np.column_stack(
+        [
+            rng.uniform(0, 6, 3000),
+            rng.uniform(0, 6, 3000),
+            rng.normal(0, 0.01, 3000),
+        ]
+    )
+
+    planes = fit_planes(np.vstack([wall, floor]), min_inliers=500)
+
+    assert len(planes) >= 2
+    normals = [np.abs(np.array(plane.normal)) for plane in planes]
+    assert any(abs(n[0]) > 0.95 for n in normals)  # the wall faces x
+    assert any(abs(n[2]) > 0.95 for n in normals)  # the floor faces z

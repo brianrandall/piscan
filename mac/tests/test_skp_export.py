@@ -103,3 +103,54 @@ def test_export_records_provenance(tmp_path: Path) -> None:
     assert entry["voxel_m"] == 0.5
     assert entry["units"] == "metres (written as inches)"
     assert entry["faces"] > 0
+
+
+def test_site_export_splits_layers_and_keeps_trunk_evidence(tmp_path: Path) -> None:
+    import math
+
+    # Flat ground, a trunk at the origin, and a canopy blob over it.
+    rng = np.random.default_rng(5)
+    ground = np.column_stack(
+        [
+            rng.uniform(-6, 6, 4000),
+            rng.uniform(-6, 6, 4000),
+            rng.normal(0, 0.01, 4000),
+        ]
+    )
+    trunk = []
+    for z in np.arange(0.2, 1.4, 0.05):
+        for angle in np.linspace(0, 2 * math.pi, 40, endpoint=False):
+            trunk.append((0.2 * math.cos(angle), 0.2 * math.sin(angle), z))
+    canopy = np.column_stack(
+        [
+            rng.normal(0, 1.2, 2000),
+            rng.normal(0, 1.2, 2000),
+            rng.uniform(2.0, 4.0, 2000),
+        ]
+    )
+    session = make_map_session(tmp_path, np.vstack([ground, trunk, canopy]))
+
+    from piscan.skp_export import export_site
+
+    result = export_site(
+        tmp_path,
+        session.path,
+        grid=0.5,
+        trunk_regions=[(0.0, 0.0)],
+        platform_height=2.0,
+    )
+
+    assert result.path.is_file()
+    assert result.stats["trunks"] == 1
+    assert result.stats["trunk_faces"] > 0
+
+    scene = pyproject_skp.SkpFile(str(result.path)).build_scene()
+    layers = set(scene.layer_hidden.keys())
+    assert {"Ground", "Canopy", "Trunks"} <= layers
+
+    index = json.loads((result.path.parent / "index.json").read_text(encoding="utf-8"))
+    entry = [e for e in index["exports"] if e["file"] == result.path.name][0]
+    assert entry["mode"] == "site"
+    assert entry["trunks"][0]["measured_top_z"] > 0.5
+    # 2 m is above the measured trunk, so it must be reported as inferred.
+    assert entry["trunks"][0]["platform"]["measured"] is False

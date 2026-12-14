@@ -107,6 +107,17 @@ def find_session(
     return None
 
 
+def find_session_by_folder(
+    data_root: str | os.PathLike[str], folder: str
+) -> Path | None:
+    """Find a session folder by name, wherever its project lives."""
+
+    for session in iter_sessions(data_root):
+        if session.name == folder:
+            return session
+    return None
+
+
 def relative_path(data_root: str | os.PathLike[str], session: Path) -> str:
     """A session's path relative to the data root, POSIX style."""
 

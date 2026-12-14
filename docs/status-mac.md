@@ -152,7 +152,23 @@
 - [ ] Untested: bag → session for recordings longer than the park one
   (conversion holds the slice in memory).
 
-## Reconstruction / Multi-Mapcher
+## Reconstruction (scan-to-CAD)
+- [x] **Tested:** `piscan reconstruct` fits trunks per slice (RANSAC circle),
+  reports the measured zone, and marks anything above it as inferred. On the
+  park scan it measures 1.2–1.4 m up before foliage wins, with base diameters
+  22–34 cm and an explicit note when radius grows with height (foliage in the
+  zone).
+- [x] **Tested:** `piscan export --mode site` writes Ground/Canopy/Trunks/
+  Trunks(inferred) layers plus `exports/index.json` provenance; ground 20 821
+  faces, canopy 15 483, two trunks, 12.9 MB at a 0.5 m grid.
+- [x] **Tested:** registration quality — a single frame's floor is 3.9 cm thick
+  (median), the map's 6.5 cm / 17.5 cm p90 over 196 m. The mess was geometry,
+  not SLAM.
+- [ ] Untested: a real redwood or bare-trunk scan (the park is leafy).
+- [ ] Not built: the selection UI, platform-height scoring, automatic approvable
+  detection.
+
+## Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
 - [ ] Untested: synthetic overlapping sessions, no-overlap rejection, repetitive-tree rejection.
 - [ ] Untested: real L2 / field scan alignment.

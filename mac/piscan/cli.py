@@ -11,7 +11,7 @@ from . import __version__
 from .catalog import build_catalogs
 from .importer import import_session
 from .migrate import migrate_layout
-from .skp_export import DEFAULT_VOXEL, ExportError, export_session
+from .skp_export import DEFAULT_VOXEL, ExportError, export_session, export_site
 from .pull import DEFAULT_REMOTE_SCRIPT, PullError, pull_completed, watch_completed
 from .session import verify_session
 
@@ -100,16 +100,103 @@ def _cmd_import(args: argparse.Namespace) -> int:
     return 0 if result.ok else 1
 
 
+def _cmd_reconstruct(args: argparse.Namespace) -> int:
+    from .mesh import trim_points
+    from .reconstruct import fit_ground, fit_trunk, find_trunks
+    from .skp_export import load_points
+
+    root = args.data_root.expanduser().resolve()
+    from . import layout
+
+    session = Path(args.session).expanduser()
+    if not session.is_dir():
+        found = layout.find_session_by_folder(root, str(args.session)) or layout.find_session(
+            root, str(args.session)
+        )
+        if found is None:
+            print(f"ERROR no such session: {args.session}", file=sys.stderr)
+            return 2
+        session = found
+
+    points = trim_points(load_points(session), quantile=args.trim)
+    ground = fit_ground(points, grid=args.grid)
+
+    if args.region:
+        try:
+            parts = [float(value) for value in args.region.split(",")]
+        except ValueError:
+            print("ERROR --region expects x,y[,radius]", file=sys.stderr)
+            return 2
+        if len(parts) < 2:
+            print("ERROR --region expects x,y[,radius]", file=sys.stderr)
+            return 2
+        fits = []
+        fit = fit_trunk(
+            points,
+            (parts[0], parts[1]),
+            region_radius=parts[2] if len(parts) > 2 else 1.5,
+            ground_z=ground.z_at(parts[0], parts[1]),
+            platform_height=args.platform_height,
+        )
+        if fit is not None:
+            fits.append(fit)
+    elif args.auto:
+        fits = find_trunks(
+            points,
+            ground,
+            platform_height=args.platform_height,
+            limit=args.limit,
+        )
+    else:
+        print("ERROR choose --region x,y or --auto", file=sys.stderr)
+        return 2
+
+    payload = [fit.as_dict() for fit in fits if fit.fitted]
+    if args.json:
+        print(json.dumps({"ground": {"z": [round(ground.z_min, 2), round(ground.z_max, 2)],
+                                     "interpolated": round(ground.interpolated, 3)},
+                          "trunks": payload}, indent=2))
+        return 0 if payload else 1
+
+    if not payload:
+        print("No trunk fitted. Point --region at the tree, or widen the radius.")
+        return 1
+
+    print(f"ground {ground.z_min:.1f}..{ground.z_max:.1f} m "
+          f"({ground.interpolated * 100:.0f}% interpolated)")
+    for fit in fits:
+        if not fit.fitted:
+            continue
+        base = fit.radius_at_base or 0
+        print(f"\ntrunk ({fit.centre[0]:.1f}, {fit.centre[1]:.1f})  base z {fit.ground_z:.2f} m")
+        print(f"  diameter at base      {base * 200:.0f} cm")
+        print(f"  measured up to        {fit.measured_top:.2f} m "
+              f"({len(fit.measured)} slices)")
+        for note in fit.notes:
+            print(f"  note: {note}")
+        if fit.platform_height is not None and fit.radius_at_platform is not None:
+            kind = "measured" if fit.platform_measured else "inferred"
+            print(f"  diameter at {fit.platform_height:.2f} m   "
+                  f"{fit.radius_at_platform * 200:.0f} cm ({kind})")
+    return 0
+
+
 def _cmd_export(args: argparse.Namespace) -> int:
     from . import layout
 
     root = args.data_root.expanduser().resolve()
     sessions: list[Path] = []
 
+    from . import layout
+
     if args.session is not None:
         given = args.session.expanduser()
         if not given.is_dir():
-            found = layout.find_session(root, str(args.session))
+            from . import layout as layout_module
+
+            found = layout_module.find_session_by_folder(
+                root, str(args.session)
+            ) or layout_module.find_session(root, str(args.session))
             if found is None:
                 print(f"ERROR no such session: {args.session}", file=sys.stderr)
                 return 2
@@ -144,6 +231,27 @@ def _cmd_export(args: argparse.Namespace) -> int:
     failures = 0
     for session in sessions:
         try:
+            if args.mode == "site":
+                trunk_regions = []
+                for value in args.trunk or []:
+                    parts = [float(item) for item in value.split(",")]
+                    if len(parts) != 2:
+                        raise ValueError(f"--trunk expects x,y (got {value!r})")
+                    trunk_regions.append((parts[0], parts[1]))
+                result = export_site(
+                    root,
+                    session,
+                    grid=args.grid,
+                    canopy_min=args.canopy_min,
+                    platform_height=args.platform_height,
+                    trunk_regions=trunk_regions,
+                    scan_points=args.points,
+                    name=args.name,
+                    out_dir=args.out,
+                    trim=args.trim,
+                )
+                results.append(result)
+                continue
             results.append(
                 export_session(
                     root,
@@ -158,32 +266,45 @@ def _cmd_export(args: argparse.Namespace) -> int:
             failures += 1
             print(f"SKIPPED {session.name}: {exc}", file=sys.stderr)
 
-    if args.json:
-        print(
-            json.dumps(
-                [
-                    {
-                        "path": str(result.path),
-                        "session": result.session,
-                        "faces": result.faces,
-                        "cells": result.cells,
-                        "points": result.points,
-                        "voxel": result.voxel,
-                        "bytes": result.bytes,
-                        "seconds": round(result.seconds, 2),
-                    }
-                    for result in results
-                ],
-                indent=2,
+    def describe(result) -> dict:
+        entry = {
+            "path": str(result.path),
+            "session": result.session,
+            "bytes": result.bytes,
+            "seconds": round(result.seconds, 2),
+        }
+        if hasattr(result, "faces"):  # voxel model
+            entry.update(
+                {
+                    "mode": "voxel",
+                    "faces": result.faces,
+                    "cells": result.cells,
+                    "points": result.points,
+                    "voxel": result.voxel,
+                }
             )
-        )
+        else:  # site model
+            entry.update({"mode": "site", **result.stats})
+        return entry
+
+    if args.json:
+        print(json.dumps([describe(result) for result in results], indent=2))
     else:
         for result in results:
-            print(
-                f"EXPORTED {result.path}  faces={result.faces:,} "
-                f"points={result.points:,} {result.bytes / 1e6:.1f} MB "
-                f"({result.seconds:.1f}s)"
-            )
+            entry = describe(result)
+            if entry["mode"] == "voxel":
+                print(
+                    f"EXPORTED {result.path}  faces={entry['faces']:,} "
+                    f"points={entry['points']:,} {result.bytes / 1e6:.1f} MB "
+                    f"({result.seconds:.1f}s)"
+                )
+            else:
+                print(
+                    f"EXPORTED {result.path}  ground={entry['ground_faces']:,} "
+                    f"canopy={entry['canopy_faces']:,} "
+                    f"trunks={entry['trunks']} "
+                    f"{result.bytes / 1e6:.1f} MB ({result.seconds:.1f}s)"
+                )
         if not results:
             print("Nothing exported")
 
@@ -464,10 +585,30 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--session", help="session folder name or id")
     target.add_argument("--project", help="project folder name (or part of one)")
     export.add_argument(
+        "--mode",
+        choices=("site", "voxel"),
+        default="site",
+        help="site: reconstructed ground/canopy/trunks; voxel: block model",
+    )
+    export.add_argument(
+        "--grid",
+        type=float,
+        default=1.0,
+        help="sample grid in metres for site mode (default 1.0; 0.5 for detail)",
+    )
+    export.add_argument("--canopy-min", type=float, default=1.0,
+                        help="height above ground that counts as canopy (default 1.0)")
+    export.add_argument("--platform-height", type=float, default=None,
+                        help="height above ground where a platform attaches")
+    export.add_argument("--trunk", action="append", default=[], metavar="X,Y",
+                        help="reconstruct a trunk at this plan position (repeatable)")
+    export.add_argument("--points", type=int, default=0,
+                        help="also write this many scan points on a hidden layer")
+    export.add_argument(
         "--voxel",
         type=float,
         default=DEFAULT_VOXEL,
-        help=f"voxel size in metres (default {DEFAULT_VOXEL})",
+        help=f"voxel size in metres for voxel mode (default {DEFAULT_VOXEL})",
     )
     export.add_argument(
         "--trim",
@@ -479,6 +620,23 @@ def build_parser() -> argparse.ArgumentParser:
     export.add_argument("--out", type=Path, help="output directory (default: project exports/)")
     export.add_argument("--json", action="store_true")
     export.set_defaults(func=_cmd_export)
+
+    reconstruct = subparsers.add_parser(
+        "reconstruct",
+        help="fit CAD geometry (trunks, ground) to a scan and report the evidence",
+    )
+    reconstruct.add_argument("--data-root", type=Path, required=True)
+    reconstruct.add_argument("--session", required=True, help="session folder or id")
+    target = reconstruct.add_mutually_exclusive_group(required=False)
+    target.add_argument("--region", help="x,y[,radius] around one tree")
+    target.add_argument("--auto", action="store_true", help="find candidates automatically")
+    reconstruct.add_argument("--grid", type=float, default=0.5)
+    reconstruct.add_argument("--platform-height", type=float, default=None,
+                             help="height above ground where the platform attaches")
+    reconstruct.add_argument("--trim", type=float, default=0.999)
+    reconstruct.add_argument("--limit", type=int, default=20)
+    reconstruct.add_argument("--json", action="store_true")
+    reconstruct.set_defaults(func=_cmd_reconstruct)
 
     catalog = subparsers.add_parser(
         "catalog", help="derive project catalogs (project.json) from imported scans"

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import datetime as _datetime
 import json
+import math
 import os
 import sys
 import tempfile
@@ -23,6 +24,8 @@ import numpy as np
 
 from . import layout
 from .mesh import Surface, trim_points, voxel_surface
+from .reconstruct import fit_trunk, trunk_solid
+from .site import DEFAULT_CANOPY_MIN, DEFAULT_GRID, SiteModel, build_site
 
 #: openSkp stores geometry in inches (1 in = 0.0254 m).
 INCHES_PER_METRE = 1.0 / 0.0254
@@ -122,6 +125,195 @@ class ExportResult:
     bounds: tuple[float, float, float, float, float, float]
     bytes: int
     seconds: float
+
+
+def export_site(
+    data_root: str | os.PathLike[str],
+    session_dir: str | os.PathLike[str],
+    *,
+    grid: float = DEFAULT_GRID,
+    canopy_min: float = DEFAULT_CANOPY_MIN,
+    name: str | None = None,
+    out_dir: str | os.PathLike[str] | None = None,
+    trim: float = 0.999,
+    scan_points: int = 0,
+    trunk_regions: list[tuple[float, float]] | None = None,
+    platform_height: float | None = None,
+) -> "SiteExportResult":
+    """Write an outdoor site model: ground mesh, canopy surface, trunk solids."""
+
+    import time
+
+    started = time.perf_counter()
+    session = Path(session_dir).expanduser().resolve()
+    root = Path(data_root).expanduser().resolve()
+
+    points = trim_points(load_points(session), quantile=trim)
+    model = build_site(points, grid=grid, canopy_min=canopy_min, detect_trunks=False)
+
+    # Trunks are reconstructed from regions the caller gives, never guessed.
+    measured_trunks: list[list[tuple[float, float, float]]] = []
+    inferred_trunks: list[list[tuple[float, float, float]]] = []
+    trunk_fits: list[dict] = []
+    if trunk_regions:
+        from .reconstruct import fit_ground
+
+        ground = fit_ground(points, grid=grid)
+        for cx, cy in trunk_regions:
+            fit = fit_trunk(
+                points,
+                (cx, cy),
+                ground_z=ground.z_at(cx, cy),
+                platform_height=platform_height,
+            )
+            if fit is None or not fit.fitted:
+                continue
+            solid, inferred = trunk_solid(
+                fit,
+                top=(fit.ground_z + platform_height) if platform_height else None,
+                inferred_tail=bool(platform_height),
+            )
+            measured_trunks.extend(solid)
+            inferred_trunks.extend(inferred)
+            trunk_fits.append(fit.as_dict())
+
+    try:
+        from openskp import create
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise ExportError(
+            "openskp is not installed (pip install openskp); it is Mac-only"
+        ) from exc
+
+    label = name or session.name
+    builder = create()
+
+    # openSkp order: every material, then every layer, then geometry.
+    ground_mat = builder.add_material("ground", [146, 138, 110], 1.0)
+    canopy_mat = builder.add_material("canopy", [96, 170, 96], 1.0)
+    trunk_mat = builder.add_material("trunks", [120, 92, 66], 1.0)
+    point_mat = builder.add_material("scan", [190, 196, 204], 1.0)
+    inferred_mat = (
+        builder.add_material("trunks inferred", [190, 160, 120], 1.0)
+        if inferred_trunks
+        else None
+    )
+
+    ground_layer = builder.add_layer("Ground", color=[146, 138, 110])
+    canopy_layer = builder.add_layer("Canopy", color=[96, 170, 96])
+    trunk_layer = builder.add_layer("Trunks", color=[120, 92, 66])
+    inferred_layer = (
+        builder.add_layer("Trunks (inferred)", color=[190, 160, 120])
+        if inferred_trunks
+        else None
+    )
+    point_layer = (
+        builder.add_layer("Scan", color=[190, 196, 204], hidden=True)
+        if scan_points > 0
+        else None
+    )
+
+    skipped = 0
+
+    def add_all(faces, material, layer):
+        nonlocal skipped
+        for face in faces:
+            if _area(face) < 1e-6:
+                skipped += 1
+                continue
+            builder.add_face(_quad(face), material=material, layer=layer)
+
+    add_all(model.ground_faces, ground_mat, ground_layer)
+    add_all(model.canopy_faces, canopy_mat, canopy_layer)
+    add_all(model.trunk_faces + measured_trunks, trunk_mat, trunk_layer)
+    if inferred_trunks and inferred_layer is not None and inferred_mat is not None:
+        add_all(inferred_trunks, inferred_mat, inferred_layer)
+
+    if scan_points > 0 and point_layer is not None:
+        step = max(1, len(points) // scan_points)
+        for x, y, z in points[::step][:scan_points]:
+            builder.add_construction_point(
+                (
+                    float(x) * INCHES_PER_METRE,
+                    float(y) * INCHES_PER_METRE,
+                    float(z) * INCHES_PER_METRE,
+                ),
+                layer=point_layer,
+            )
+
+    payload = builder.to_bytes()
+
+    if out_dir is None:
+        project = next(
+            (parent for parent in session.parents if parent.parent == layout.projects_root(root)),
+            None,
+        )
+        target_dir = (project or session.parent) / layout.EXPORTS_SUBDIR
+    else:
+        target_dir = Path(out_dir).expanduser().resolve()
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / f"{label}-site{int(round(grid * 100))}.skp"
+
+    descriptor, temporary = tempfile.mkstemp(prefix=".site-", dir=target_dir)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+    stats = model.stats()
+    stats["trunks"] = len(trunk_fits)
+    stats["trunk_faces"] = len(measured_trunks) + len(inferred_trunks)
+    stats["degenerate_faces_skipped"] = skipped
+    _record_export(
+        target_dir,
+        {
+            "session": session.name,
+            "file": target.name,
+            "mode": "site",
+            "stats": stats,
+            "trunks": trunk_fits,
+            "bytes": len(payload),
+            "created_utc": _datetime.datetime.now(_datetime.timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "units": "metres (written as inches)",
+        },
+    )
+
+    return SiteExportResult(
+        path=target,
+        session=session.name,
+        bytes=len(payload),
+        seconds=time.perf_counter() - started,
+        stats=stats,
+    )
+
+
+@dataclass
+class SiteExportResult:
+    path: Path
+    session: str
+    bytes: int
+    seconds: float
+    stats: dict
+
+
+def _area(points) -> float:
+    """Newell area of a planar polygon; used to drop degenerate faces."""
+
+    total = [0.0, 0.0, 0.0]
+    count = len(points)
+    for index in range(count):
+        x0, y0, z0 = points[index]
+        x1, y1, z1 = points[(index + 1) % count]
+        total[0] += (y0 - y1) * (z0 + z1)
+        total[1] += (z0 - z1) * (x0 + x1)
+        total[2] += (x0 - x1) * (y0 + y1)
+    return 0.5 * math.sqrt(sum(value * value for value in total))
 
 
 def _quad(points: list[tuple[float, float, float]]) -> list[tuple[float, float, float]]:
