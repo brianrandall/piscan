@@ -229,15 +229,63 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
     results = []
     failures = 0
-    for session in sessions:
+    def project_type(session) -> str | None:
+        project = session.parent.parent
+        document = project / "project.json"
         try:
-            if args.mode == "site":
+            data = json.loads(document.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        value = data.get("scan_type")
+        return value if isinstance(value, str) else None
+
+    def session_type(session) -> str | None:
+        try:
+            data = json.loads(
+                (session / "metadata.json").read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return None
+        value = data.get("scan_type")
+        return value if isinstance(value, str) else None
+
+    for session in sessions:
+        wanted = args.mode
+        if wanted == "auto":
+            wanted = "voxel" if (project_type(session) or session_type(session)) == "interior" else "site"
+        try:
+            if wanted == "site":
                 trunk_regions = []
                 for value in args.trunk or []:
                     parts = [float(item) for item in value.split(",")]
                     if len(parts) != 2:
                         raise ValueError(f"--trunk expects x,y (got {value!r})")
                     trunk_regions.append((parts[0], parts[1]))
+                if not trunk_regions:
+                    # No extra step for the operator: find the serious trunks
+                    # and report what was found.
+                    try:
+                        from .mesh import trim_points
+                        from .reconstruct import find_trunks, fit_ground
+                        from .skp_export import load_points
+
+                        pts = trim_points(load_points(session), quantile=args.trim)
+                        ground = fit_ground(pts, grid=args.grid)
+                        found = find_trunks(
+                            pts,
+                            ground,
+                            platform_height=args.platform_height,
+                            limit=args.max_trunks,
+                        )
+                        trunk_regions = [(fit.centre[0], fit.centre[1]) for fit in found]
+                        if not args.json:
+                            print(
+                                f"  {len(trunk_regions)} trunk(s) detected automatically",
+                                file=sys.stderr,
+                            )
+                    except Exception as exc:  # noqa: BLE001 - export must not fail for this
+                        print(f"  trunk detection skipped: {exc}", file=sys.stderr)
+
                 result = export_site(
                     root,
                     session,
@@ -586,9 +634,9 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--project", help="project folder name (or part of one)")
     export.add_argument(
         "--mode",
-        choices=("site", "voxel"),
-        default="site",
-        help="site: reconstructed ground/canopy/trunks; voxel: block model",
+        choices=("auto", "site", "voxel"),
+        default="auto",
+        help="auto follows the project's exterior/interior type",
     )
     export.add_argument(
         "--grid",
@@ -602,6 +650,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help="height above ground where a platform attaches")
     export.add_argument("--trunk", action="append", default=[], metavar="X,Y",
                         help="reconstruct a trunk at this plan position (repeatable)")
+    export.add_argument("--max-trunks", type=int, default=40,
+                        help="cap on automatically detected trunks (default 40)")
     export.add_argument("--points", type=int, default=0,
                         help="also write this many scan points on a hidden layer")
     export.add_argument(

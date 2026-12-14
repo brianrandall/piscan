@@ -373,12 +373,17 @@ class Recorder:
         packet_gaps: int | None = 0,
         sensor_clock: str = "monotonic_ns",
         point_frame: str | None = None,
+        scan_type: str | None = None,
         clock=_utc_now,
     ) -> None:
         if not name or not name.strip():
             raise RecorderError("name must not be empty")
         if source not in _SOURCES:
             raise RecorderError(f"source must be one of {_SOURCES}, got {source!r}")
+        if scan_type is not None and scan_type not in ("exterior", "interior"):
+            raise RecorderError(
+                f"scan_type must be exterior or interior, got {scan_type!r}"
+            )
         if raw_format != RAW_FORMAT:
             raise RecorderError(
                 f"unsupported raw_format {raw_format!r}; only {RAW_FORMAT} is implemented"
@@ -404,6 +409,8 @@ class Recorder:
         #: Left unset when the producer cannot say, so nothing is transformed on
         #: a guess.
         self.point_frame = point_frame
+        #: "exterior" or "interior" — what the site is, for reconstruction.
+        self.scan_type = scan_type
         reserved = {"map", "sensor", "imu", "raw", "layout", "frame_count"} & set(
             self.frame_metadata
         )
@@ -652,6 +659,7 @@ class Recorder:
             "ended_utc": _iso(ended),
             "linked_session_ids": self.linked_session_ids,
             "source": self.source,
+            **({"scan_type": self.scan_type} if self.scan_type else {}),
             "device": self.device,
             "firmware": self.firmware,
             "driver_version": self.driver_version,

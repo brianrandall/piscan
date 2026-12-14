@@ -51,6 +51,11 @@ def _add_record_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--seed", type=int, default=7)
     parser.add_argument("--link", action="append", default=[], metavar="SESSION_ID")
     parser.add_argument("--notes", help="initial notes.md body")
+    parser.add_argument(
+        "--scan-type",
+        choices=("exterior", "interior"),
+        help="what kind of site this is (drives Mac reconstruction)",
+    )
     parser.add_argument("--json", action="store_true")
 
 
@@ -109,6 +114,7 @@ def cmd_record(args: argparse.Namespace) -> int:
                 session_id=args.session_id,
                 linked_session_ids=args.link,
                 notes=args.notes,
+                scan_type=args.scan_type,
             )
         else:
             if args.max_frames is not None or args.repeat != 1:
@@ -134,6 +140,7 @@ def cmd_record(args: argparse.Namespace) -> int:
                 source=source,
                 linked_session_ids=args.link,
                 notes=args.notes,
+                scan_type=args.scan_type,
             )
     except SessionExists as exc:
         print(f"ERROR {exc}", file=sys.stderr)
@@ -214,6 +221,7 @@ def cmd_capture(args: argparse.Namespace) -> int:
             session_id=args.session_id,
             linked_session_ids=args.link,
             notes=args.notes,
+            scan_type=args.scan_type,
             realtime=not args.no_realtime,
             sensor=loaded.sensor,
             **options,
@@ -398,6 +406,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             bind=bind,
             port=port,
             source=args.source or loaded.source,
+            scan_type=args.scan_type,
             allow_non_loopback=args.allow_non_loopback,
         )
     except (ValueError, OSError) as exc:
@@ -473,6 +482,11 @@ def build_parser() -> argparse.ArgumentParser:
     capture.add_argument("--session-id")
     capture.add_argument("--link", action="append", default=[], metavar="SESSION_ID")
     capture.add_argument("--notes")
+    capture.add_argument(
+        "--scan-type",
+        choices=("exterior", "interior"),
+        help="what kind of site this is (drives Mac reconstruction)",
+    )
     capture.add_argument("--frames", type=int, default=60, help="synthetic frame count")
     capture.add_argument("--points", type=int, default=300, help="synthetic points/frame")
     capture.add_argument("--rate", type=float, default=10.0, help="synthetic frame rate")
@@ -510,6 +524,11 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--bind", help="defaults to api.bind in config (127.0.0.1)")
     serve.add_argument("--port", type=int, help="defaults to api.port in config")
     serve.add_argument("--source", help="default source for new sessions")
+    serve.add_argument(
+        "--scan-type",
+        choices=("exterior", "interior"),
+        help="default site type for new projects",
+    )
     serve.add_argument(
         "--allow-non-loopback",
         action="store_true",

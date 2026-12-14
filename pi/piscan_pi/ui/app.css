@@ -640,3 +640,32 @@ label.check input {
   padding: 4px 10px;
   font-size: 12px;
 }
+
+/* -- site type: two choices, no clutter ------------------------------------- */
+
+.seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.seg[hidden] {
+  display: none;
+}
+
+.seg-btn {
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.seg-btn[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #06210d;
+}

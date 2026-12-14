@@ -501,6 +501,7 @@ class CaptureManager:
         notes: str | None = None,
         device: dict | None = None,
         calibration: dict | None = None,
+        scan_type: str | None = None,
         realtime: bool = True,
         **source_options,
     ) -> CaptureStatus:
@@ -528,6 +529,7 @@ class CaptureManager:
                 calibration=calibration,
                 frame_metadata=source_obj.details,
                 point_frame=source_obj.point_frame,
+                scan_type=scan_type,
                 clock=self._wallclock,
             )
 

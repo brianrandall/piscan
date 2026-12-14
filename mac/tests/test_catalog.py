@@ -124,3 +124,25 @@ def test_catalog_works_with_imported_sessions(data_root, session_dir) -> None:
         f"projects/{imported.destination.parent.parent.name}/scans/"
         f"{imported.destination.name}"
     )
+
+
+def test_catalog_carries_the_site_type(data_root) -> None:
+    import json as _json
+
+    from piscan.catalog import build_catalogs
+
+    directory = scans(data_root)
+    session = make_session(directory, name="Avi Redwood")
+    metadata_path = session / "metadata.json"
+    metadata = _json.loads(metadata_path.read_text(encoding="utf-8"))
+    metadata["scan_type"] = "exterior"
+    metadata_path.write_text(_json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    from conftest import rewrite_manifest
+
+    rewrite_manifest(session)
+
+    build_catalogs(data_root)
+
+    documents = site_documents(data_root)
+    assert documents[0]["scan_type"] == "exterior"
+    assert contracts.validate("project", documents[0]) == []

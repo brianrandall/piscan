@@ -27,6 +27,14 @@
       "minLength": 1,
       "maxLength": 200
     },
+    "scan_type": {
+      "type": "string",
+      "enum": [
+        "exterior",
+        "interior"
+      ],
+      "description": "Site type, taken from the first session that stated one."
+    },
     "anchor_session_id": {
       "type": "string",
       "format": "uuid"

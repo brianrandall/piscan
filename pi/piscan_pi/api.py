@@ -90,6 +90,7 @@ class ServerState:
     source: str = "synthetic"
     sensor: dict | None = None
     captures: CaptureManager | None = None
+    scan_type: str | None = None
 
     def __post_init__(self) -> None:
         if self.captures is None:
@@ -213,6 +214,7 @@ def _list_projects(data_root: Path) -> list[dict]:
                 "name": metadata.get("name"),
                 "created_utc": metadata.get("created_utc"),
                 "source": metadata.get("source"),
+                "scan_type": metadata.get("scan_type"),
                 "points": points if isinstance(points, int) else 0,
                 "verified": (metadata.get("status") == "complete")
                 and (entry / "COMPLETE").is_file(),
@@ -236,6 +238,15 @@ def _list_projects(data_root: Path) -> list[dict]:
                 "last_utc": latest["created_utc"],
                 "folder": latest["folder"],
                 "source": latest["source"],
+                # One project, one type: the first scan that stated it wins.
+                "scan_type": next(
+                    (
+                        row["scan_type"]
+                        for row in sessions
+                        if row.get("scan_type")
+                    ),
+                    None,
+                ),
                 "verified": all(row["verified"] for row in sessions),
             }
         )
@@ -388,6 +399,10 @@ def _capture_payload(state: ServerState, body: dict) -> tuple[int, dict]:
             return 400, {"error": "repeat must be a positive integer"}
         options.update(replay_from=replay_from, repeat=repeat, max_frames=max_frames)
 
+    scan_type = body.get("scan_type") or state.scan_type
+    if scan_type is not None and scan_type not in ("exterior", "interior"):
+        return 400, {"error": "scan_type must be 'exterior' or 'interior'"}
+
     realtime = body.get("realtime")
     if realtime is not None and not isinstance(realtime, bool):
         return 400, {"error": "realtime must be a boolean"}
@@ -401,6 +416,7 @@ def _capture_payload(state: ServerState, body: dict) -> tuple[int, dict]:
             session_id=body.get("session_id"),
             linked_session_ids=tuple(link),
             notes=body.get("notes"),
+            scan_type=scan_type,
             realtime=True if realtime is None else realtime,
             **options,
         )
@@ -793,6 +809,7 @@ def make_server(
     port: int = 8787,
     source: str = "synthetic",
     sensor: dict | None = None,
+    scan_type: str | None = None,
     allow_non_loopback: bool = False,
 ) -> ThreadingHTTPServer:
     if bind not in LOOPBACK and not allow_non_loopback:
@@ -805,7 +822,7 @@ def make_server(
     if not root.is_dir():
         raise ValueError(f"data root not found: {root}")
 
-    state = ServerState(root, source, sensor)
+    state = ServerState(root, source, sensor, scan_type=scan_type)
     handler = type("BoundHandler", (Handler,), {"state": state})
     server = ThreadingHTTPServer((bind, port), handler)
     server.daemon_threads = True

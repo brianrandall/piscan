@@ -377,6 +377,7 @@ def find_trunks(
     min_points: int = 120,
     max_spread: float = 0.45,
     min_separation: float = 2.0,
+    min_span: float = 0.8,
     platform_height: float | None = None,
     limit: int = 40,
 ) -> list["TrunkFit"]:
@@ -441,7 +442,7 @@ def find_trunks(
             ground_z=ground.z_at(cx, cy),
             platform_height=platform_height,
         )
-        if fit is None or not fit.fitted:
+        if fit is None or not fit.fitted or fit.measured_span < min_span:
             continue
         centres.append((cx, cy))
         fits.append(fit)

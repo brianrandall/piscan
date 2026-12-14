@@ -16,6 +16,7 @@ const state = {
   source: "synthetic",
   busy: false,
   newProject: false, // the dialog is creating a project
+  scanType: "exterior", // exterior | interior, for a new project
   capture: null,     // last /captures status
   captureTimer: null,
   frame: null,       // null = whole-session preview, else one revolution
@@ -850,6 +851,9 @@ function openDialog({ newProject = false } = {}) {
   const stamp = new Date().toISOString().slice(0, 16).replace("T", " ");
 
   $("newTitle").textContent = newProject ? "New project" : "New scan";
+  // Only a new project needs the question; a scan inherits its project's type.
+  $("typeRow").hidden = !newProject;
+  if (newProject) setScanType(state.scanType);
   $("submitScan").textContent = newProject ? "Create" : "Start";
 
   if (newProject) {
@@ -876,6 +880,18 @@ function updateSourceHints() {
     : "Synthetic capture — no sensor is connected, so these points are generated.";
 }
 
+function setScanType(type) {
+  state.scanType = type;
+  for (const button of $("typeRow").querySelectorAll(".seg-btn")) {
+    button.setAttribute("aria-pressed", String(button.dataset.type === type));
+  }
+}
+
+$("typeRow").addEventListener("click", (event) => {
+  const button = event.target.closest(".seg-btn");
+  if (button) setScanType(button.dataset.type);
+});
+
 function updateAddLabel() {
   const checkbox = $("fAdd");
   const selected = state.sessions.find((row) => row.folder === state.selected);
@@ -898,6 +914,7 @@ async function submitScan(event) {
   if (!name) return;
 
   const live = state.source === "live";
+  const creatingProject = state.newProject;
   const body = {
     name,
     source: state.source === "replay" ? "synthetic" : state.source,
@@ -910,15 +927,16 @@ async function submitScan(event) {
 
   const selected = state.sessions.find((row) => row.folder === state.selected);
   if (state.project) {
-    // A scan started inside a project belongs to it.
+    // A scan started inside a project belongs to it, including its type.
     body.site_id = state.project.site_id;
+    if (state.project.scan_type) body.scan_type = state.project.scan_type;
     if (selected && selected.session_id) body.link = [selected.session_id];
   } else if ($("fAdd").checked && selected && selected.site_id) {
     body.site_id = selected.site_id;
     if (selected.session_id) body.link = [selected.session_id];
   }
 
-  const creatingProject = state.newProject;
+  if (creatingProject) body.scan_type = state.scanType;
 
   $("submitScan").disabled = true;
   $("newError").hidden = true;

@@ -89,6 +89,7 @@ def _scan_rows(
                 "name": document["name"],
                 "created_utc": document["created_utc"],
                 "status": document["status"],
+                "scan_type": document.get("scan_type"),
                 "_site_id": document["site_id"],
             }
         )
@@ -158,6 +159,10 @@ def build_catalogs(
 
         site_name = (previous or {}).get("site_name") or site_rows[0]["name"]
         created_utc = (previous or {}).get("created_utc") or site_rows[0]["created_utc"]
+        scan_type = next(
+            (row["scan_type"] for row in site_rows if row.get("scan_type")),
+            (previous or {}).get("scan_type"),
+        )
 
         if previous_dir is not None:
             project_dir = previous_dir
@@ -177,6 +182,7 @@ def build_catalogs(
             "anchor_session_id": anchor_session_id,
             "created_utc": created_utc,
             "revision": revision,
+            **({"scan_type": scan_type} if scan_type else {}),
             "sessions": sessions,
         }
 

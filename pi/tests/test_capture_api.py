@@ -301,3 +301,31 @@ def test_single_frame_preview(server) -> None:
 
     status, error = get(f"{server}/sessions/{folder}/points?frame=abc")
     assert status == 400
+
+
+def test_scan_type_is_recorded_and_grouped(server) -> None:
+    status, payload = post(
+        f"{server}/captures",
+        {
+            "name": "Avi Redwood - exterior",
+            "scan_type": "exterior",
+            "frames": 2,
+            "points": 4,
+            "realtime": False,
+        },
+    )
+    assert status == 202
+    final = wait_for_capture(server)
+
+    import json as _json
+
+    metadata = _json.loads(open(final["promoted"] + "/metadata.json").read())
+    assert metadata["scan_type"] == "exterior"
+
+    status, projects = get(f"{server}/projects")
+    assert projects["projects"][0]["scan_type"] == "exterior"
+
+    status, error = post(
+        f"{server}/captures", {"name": "bad", "scan_type": "underground"}
+    )
+    assert status == 400

@@ -29,47 +29,166 @@
     "raw_files"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
-    "session_id": { "type": "string", "format": "uuid" },
-    "site_id": { "type": "string", "format": "uuid" },
-    "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-    "created_utc": { "type": "string", "format": "date-time" },
-    "started_utc": { "type": ["string", "null"], "format": "date-time" },
-    "ended_utc": { "type": ["string", "null"], "format": "date-time" },
+    "schema_version": {
+      "const": 1
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "site_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "created_utc": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "started_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
+    "ended_utc": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "date-time"
+    },
     "linked_session_ids": {
       "type": "array",
-      "items": { "type": "string", "format": "uuid" },
+      "items": {
+        "type": "string",
+        "format": "uuid"
+      },
       "uniqueItems": true,
       "default": []
     },
-    "source": { "type": "string", "enum": ["live", "replay", "synthetic"] },
-    "device": { "type": "object" },
-    "firmware": { "type": ["string", "object", "null"] },
-    "driver_version": { "type": ["string", "null"] },
-    "calibration": { "type": "object" },
-    "frames": { "type": "object" },
-    "units": { "const": "m" },
-    "timebase": { "type": "object" },
-    "point_count": { "type": ["integer", "null"], "minimum": 0 },
-    "imu_count": { "type": ["integer", "null"], "minimum": 0 },
-    "packet_gaps": { "type": ["integer", "null"], "minimum": 0 },
-    "status": { "type": "string", "enum": ["in_progress", "complete", "failed", "interrupted"] },
-    "raw_format": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "string",
+      "enum": [
+        "live",
+        "replay",
+        "synthetic"
+      ]
+    },
+    "scan_type": {
+      "type": "string",
+      "enum": [
+        "exterior",
+        "interior"
+      ],
+      "description": "What kind of site this session is part of; drives reconstruction/export."
+    },
+    "device": {
+      "type": "object"
+    },
+    "firmware": {
+      "type": [
+        "string",
+        "object",
+        "null"
+      ]
+    },
+    "driver_version": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "calibration": {
+      "type": "object"
+    },
+    "frames": {
+      "type": "object"
+    },
+    "units": {
+      "const": "m"
+    },
+    "timebase": {
+      "type": "object"
+    },
+    "point_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "imu_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "packet_gaps": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "in_progress",
+        "complete",
+        "failed",
+        "interrupted"
+      ]
+    },
+    "raw_format": {
+      "type": "string",
+      "minLength": 1
+    },
     "raw_files": {
       "type": "array",
       "minItems": 1,
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["path", "sha256", "bytes"],
+        "required": [
+          "path",
+          "sha256",
+          "bytes"
+        ],
         "properties": {
-          "path": { "type": "string", "minLength": 1, "pattern": "^(?!/)(?!.*\\.\\.)[^\\0]+$" },
-          "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-          "bytes": { "type": "integer", "minimum": 0 },
-          "content_type": { "type": ["string", "null"] }
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^(?!/)(?!.*\\.\\.)[^\\0]+$"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "content_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       }
     },
-    "notes": { "type": ["string", "null"] }
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   }
 }
