@@ -109,7 +109,7 @@ cd ~/Documents/piScan
 curl -O 'https://oss-global-cdn.unitree.com/static/L2%20Indoor%20Point%20Cloud%20Data.bag'
 /tmp/rosbagvenv/bin/python mac/scripts/bag-to-session.py \
   --bag L2_indoor.bag --seconds 20 --out /tmp/l2-session
-piscan import --data-root ~/piScan-data --session /tmp/l2-session/<folder>
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app --session /tmp/l2-session/<folder>
 ```
 
 ## They are unregistered, by construction

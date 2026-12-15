@@ -30,7 +30,7 @@ A **project** is the set of scans sharing one `site_id`. The Mac keeps each
 project in its own folder with its scans inside:
 
 ```
-~/piScan-data/
+~/Dropbox/PROJECTS/piScan/app/
   projects/
     avi_redwood_hillside--456a74d0/
       project.json                    membership, revision, anchor
@@ -53,19 +53,19 @@ overwrites).
 piscan verify <session-dir> [--json]
 
 # Import a local session folder
-piscan import --data-root ~/piScan-data --session <session-dir>
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app --session <session-dir>
 
 # Import over SSH/rsync from the Pi (Mac initiates; never uses --delete)
-piscan import --data-root ~/piScan-data \
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app \
   --host piscan --remote-root /home/brain/piscan-test-data \
   --scan avi_redwood_initial--a1b2c3d4
 
 # Import every completed session the Mac does not have yet (one pass)
-piscan pull --data-root ~/piScan-data --host piscan \
+piscan pull --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
   --remote-root /home/brain/piscan-test-data [--dry-run] [--json]
 
 # Keep polling, importing and cataloging; backs off when the Pi is away
-piscan watch --data-root ~/piScan-data --host piscan \
+piscan watch --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
   --remote-root /home/brain/piscan-test-data --interval 15
 
 # Run `piscan watch` as a per-user launchd agent (starts at login)
@@ -74,14 +74,14 @@ mac/scripts/install-agent.sh --check
 mac/scripts/install-agent.sh --uninstall
 
 # Write a scan as a SketchUp .skp block model (needs `pip install openskp`)
-piscan export --data-root ~/piScan-data --project <project> --voxel 0.5
+piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --project <project> --voxel 0.5
 
 # Derive project catalogs (project.json) from imported scans
-piscan catalog --data-root ~/piScan-data [--check]
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app [--check]
 
 # One-time: move a flat scans/ + sites/ data root into projects/
-piscan migrate --data-root ~/piScan-data --dry-run
-piscan migrate --data-root ~/piScan-data
+piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app --dry-run
+piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app
 
 # Push source changes to the Pi (one-way; refuses a dirty Pi checkout)
 mac/scripts/sync-to-pi.sh [--dry-run]

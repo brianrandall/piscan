@@ -7,7 +7,7 @@ million points and almost none of them belong in a drawing — what belongs is a
 small number of solids, each carrying the evidence for its shape.
 
 ```
-piscan reconstruct --data-root ~/piScan-data --session <folder> \
+piscan reconstruct --data-root ~/Dropbox/PROJECTS/piScan/app --session <folder> \
   --region=-45.3,-9.0 --platform-height 3.0
 ```
 
@@ -61,7 +61,7 @@ for. Automation comes after the fits are proven.
 ## Exporting the site
 
 ```
-piscan export --data-root ~/piScan-data --project <project> --mode site \
+piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --project <project> --mode site \
   --trunk=-45.3,-9.0 --trunk=-54.3,-5.0 --platform-height 3.0
 ```
 

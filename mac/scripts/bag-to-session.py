@@ -21,7 +21,7 @@ Usage::
 
 Then import it like any other session::
 
-    piscan import --data-root ~/piScan-data --session /tmp/l2-session/<folder>
+    piscan import --data-root ~/Dropbox/PROJECTS/piScan/app --session /tmp/l2-session/<folder>
 
 The session is written in the Pi layout (``<out>/scans/<folder>``); the Mac
 importer moves it into its project folder.

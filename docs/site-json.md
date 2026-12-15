@@ -7,9 +7,9 @@ Written by `piscan site build` into the project folder, beside `project.json`
 (which is the catalog: membership and revision). `site.json` is the geometry.
 
 ```bash
-piscan site build --data-root ~/piScan-data --project <slug> --platform-height 3
-piscan site show  --data-root ~/piScan-data --project <slug>     # human summary
-piscan site show  --data-root ~/piScan-data --project <slug> --json
+piscan site build --data-root ~/Dropbox/PROJECTS/piScan/app --project <slug> --platform-height 3
+piscan site show  --data-root ~/Dropbox/PROJECTS/piScan/app --project <slug>     # human summary
+piscan site show  --data-root ~/Dropbox/PROJECTS/piScan/app --project <slug> --json
 ```
 
 Outputs `site.json` (47 KB for the whole park) and `site.glb` — the same

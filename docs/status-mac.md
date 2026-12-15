@@ -228,14 +228,24 @@
   root daemon and no listener on the Mac.
 - Pi checkout lives at `/home/brain/Documents/piScan` (user-chosen). It has no GitHub deploy key, so source is pushed with `mac/scripts/sync-to-pi.sh` (one-way, no `--delete`, refuses a dirty Pi checkout).
 
+## Deferred review findings (2026-12-15)
+
+- [ ] **Shelved until the L2 is attached.** A review reproduced five issues on
+  temporary data — capture finalize deletes staged frames/packet log, transport
+  failure permanently quarantines a pull, replay drops `point_frame` and
+  mis-times `--repeat`, redwood radius/height limits and sparse `measured`
+  labelling, site/export select sessions differently and fit separately, clean
+  venv missing numpy/scipy. None is fixed. Details, file lines, evidence and
+  fix order: `docs/deferred-review-findings.md`.
+
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate
 piscan verify contracts/fixtures/session-synthetic
-piscan import --data-root ~/piScan-data --host piscan \
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
   --remote-root /home/brain/piscan-test-data --scan <folder> --json
-piscan catalog --data-root ~/piScan-data
-piscan pull --data-root ~/piScan-data --host piscan \
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app
+piscan pull --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
   --remote-root /home/brain/piscan-test-data
 mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
 mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi

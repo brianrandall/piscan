@@ -211,6 +211,13 @@
   the Mac, verified (`raw/frames.bin` hash + size), cataloged as a new site
   (`avi_redwood_pi_synthetic_run--0f7b5c56`), re-import `UNCHANGED`.
 
+## Deferred review findings (2026-12-15)
+
+- [ ] **Shelved until the L2 is attached.** Pi-side capture/replay findings
+  (finalize failure deletes staged frames and `raw/packets.bin`; replay drops
+  `point_frame`; `--repeat` > 2 timestamps repeat) are reproducible, not fixed.
+  See `docs/deferred-review-findings.md`.
+
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.
 - No hardware tests marked complete until physically performed.

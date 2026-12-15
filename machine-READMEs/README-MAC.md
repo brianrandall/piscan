@@ -13,7 +13,7 @@ Mac initiates imports from Pi via Tailscale SSH. User configures real Pi usernam
 ```bash
 PI_HOST='your-user@piscan'
 PI_ROOT='/mnt/piscan-data'
-MAC_ROOT="$HOME/piScan-data"
+MAC_ROOT="$HOME/Dropbox/PROJECTS/piScan/app"
 mkdir -p "$MAC_ROOT"/{scans,sites,.incoming,derived}
 ssh "$PI_HOST" 'hostname; command -v rsync; df -h'
 # Read the completed-session index from the Pi helper when implemented.

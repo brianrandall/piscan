@@ -41,9 +41,9 @@ CMakeCache.txt
 cmake-build-*/
 compile_commands.json
 
-# Runtime data (NEVER commit scan data; keep outside repo by default)
-# Default Mac data root: ~/piScan-data
-/piScan-data/
+# Runtime data (NEVER commit scan data)
+# Default Mac data root: ~/Dropbox/PROJECTS/piScan/app
+/app/
 /data/
 *.pcap
 *.pcapng

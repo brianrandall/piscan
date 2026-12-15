@@ -122,7 +122,7 @@ piScan/
   .gitignore
 ```
 
-Runtime data lives outside source control. On Pi use `/mnt/piscan-data/` on the SSD; during bench tests use an explicitly configured local test root such as `~/piscan-test-data`. On Mac default `~/piScan-data/`; configurable to Dropbox if the user wants raw scans synced. Keep raw data, build caches, venvs, secrets, upstream datasets and generated models out of Git. Both agents can access the same project docs, but must not edit the same runtime files.
+Runtime data lives outside source control. On Pi use `/mnt/piscan-data/` on the SSD; during bench tests use an explicitly configured local test root such as `~/piscan-test-data`. On Mac default `~/Dropbox/PROJECTS/piScan/app/`; configurable to Dropbox if the user wants raw scans synced. Keep raw data, build caches, venvs, secrets, upstream datasets and generated models out of Git. Both agents can access the same project docs, but must not edit the same runtime files.
 
 ## Mandatory scan selection and storage contract (v1)
 

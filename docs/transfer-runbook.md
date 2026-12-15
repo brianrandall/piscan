@@ -16,7 +16,7 @@ checked, second import reported `UNCHANGED`.
 | SSH | `Host piscan` in `~/.ssh/config`, key `~/.ssh/piscan_ed25519` | sshd behind Tailscale **check mode** |
 | rsync | 3.5.2 (`/opt/homebrew/bin/rsync`) | 3.5.0 (preinstalled) |
 | Repo | `~/Dropbox/PROJECTS/piScan` (authoritative) | `~/Documents/piScan` (run-only) |
-| Data root | `~/piScan-data` | `~/piscan-test-data` (SD card; SSD later) |
+| Data root | `~/Dropbox/PROJECTS/piScan/app` | `~/piscan-test-data` (SD card; SSD later) |
 
 Notes:
 
@@ -164,7 +164,7 @@ scan does not need repeating.
 ## 3. Pull a completed session
 
 ```bash
-piscan import --data-root ~/piScan-data \
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app \
   --host piscan \
   --remote-root /home/brain/piscan-test-data \
   --scan <session-folder> \
@@ -184,7 +184,7 @@ What happens:
 ### 3a. Pull everything new (one pass)
 
 ```bash
-piscan pull --data-root ~/piScan-data \
+piscan pull --data-root ~/Dropbox/PROJECTS/piScan/app \
   --host piscan --remote-root /home/brain/piscan-test-data
 ```
 
@@ -216,19 +216,19 @@ the Pi and are pulled on wake.
 ## 4. Build the project catalog
 
 ```bash
-piscan catalog --data-root ~/piScan-data          # writes projects/<slug>--<uuid8>/project.json
-piscan catalog --data-root ~/piScan-data --check  # report drift only
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app          # writes projects/<slug>--<uuid8>/project.json
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app --check  # report drift only
 ```
 
 Each imported scan lands inside its project:
-`~piScan-data/projects/<slug>--<uuid8>/scans/<session>/`. A project is the set
+`~/Dropbox/PROJECTS/piScan/app/projects/<slug>--<uuid8>/scans/<session>/`. A project is the set
 of scans sharing one `site_id`.
 
 If you have an older data root with flat `scans/` and a `sites/` tree:
 
 ```bash
-piscan migrate --data-root ~/piScan-data --dry-run   # show the plan
-piscan migrate --data-root ~/piScan-data             # rename into projects/
+piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app --dry-run   # show the plan
+piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app             # rename into projects/
 ```
 
 It only renames on the same filesystem, never overwrites a destination, and
@@ -242,10 +242,10 @@ cannot race the move, then reinstall it.
 rsync -a contracts/fixtures/session-synthetic/ \
   piscan:~/piscan-test-data/scans/session-synthetic--a1b2c3d4/
 
-piscan import --data-root ~/piScan-data --host piscan \
+piscan import --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
   --remote-root /home/brain/piscan-test-data --scan session-synthetic--a1b2c3d4
 
-piscan catalog --data-root ~/piScan-data
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app
 ```
 
 Re-run the import: it must print `UNCHANGED` and leave exactly one scan folder.

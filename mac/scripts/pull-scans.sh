@@ -21,7 +21,7 @@ Notes:
 - Never uses rsync --delete. Never overwrites an existing staging dir.
 
 Example:
-  mac/scripts/pull-scans.sh --host scanner@piscan --remote-root /mnt/piscan-data --data-root ~/piScan-data --scan avi_redwood_initial--a1b2c3d4 --dry-run
+  mac/scripts/pull-scans.sh --host scanner@piscan --remote-root /mnt/piscan-data --data-root ~/Dropbox/PROJECTS/piScan/app --scan avi_redwood_initial--a1b2c3d4 --dry-run
 USAGE
 }
 

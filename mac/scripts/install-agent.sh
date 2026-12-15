@@ -15,7 +15,7 @@
 #   mac/scripts/install-agent.sh --dry-run --remote-root <pi-data-root>
 #
 # Options (env fallbacks in parentheses):
-#   --data-root PATH     Mac data root        (PISCAN_DATA_ROOT, ~/piScan-data)
+#   --data-root PATH     Mac data root        (PISCAN_DATA_ROOT, ~/Dropbox/PROJECTS/piScan/app)
 #   --host SSH_TARGET    SSH alias/host       (PISCAN_PI_HOST, piscan)
 #   --remote-root PATH   Pi data root         (PISCAN_REMOTE_ROOT, required)
 #   --remote-script PATH Pi lister script     (PISCAN_REMOTE_SCRIPT, ~/Documents/piScan/pi/scripts/list-completed.py)
@@ -31,7 +31,7 @@ LABEL="com.piscan.watch"
 MODE="install"
 PRECHECK=1
 
-DATA_ROOT="${PISCAN_DATA_ROOT:-$HOME/piScan-data}"
+DATA_ROOT="${PISCAN_DATA_ROOT:-$HOME/Dropbox/PROJECTS/piScan/app}"
 HOST="${PISCAN_PI_HOST:-piscan}"
 REMOTE_ROOT="${PISCAN_REMOTE_ROOT:-}"
 REMOTE_SCRIPT="${PISCAN_REMOTE_SCRIPT:-~/Documents/piScan/pi/scripts/list-completed.py}"

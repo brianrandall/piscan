@@ -18,7 +18,7 @@ Both machines run OpenCode. Read this before acting.
 | | Mac | Pi |
 | --- | --- | --- |
 | Repo | `~/Dropbox/PROJECTS/piScan` | `~/Documents/piScan` |
-| Data root | `~/piScan-data` | `~/piscan-test-data` (`/mnt/piscan-data` later) |
+| Data root | `~/Dropbox/PROJECTS/piScan/app` | `~/piscan-test-data` (`/mnt/piscan-data` later) |
 | Role | import, verify, catalog, reconstruction, exports | capture, live map, local API/UI, storage |
 
 ## Non-negotiables

@@ -72,7 +72,7 @@ RSYNC_ARGS=(
   --exclude '*.egg-info/'
   --exclude '.venv/'
   --exclude 'venv/'
-  --exclude 'piScan-data/'
+  --exclude 'app/'
   --exclude '*.log'
 )
 

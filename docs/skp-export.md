@@ -13,8 +13,8 @@ projects/<slug>--<uuid8>/
 ```
 
 ```bash
-piscan export --data-root ~/piScan-data --project lio_map_indoor_full --voxel 0.5
-piscan export --data-root ~/piScan-data --session <folder> --voxel 1.0
+piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --project lio_map_indoor_full --voxel 0.5
+piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --session <folder> --voxel 1.0
 ```
 
 ## What it is

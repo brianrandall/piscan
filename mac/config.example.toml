@@ -3,7 +3,7 @@
 
 [paths]
 # Mac data root (outside source control). Default recommended by README:
-data_root = "/Users/YOUR_USER/piScan-data"
+data_root = "/Users/YOUR_USER/Dropbox/PROJECTS/piScan/app"
 # Optional: external deps (Multi-Mapcher clone, containers, etc.)
 deps_dir = "/Users/YOUR_USER/piScan-deps"
 
