@@ -17,6 +17,10 @@ const state = {
   planDoc: null,
   modelFolder: null,
   modelLayers: new Map(),
+  frame: null, // null = all frames, number = one raw revolution
+  pointRequest: 0,
+  section: { datum: "project", z: null, treeA: null, treeB: null },
+  sectionProject: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -249,6 +253,7 @@ async function openProject(folder) {
     return;
   }
   const first =
+    state.detail.sessions.find((session) => session.has_preview && session.map_source) ||
     state.detail.sessions.find((session) => session.has_preview) ||
     state.detail.sessions[0];
   if (first) {
@@ -336,6 +341,7 @@ function renderSessions(project) {
     button.disabled = !session.has_preview;
     if (!session.has_preview) button.title = "No raw/frames.bin preview payload";
     button.addEventListener("click", async () => {
+      if (state.selectedSession !== session.folder) state.frame = null;
       state.selectedSession = session.folder;
       if (state.viewMode === "cloud") await selectSession(session);
       else await setViewMode("cloud");
@@ -563,10 +569,12 @@ function applyModeUi() {
   $("planDimsLabel").hidden = !plan;
   $("planPlanesLabel").hidden = !plan;
   $("modelTools").hidden = !model;
+  $("sectionBar").hidden = !plan;
+  if (mode !== "cloud") $("frameBar").hidden = true;
   $("viewerMessage").hidden = plan;
   if (!plan) $("planLegend").hidden = true;
   $("viewerHint").textContent = plan
-    ? "2D plan derived from site.json · +Y up · imperial to 1/16 in · profiles at the lowest measured slice"
+    ? "2D section plan derived from site.json · +Y up · imperial to 1/16 in · measured slices or interpolated between them; no extrapolation"
     : model
       ? "3D geometry from site.glb (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset"
       : "raw point preview (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
@@ -575,6 +583,7 @@ function applyModeUi() {
 function showPlanMessage(message) {
   clear($("planSvg"));
   $("planLegend").hidden = true;
+  $("sectionBar").hidden = true;
   const messageNode = $("planMessage");
   messageNode.textContent = message;
   messageNode.hidden = false;
@@ -604,6 +613,9 @@ async function loadPlan(project) {
     );
     state.planFolder = project.folder;
     state.planDoc = document;
+    if (state.sectionProject !== project.folder || state.section.z === null) {
+      initializeSection(project, document);
+    }
     renderPlan();
   } catch (error) {
     state.planFolder = null;
@@ -623,23 +635,392 @@ function niceScaleFeet(pixelsPerMetre) {
   return best;
 }
 
+// -- imperial parsing (the UI never shows metric, but accepts it as input) --
+
+function parseInchesPart(raw) {
+  const text = String(raw).trim().replace(/[″”"]/g, "").replace(/\s+/g, " ");
+  if (!text) return 0;
+  let match = text.match(/^(\d+)\/(\d+)$/);
+  if (match) {
+    const denominator = Number(match[2]);
+    return denominator ? Number(match[1]) / denominator : NaN;
+  }
+  match = text.match(/^(\d+(?:\.\d+)?)$/);
+  if (match) return Number(match[1]);
+  match = text.match(/^(\d+(?:\.\d+)?)\s+(\d+)\/(\d+)$/);
+  if (match) {
+    const denominator = Number(match[3]);
+    if (!denominator) return NaN;
+    return Number(match[1]) + Number(match[2]) / denominator;
+  }
+  return NaN;
+}
+
+function parseImperial(text) {
+  if (text === null || text === undefined) return NaN;
+  let value = String(text)
+    .trim()
+    .replace(/[′’]/g, "'")
+    .replace(/[″”]/g, '"')
+    .replace(/,/g, "")
+    .replace(/\s+/g, " ");
+  if (!value) return NaN;
+  let sign = 1;
+  if (value.startsWith("-")) {
+    sign = -1;
+    value = value.slice(1).trim();
+  } else if (value.startsWith("+")) {
+    value = value.slice(1).trim();
+  }
+  let feet = 0;
+  let inchText = value;
+  if (value.includes("'")) {
+    const mark = value.indexOf("'");
+    const feetText = value.slice(0, mark).trim();
+    if (!/^\d+(?:\.\d+)?$/.test(feetText)) return NaN;
+    feet = Number(feetText);
+    inchText = value.slice(mark + 1).trim();
+    if (inchText.startsWith("-")) inchText = inchText.slice(1).trim();
+    if (inchText.startsWith('"')) inchText = inchText.slice(1).trim();
+  }
+  let inches = 0;
+  if (inchText !== "") {
+    inches = parseInchesPart(inchText);
+    if (!Number.isFinite(inches)) return NaN;
+  }
+  return sign * (feet * 12 + inches) * 0.0254;
+}
+
+// -- trunk section geometry from site.json profile slices ------------------
+
+const SECTION_SLICE_TOLERANCE = 0.004;
+const SECTION_STEP_METRES = 0.0254 / 16;
+
+function treeId(tree, index) {
+  return String(tree.id || `T${index + 1}`);
+}
+
+function validProfileSlices(tree) {
+  const raw = Array.isArray(tree.profile?.slices) ? tree.profile.slices : [];
+  return raw
+    .filter(
+      (slice) =>
+        slice &&
+        Number.isFinite(Number(slice.z)) &&
+        Array.isArray(slice.centre) &&
+        Array.isArray(slice.radii) &&
+        slice.radii.length >= 3,
+    )
+    .map((slice) => ({
+      z: Number(slice.z),
+      centre: [Number(slice.centre[0]), Number(slice.centre[1])],
+      radii: slice.radii.map(Number),
+      coverage: Number(slice.coverage),
+      inliers: Number(slice.inliers),
+    }))
+    .sort((a, b) => a.z - b.z);
+}
+
+function treeSectionAt(tree, z) {
+  const slices = validProfileSlices(tree);
+  if (!slices.length) {
+    return { kind: "unknown", reason: "no measured profile", slices };
+  }
+  const first = slices[0];
+  const last = slices[slices.length - 1];
+  if (z < first.z - SECTION_SLICE_TOLERANCE || z > last.z + SECTION_SLICE_TOLERANCE) {
+    return {
+      kind: "unknown",
+      reason: `outside measured ${imperial(first.z)}–${imperial(last.z)} project z`,
+      slices,
+    };
+  }
+  const exact = slices.find((slice) => Math.abs(slice.z - z) <= SECTION_SLICE_TOLERANCE);
+  if (exact) {
+    return {
+      kind: "measured",
+      z: exact.z,
+      centre: exact.centre,
+      radii: exact.radii,
+      coverage: exact.coverage,
+      inliers: exact.inliers,
+      slice: exact,
+      slices,
+    };
+  }
+  let lower = slices[0];
+  let upper = slices[slices.length - 1];
+  for (let index = 0; index < slices.length - 1; index += 1) {
+    if (slices[index].z <= z && z <= slices[index + 1].z) {
+      lower = slices[index];
+      upper = slices[index + 1];
+      break;
+    }
+  }
+  const span = upper.z - lower.z;
+  const t = span > 1e-9 ? (z - lower.z) / span : 0;
+  const count = Math.min(lower.radii.length, upper.radii.length);
+  const centre = [
+    lower.centre[0] + (upper.centre[0] - lower.centre[0]) * t,
+    lower.centre[1] + (upper.centre[1] - lower.centre[1]) * t,
+  ];
+  const radii = [];
+  for (let index = 0; index < count; index += 1) {
+    radii.push(lower.radii[index] + (upper.radii[index] - lower.radii[index]) * t);
+  }
+  return {
+    kind: "interpolated",
+    z,
+    centre,
+    radii,
+    coverageMin: Math.min(lower.coverage, upper.coverage),
+    coverageMax: Math.max(lower.coverage, upper.coverage),
+    inliersMin: Math.min(lower.inliers, upper.inliers),
+    inliersMax: Math.max(lower.inliers, upper.inliers),
+    bracket: [lower.z, upper.z],
+    slices,
+  };
+}
+
+function sectionPolygon(section) {
+  const centre = section.centre;
+  return section.radii.map((radius, bin) => {
+    const angle = (bin / section.radii.length) * Math.PI * 2;
+    return [centre[0] + radius * Math.cos(angle), centre[1] + radius * Math.sin(angle)];
+  });
+}
+
+function sectionMetrics(section) {
+  const radii = section.radii;
+  const count = radii.length;
+  let crossSum = 0;
+  for (let index = 0; index < count; index += 1) {
+    crossSum += radii[index] * radii[(index + 1) % count];
+  }
+  const area = 0.5 * Math.abs(Math.sin((Math.PI * 2) / count)) * crossSum;
+  return {
+    equivalentDiameter: 2 * Math.sqrt(Math.abs(area) / Math.PI),
+    majorDiameter: 2 * Math.max(...radii),
+    minorDiameter: 2 * Math.min(...radii),
+  };
+}
+
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const [xi, yi] = polygon[i];
+    const [xj, yj] = polygon[j];
+    const intersect =
+      yi > point[1] !== yj > point[1] &&
+      point[0] < ((xj - xi) * (point[1] - yi)) / (yj - yi || 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+function segmentsIntersect(a, b, c, d) {
+  const orient = (p, q, r) =>
+    (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const o1 = orient(a, b, c);
+  const o2 = orient(a, b, d);
+  const o3 = orient(c, d, a);
+  const o4 = orient(c, d, b);
+  return o1 * o2 <= 0 && o3 * o4 <= 0;
+}
+
+function pointSegmentDistance(point, a, b) {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const lengthSq = dx * dx + dy * dy;
+  let t = lengthSq > 1e-18 ? ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lengthSq : 0;
+  t = Math.min(1, Math.max(0, t));
+  return Math.hypot(point[0] - (a[0] + t * dx), point[1] - (a[1] + t * dy));
+}
+
+function minimumPolygonClearance(polyA, polyB) {
+  for (let i = 0; i < polyA.length; i += 1) {
+    const a1 = polyA[i];
+    const a2 = polyA[(i + 1) % polyA.length];
+    for (let j = 0; j < polyB.length; j += 1) {
+      const b1 = polyB[j];
+      const b2 = polyB[(j + 1) % polyB.length];
+      if (segmentsIntersect(a1, a2, b1, b2)) {
+        return { overlap: true, distance: 0 };
+      }
+    }
+  }
+  if (pointInPolygon(polyA[0], polyB) || pointInPolygon(polyB[0], polyA)) {
+    return { overlap: true, distance: 0 };
+  }
+  let best = Infinity;
+  for (const point of polyA) {
+    for (let j = 0; j < polyB.length; j += 1) {
+      best = Math.min(
+        best,
+        pointSegmentDistance(point, polyB[j], polyB[(j + 1) % polyB.length]),
+      );
+    }
+  }
+  for (const point of polyB) {
+    for (let j = 0; j < polyA.length; j += 1) {
+      best = Math.min(
+        best,
+        pointSegmentDistance(point, polyA[j], polyA[(j + 1) % polyA.length]),
+      );
+    }
+  }
+  return { overlap: false, distance: Number.isFinite(best) ? best : 0 };
+}
+
+function initializeSection(project, doc) {
+  const trees = Array.isArray(doc.trees) ? doc.trees : [];
+  const candidates = [];
+  for (const tree of trees) {
+    for (const slice of validProfileSlices(tree)) candidates.push(slice.z);
+  }
+  let bestZ = 0;
+  if (candidates.length) {
+    let bestCount = -1;
+    for (const candidate of candidates) {
+      let count = 0;
+      for (const tree of trees) {
+        if (treeSectionAt(tree, candidate).kind !== "unknown") count += 1;
+      }
+      if (
+        count > bestCount ||
+        (count === bestCount && Math.abs(candidate) < Math.abs(bestZ))
+      ) {
+        bestCount = count;
+        bestZ = candidate;
+      }
+    }
+  } else if (Array.isArray(doc.ground?.z_range) && doc.ground.z_range.every((v) => Number.isFinite(Number(v)))) {
+    bestZ = (Number(doc.ground.z_range[0]) + Number(doc.ground.z_range[1])) / 2;
+  }
+  state.sectionProject = project.folder;
+  state.section = { datum: "project", z: bestZ, treeA: null, treeB: null };
+
+  const datumSelect = $("sectionDatum");
+  clear(datumSelect);
+  const projectOption = document.createElement("option");
+  projectOption.value = "project";
+  projectOption.textContent = "Project datum";
+  datumSelect.append(projectOption);
+  trees.forEach((tree, index) => {
+    const option = document.createElement("option");
+    const id = treeId(tree, index);
+    option.value = `tree:${id}`;
+    option.textContent = `${id} base (${imperial(tree.ground_z)})`;
+    datumSelect.append(option);
+  });
+  datumSelect.value = "project";
+
+  const withData = trees.filter((tree) => treeSectionAt(tree, bestZ).kind !== "unknown");
+  const first = withData[0] || trees[0];
+  const second = withData[1] || trees[1] || first;
+  state.section.treeA = first ? treeId(first, trees.indexOf(first)) : null;
+  state.section.treeB = second ? treeId(second, trees.indexOf(second)) : null;
+}
+
+function sectionDatumTree(doc, datum) {
+  if (typeof datum !== "string" || !datum.startsWith("tree:")) return null;
+  const id = datum.slice(5);
+  const trees = Array.isArray(doc.trees) ? doc.trees : [];
+  return trees.find((tree, index) => treeId(tree, index) === id) || null;
+}
+
+function sectionRange(doc) {
+  const trees = Array.isArray(doc.trees) ? doc.trees : [];
+  const tree = sectionDatumTree(doc, state.section.datum);
+  if (tree && Number.isFinite(Number(tree.ground_z))) {
+    const baseZ = Number(tree.ground_z);
+    const heights = [0];
+    for (const slice of validProfileSlices(tree)) heights.push(slice.z - baseZ);
+    if (Number.isFinite(Number(tree.platform?.height_m))) {
+      heights.push(Number(tree.platform.height_m));
+    }
+    const maxHeight = Math.max(...heights, 0.3048);
+    return { min: baseZ, max: baseZ + maxHeight, baseZ };
+  }
+  const values = [];
+  for (const tree of trees) {
+    for (const slice of validProfileSlices(tree)) values.push(slice.z);
+    if (
+      Number.isFinite(Number(tree.ground_z)) &&
+      Number.isFinite(Number(tree.platform?.height_m))
+    ) {
+      values.push(Number(tree.ground_z) + Number(tree.platform.height_m));
+    }
+  }
+  if (!values.length) {
+    const range = doc.ground?.z_range;
+    if (Array.isArray(range) && range.every((value) => Number.isFinite(Number(value)))) {
+      values.push(Number(range[0]), Number(range[1]));
+    } else {
+      values.push(0, 3);
+    }
+  }
+  let min = Math.min(...values);
+  let max = Math.max(...values);
+  if (max - min < 0.05) max = min + 0.3;
+  return { min, max, baseZ: null };
+}
+
+function displayElevation(doc, z) {
+  const tree = sectionDatumTree(doc, state.section.datum);
+  if (tree && Number.isFinite(Number(tree.ground_z))) {
+    return imperial(z - Number(tree.ground_z));
+  }
+  return imperial(z);
+}
+
 function renderPlan() {
   const project = state.detail;
-  const document = state.planDoc;
-  if (!project || !document || state.planFolder !== project.folder) return;
+  const doc = state.planDoc;
+  if (!project || !doc || state.planFolder !== project.folder) return;
   const svg = $("planSvg");
   clear(svg);
   $("planMessage").hidden = true;
   $("planDimsLabel").hidden = false;
   $("planPlanesLabel").hidden = false;
+  $("sectionBar").hidden = false;
   $("resetView").disabled = true;
 
   const showDimensions = $("planDims").checked;
   const showPlanes = $("planPlanes").checked;
-  const ground = document.ground || {};
-  const trees = Array.isArray(document.trees) ? document.trees : [];
-  const structures = Array.isArray(document.structures) ? document.structures : [];
+  const ground = doc.ground || {};
+  const trees = Array.isArray(doc.trees) ? doc.trees : [];
+  const structures = Array.isArray(doc.structures) ? doc.structures : [];
   const rawBounds = Array.isArray(ground.bounds) ? ground.bounds : [];
+
+  const range = sectionRange(doc);
+  if (!Number.isFinite(state.section.z)) state.section.z = range.min;
+  state.section.z = Math.min(range.max, Math.max(range.min, state.section.z));
+
+  // sync section controls
+  const datumSelect = $("sectionDatum");
+  datumSelect.value = state.section.datum;
+  const slider = $("sectionElevationSlider");
+  slider.min = String(range.min);
+  slider.max = String(range.max);
+  slider.step = String(SECTION_STEP_METRES);
+  slider.value = String(state.section.z);
+  const elevationInput = $("sectionElevationInput");
+  elevationInput.value = displayElevation(doc, state.section.z);
+
+  const sections = new Map();
+  trees.forEach((tree, index) => {
+    sections.set(treeId(tree, index), treeSectionAt(tree, state.section.z));
+  });
+  const knownCount = [...sections.values()].filter((section) => section.kind !== "unknown").length;
+  const datumTree = sectionDatumTree(doc, state.section.datum);
+  const datumSummary = datumTree
+    ? `${treeId(datumTree, trees.indexOf(datumTree))} base · project z ${imperial(state.section.z)}`
+    : `project z ${imperial(state.section.z)}`;
+  $("sectionSummary").textContent = `${datumSummary} · ${knownCount}/${trees.length} trees with data`;
+  if (typeof viewer.setSectionPlane === "function") {
+    viewer.setSectionPlane(state.section.z, $("sectionClip3d").checked);
+  }
 
   let minX = Infinity;
   let minY = Infinity;
@@ -664,26 +1045,12 @@ function renderPlan() {
     maxX = Math.max(maxX, nx);
     maxY = Math.max(maxY, ny);
   };
-
-  const treeSlices = trees.map((tree) => {
-    const slices = Array.isArray(tree.profile?.slices)
-      ? tree.profile.slices
-          .filter((slice) => slice && Number.isFinite(Number(slice.z)))
-          .slice()
-          .sort((a, b) => Number(a.z) - Number(b.z))
-      : [];
-    return slices[0] || null;
-  });
-
   trees.forEach((tree, index) => {
-    if (Array.isArray(tree.centre)) expand(tree.centre[0], tree.centre[1]);
-    const slice = treeSlices[index];
-    if (slice && Array.isArray(slice.centre) && Array.isArray(slice.radii)) {
-      const cx = Number(slice.centre[0]);
-      const cy = Number(slice.centre[1]);
-      const radiusMax = Math.max(...slice.radii.map(Number), 0);
-      expand(cx - radiusMax, cy - radiusMax);
-      expand(cx + radiusMax, cy + radiusMax);
+    const section = sections.get(treeId(tree, index));
+    if (section && section.kind !== "unknown") {
+      for (const point of sectionPolygon(section)) expand(point[0], point[1]);
+    } else if (Array.isArray(tree.centre)) {
+      expand(tree.centre[0], tree.centre[1]);
     }
   });
   if (showPlanes) {
@@ -691,7 +1058,6 @@ function renderPlan() {
       for (const corner of plane.corners || []) expand(corner[0], corner[1]);
     }
   }
-  // No trees and no usable ground bounds: last chance is the planes.
   if (!Number.isFinite(minX) && validGroundBounds) {
     minX = Number(rawBounds[0]);
     minY = Number(rawBounds[1]);
@@ -765,135 +1131,209 @@ function renderPlan() {
       const corners = Array.isArray(plane.corners) ? plane.corners : [];
       if (corners.length < 3) continue;
       const points = corners
-        .map((corner) => {
-          const [px, py] = [Number(corner[0]), Number(corner[1])];
-          return `${tx(px).toFixed(2)},${ty(py).toFixed(2)}`;
-        })
+        .map((corner) => `${tx(Number(corner[0])).toFixed(2)},${ty(Number(corner[1])).toFixed(2)}`)
         .join(" ");
       svg.append(svgNode("polygon", { class: "structure", points }));
     }
   }
 
   trees.forEach((tree, index) => {
-    const slice = treeSlices[index];
-    let centre = Array.isArray(tree.centre)
+    const id = treeId(tree, index);
+    const section = sections.get(id);
+    let anchor = Array.isArray(tree.centre)
       ? [Number(tree.centre[0]), Number(tree.centre[1])]
       : [0, 0];
-    let radii = null;
-    if (slice && Array.isArray(slice.centre) && Array.isArray(slice.radii)) {
-      centre = [Number(slice.centre[0]), Number(slice.centre[1])];
-      radii = slice.radii.map(Number);
-    }
-    const sx = tx(centre[0]);
-    const sy = ty(centre[1]);
+    if (section && section.kind !== "unknown") anchor = section.centre;
+    const sx = tx(anchor[0]);
+    const sy = ty(anchor[1]);
 
-    if (radii && radii.length >= 3) {
-      const points = radii
-        .map((radius, bin) => {
-          const angle = (bin / radii.length) * Math.PI * 2;
-          const px = tx(centre[0] + radius * Math.cos(angle));
-          const py = ty(centre[1] + radius * Math.sin(angle));
-          return `${px.toFixed(2)},${py.toFixed(2)}`;
-        })
+    if (section && section.kind !== "unknown") {
+      const points = sectionPolygon(section)
+        .map((point) => `${tx(point[0]).toFixed(2)},${ty(point[1]).toFixed(2)}`)
         .join(" ");
       svg.append(svgNode("polygon", { class: "trunk", points }));
-    } else {
-      const radius = Number.isFinite(tree.diameter_at_base_m)
-        ? tree.diameter_at_base_m / 2
-        : 0.2;
       svg.append(
-        svgNode("circle", {
-          class: "trunk",
-          cx: sx.toFixed(2),
-          cy: sy.toFixed(2),
-          r: Math.max(2, radius * scale).toFixed(2),
+        svgNode("line", {
+          class: "trunk-centre",
+          x1: (sx - 5).toFixed(2), y1: sy.toFixed(2),
+          x2: (sx + 5).toFixed(2), y2: sy.toFixed(2),
+        }),
+        svgNode("line", {
+          class: "trunk-centre",
+          x1: sx.toFixed(2), y1: (sy - 5).toFixed(2),
+          x2: sx.toFixed(2), y2: (sy + 5).toFixed(2),
         }),
       );
+    } else {
+      const d = 4;
+      svg.append(
+        svgNode("line", { class: "trunk-missing", x1: (sx - d).toFixed(2), y1: (sy - d).toFixed(2), x2: (sx + d).toFixed(2), y2: (sy + d).toFixed(2) }),
+        svgNode("line", { class: "trunk-missing", x1: (sx - d).toFixed(2), y1: (sy + d).toFixed(2), x2: (sx + d).toFixed(2), y2: (sy - d).toFixed(2) }),
+      );
     }
-    svg.append(
-      svgNode("line", {
-        class: "trunk-centre",
-        x1: (sx - 5).toFixed(2),
-        y1: sy.toFixed(2),
-        x2: (sx + 5).toFixed(2),
-        y2: sy.toFixed(2),
-      }),
-      svgNode("line", {
-        class: "trunk-centre",
-        x1: sx.toFixed(2),
-        y1: (sy - 5).toFixed(2),
-        x2: sx.toFixed(2),
-        y2: (sy + 5).toFixed(2),
-      }),
-    );
 
     const side = sx > W / 2 ? -1 : 1;
     const labelX = sx + side * 12;
     const labelBaseY = sy - 11 - (index % 4) * 5;
-    const treeId = String(tree.id || `T${index + 1}`);
     svg.append(
       svgNode("line", {
         class: "leader",
-        x1: sx.toFixed(2),
-        y1: sy.toFixed(2),
-        x2: labelX.toFixed(2),
-        y2: labelBaseY.toFixed(2),
+        x1: sx.toFixed(2), y1: sy.toFixed(2),
+        x2: labelX.toFixed(2), y2: labelBaseY.toFixed(2),
       }),
       svgNode(
         "text",
         {
           class: "plan-label",
-          x: labelX.toFixed(2),
-          y: labelBaseY.toFixed(2),
+          x: labelX.toFixed(2), y: labelBaseY.toFixed(2),
           "text-anchor": side > 0 ? "start" : "end",
         },
-        treeId,
+        id,
       ),
     );
   });
 
-  // Dimensions live in a side legend so they stay readable when trees cluster.
+  // Legend: section dimensions per tree + pair spacing/clearance.
   const legend = $("planLegend");
+  const prevScroll = legend.scrollTop;
   clear(legend);
   legend.hidden = !(showDimensions && trees.length > 0);
   if (showDimensions && trees.length > 0) {
-    legend.append(h("h4", "", `Trunk dimensions (${trees.length})`));
+    legend.append(h("h4", "", `Trunk section dimensions (${trees.length})`));
     trees.forEach((tree, index) => {
-      const slice = treeSlices[index];
-      const platform = tree.platform || {};
+      const id = treeId(tree, index);
+      const section = sections.get(id);
       const row = h("div", "legend-tree");
       const head = h("div", "lt-head");
-      head.append(h("span", "lt-id", String(tree.id || `T${index + 1}`)));
+      head.append(h("span", "lt-id", id));
+      const kindLabel =
+        section.kind === "measured"
+          ? "measured slice"
+          : section.kind === "interpolated"
+            ? "interpolated"
+            : "no data";
       head.append(
         badge(
-          platform.measured ? "measured" : "inferred",
-          platform.measured ? "ok" : "warn",
+          kindLabel,
+          section.kind === "measured" ? "ok" : section.kind === "interpolated" ? "warn" : "unset",
         ),
       );
       row.append(head);
 
-      const line1 = [];
+      if (section.kind !== "unknown") {
+        const metrics = sectionMetrics(section);
+        row.append(
+          h(
+            "div",
+            "lt-line",
+            `eq Ø ${imperial(metrics.equivalentDiameter)} · major Ø ${imperial(metrics.majorDiameter)} · minor Ø ${imperial(metrics.minorDiameter)}`,
+          ),
+          h(
+            "div",
+            "lt-line",
+            `centre ${imperial(section.centre[0])}, ${imperial(section.centre[1])}`,
+          ),
+        );
+        if (section.kind === "measured") {
+          row.append(
+            h(
+              "div",
+              "lt-line",
+              `coverage ${Math.round(section.coverage * 100)}% · ${section.inliers} inliers · slice z ${imperial(section.z)}`,
+            ),
+          );
+        } else {
+          row.append(
+            h(
+              "div",
+              "lt-line",
+              `between project z ${imperial(section.bracket[0])}–${imperial(section.bracket[1])} · coverage ${Math.round(section.coverageMin * 100)}–${Math.round(section.coverageMax * 100)}%`,
+            ),
+          );
+        }
+      } else {
+        row.append(h("div", "lt-line", `no measured section here — ${section.reason}`));
+      }
+      const baseBits = [];
       if (Number.isFinite(tree.diameter_at_base_m)) {
-        line1.push(`base Ø ${imperial(tree.diameter_at_base_m)}`);
+        baseBits.push(`base Ø ${imperial(tree.diameter_at_base_m)}`);
       }
       if (Number.isFinite(tree.measured_top_z)) {
-        line1.push(`measured to ${imperial(tree.measured_top_z)}`);
+        baseBits.push(`measured to ${imperial(tree.measured_top_z)}`);
       }
-      row.append(h("div", "lt-line", line1.join(" · ") || "no dimensions"));
-
-      const line2 = [];
+      const platform = tree.platform || {};
       if (Number.isFinite(platform.height_m)) {
-        line2.push(`platform ${imperial(platform.height_m)}`);
+        baseBits.push(`platform ${imperial(platform.height_m)} (${platform.measured ? "measured" : "inferred"})`);
       }
-      if (Number.isFinite(platform.radius_m)) {
-        line2.push(`r ${imperial(platform.radius_m)}`);
-      }
-      if (slice && Number.isFinite(Number(slice.z))) {
-        line2.push(`profile z ${imperial(Number(slice.z))}`);
-      }
-      row.append(h("div", "lt-line", line2.join(" · ")));
+      if (baseBits.length) row.append(h("div", "lt-line", baseBits.join(" · ")));
       legend.append(row);
     });
+
+    const spacing = h("div", "spacing-panel");
+    spacing.append(h("h4", "", "Tree spacing at this section"));
+    if (trees.length >= 2) {
+      const ids = trees.map((tree, index) => treeId(tree, index));
+      if (!ids.includes(state.section.treeA)) state.section.treeA = ids[0];
+      if (!ids.includes(state.section.treeB)) state.section.treeB = ids[1] || ids[0];
+      const selects = h("div", "spacing-selects");
+      const makeSelect = (labelText, key) => {
+        const wrap = h("label", "bar-field");
+        wrap.append(h("span", "", labelText));
+        const select = document.createElement("select");
+        for (const id of ids) {
+          const option = document.createElement("option");
+          option.value = id;
+          option.textContent = id;
+          select.append(option);
+        }
+        select.value = state.section[key];
+        select.addEventListener("change", () => {
+          state.section[key] = select.value;
+          renderPlan();
+        });
+        wrap.append(select);
+        return wrap;
+      };
+      selects.append(makeSelect("Tree A", "treeA"), makeSelect("Tree B", "treeB"));
+      spacing.append(selects);
+
+      const idA = state.section.treeA;
+      const idB = state.section.treeB;
+      const sectionA = sections.get(idA);
+      const sectionB = sections.get(idB);
+      if (idA === idB) {
+        spacing.append(h("div", "spacing-line", "Select two different trees."));
+      } else if (!sectionA || sectionA.kind === "unknown" || !sectionB || sectionB.kind === "unknown") {
+        const missing = [];
+        if (!sectionA || sectionA.kind === "unknown") missing.push(idA);
+        if (!sectionB || sectionB.kind === "unknown") missing.push(idB);
+        spacing.append(
+          h("div", "spacing-line", `${missing.join(" and ")} have no measured section at this elevation.`),
+        );
+      } else {
+        const centreSpacing = Math.hypot(
+          sectionA.centre[0] - sectionB.centre[0],
+          sectionA.centre[1] - sectionB.centre[1],
+        );
+        const clearance = minimumPolygonClearance(
+          sectionPolygon(sectionA),
+          sectionPolygon(sectionB),
+        );
+        const line1 = h("div", "spacing-line");
+        line1.append(document.createTextNode("Centre-to-centre: "));
+        line1.append(h("strong", "", imperial(centreSpacing)));
+        const line2 = h("div", "spacing-line");
+        line2.append(document.createTextNode("Min bark-to-bark clearance: "));
+        line2.append(
+          h("strong", "", clearance.overlap ? "overlapping at this elevation" : imperial(clearance.distance)),
+        );
+        spacing.append(line1, line2);
+      }
+    } else {
+      spacing.append(h("div", "spacing-line", "Pair spacing needs two fitted trees."));
+    }
+    legend.append(spacing);
+    legend.scrollTop = prevScroll;
   }
 
   const barFeet = niceScaleFeet(scale);
@@ -902,150 +1342,25 @@ function renderPlan() {
   const barX = 34;
   const barY = H - 27;
   svg.append(
-    svgNode("line", {
-      class: "scale-bar",
-      x1: barX,
-      y1: barY,
-      x2: (barX + barPixels).toFixed(1),
-      y2: barY,
-    }),
-    svgNode("line", {
-      class: "scale-bar",
-      x1: barX,
-      y1: barY - 4,
-      x2: barX,
-      y2: barY + 4,
-    }),
-    svgNode("line", {
-      class: "scale-bar",
-      x1: (barX + barPixels).toFixed(1),
-      y1: barY - 4,
-      x2: (barX + barPixels).toFixed(1),
-      y2: barY + 4,
-    }),
-    svgNode(
-      "text",
-      { class: "plan-title", x: barX, y: barY - 8 },
-      imperial(barMetres),
-    ),
+    svgNode("line", { class: "scale-bar", x1: barX, y1: barY, x2: (barX + barPixels).toFixed(1), y2: barY }),
+    svgNode("line", { class: "scale-bar", x1: barX, y1: barY - 4, x2: barX, y2: barY + 4 }),
+    svgNode("line", { class: "scale-bar", x1: (barX + barPixels).toFixed(1), y1: barY - 4, x2: (barX + barPixels).toFixed(1), y2: barY + 4 }),
+    svgNode("text", { class: "plan-title", x: barX, y: barY - 8 }, imperial(barMetres)),
   );
   svg.append(
     svgNode(
       "text",
       { class: "plan-title", x: 34, y: 32 },
-      `${document.site_name || project.site_name} · imperial (ft-in) · +Y up`,
+      `${doc.site_name || project.site_name} · imperial (ft-in) · +Y up`,
     ),
     svgNode("text", { class: "north", x: W - 34, y: 31, "text-anchor": "end" }, "N ↑"),
   );
 
-  $("viewInfo").textContent = `2D site plan · ${trees.length} tree${trees.length === 1 ? "" : "s"} · ${ground.method || "—"} ground · profiles at lowest measured slice`;
+  $("viewInfo").textContent = `2D site plan · ${trees.length} tree${trees.length === 1 ? "" : "s"} · ${ground.method || "—"} ground · section ${displayElevation(doc, state.section.z)}${datumTree ? " above base" : " project z"} · imperial to 1/16 in`;
   const stateNode = $("viewState");
   stateNode.className = "badge info";
   stateNode.textContent = "from site.json";
   stateNode.hidden = false;
-}
-
-const MODEL_COLORS = {
-  Ground: { color: 0x8f8a66, opacity: 1.0 },
-  Canopy: { color: 0x5fa269, opacity: 0.5 },
-  Trunks: { color: 0x8b6a4c, opacity: 1.0 },
-  Structures: { color: 0x9a8bd6, opacity: 1.0 },
-};
-
-function modelMaterial(name) {
-  const spec = MODEL_COLORS[name] || { color: 0x9aa7b8, opacity: 1.0 };
-  const transparent = spec.opacity < 1;
-  return new THREE.MeshStandardMaterial({
-    color: spec.color,
-    roughness: 0.9,
-    metalness: 0,
-    transparent,
-    opacity: spec.opacity,
-    depthWrite: !transparent,
-    side: THREE.DoubleSide,
-  });
-}
-
-function showModelMessage(message) {
-  viewer.setEmpty();
-  const node = $("viewerMessage");
-  node.textContent = message;
-  node.hidden = false;
-  $("viewInfo").textContent = message;
-  $("viewState").hidden = true;
-  $("resetView").disabled = true;
-  $("modelTools").hidden = true;
-}
-
-async function loadModel(project) {
-  viewer.setEmpty();
-  $("viewerMessage").hidden = true;
-  $("resetView").disabled = true;
-  $("viewInfo").textContent = "loading 3D model…";
-  $("viewState").hidden = true;
-  state.modelFolder = null;
-  state.modelLayers = new Map();
-  if (!project.site) {
-    showModelMessage(
-      "No 3D model in this project yet — it needs a built site.json and site.glb.",
-    );
-    return;
-  }
-  if (!project.site.glb) {
-    showModelMessage(
-      "site.json exists but site.glb is missing — rebuild the site model.",
-    );
-    return;
-  }
-  try {
-    const loader = new GLTFLoader();
-    const gltf = await loader.loadAsync(
-      `/api/projects/${encodeURIComponent(project.folder)}/site.glb`,
-    );
-    const root = gltf.scene;
-    // site.glb follows glTF Y-up; this viewer's camera is Z-up.
-    root.rotation.x = Math.PI / 2;
-    root.updateMatrixWorld(true);
-    const layers = new Map();
-    let meshCount = 0;
-    root.traverse((object) => {
-      if (!object.isMesh) return;
-      meshCount += 1;
-      object.frustumCulled = false;
-      const rawName = String(object.name || object.parent?.name || "Mesh");
-      const canonical =
-        ["Ground", "Canopy", "Trunks", "Structures"].find((name) =>
-          rawName.toLowerCase().includes(name.toLowerCase()),
-        ) || rawName;
-      if (Array.isArray(object.material)) {
-        for (const material of object.material) material.dispose?.();
-      } else {
-        object.material?.dispose?.();
-      }
-      object.material = modelMaterial(canonical);
-      if (!layers.has(canonical)) layers.set(canonical, []);
-      layers.get(canonical).push(object);
-    });
-    viewer.setModel(root);
-    state.modelFolder = project.folder;
-    state.modelLayers = layers;
-    for (const input of document.querySelectorAll("[data-model-layer]")) {
-      const name = input.dataset.modelLayer;
-      const label = input.closest("label");
-      if (label) label.hidden = !layers.has(name);
-      for (const mesh of layers.get(name) || []) mesh.visible = input.checked;
-    }
-    $("viewerMessage").hidden = true;
-    $("modelTools").hidden = false;
-    $("resetView").disabled = false;
-    const stateNode = $("viewState");
-    stateNode.className = "badge info";
-    stateNode.textContent = "from site.glb";
-    stateNode.hidden = false;
-    $("viewInfo").textContent = `3D model · ${meshCount} mesh${meshCount === 1 ? "" : "es"} · Three.js`;
-  } catch (error) {
-    showModelMessage(`cannot load site.glb: ${error.message}`);
-  }
 }
 
 async function setViewMode(mode) {
@@ -1065,6 +1380,7 @@ async function setViewMode(mode) {
   const detail = state.detail;
   const session =
     detail.sessions.find((item) => item.folder === state.selectedSession) ||
+    detail.sessions.find((item) => item.has_preview && item.map_source) ||
     detail.sessions.find((item) => item.has_preview) ||
     detail.sessions[0];
   if (session) {
@@ -1083,31 +1399,44 @@ async function setViewMode(mode) {
 // ---------------------------------------------------------------------------
 
 async function selectSession(session) {
+  if (state.selectedSession !== session.folder) state.frame = null;
   state.selectedSession = session.folder;
   if (state.detail) renderSessions(state.detail);
+  await loadSessionPoints(session);
+}
+
+async function loadSessionPoints(session) {
+  state.pointRequest += 1;
+  const requestId = state.pointRequest;
+  const frameIndexRequested = state.frame;
   $("viewInfo").textContent = `${session.name} — loading points…`;
   const stateNode = $("viewState");
   stateNode.hidden = true;
+  $("frameBar").hidden = true;
   const messageNode = $("viewerMessage");
   messageNode.hidden = true;
   $("viewerMessage").textContent = "";
 
+  const frameQuery =
+    frameIndexRequested === null ? "" : `&frame=${encodeURIComponent(frameIndexRequested)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 30000);
   let response;
   try {
     response = await fetch(
-      `/api/projects/${encodeURIComponent(state.detail.folder)}/sessions/${encodeURIComponent(session.folder)}/points?max=150000`,
+      `/api/projects/${encodeURIComponent(state.detail.folder)}/sessions/${encodeURIComponent(session.folder)}/points?max=150000${frameQuery}`,
       { signal: controller.signal },
     );
   } catch (error) {
     clearTimeout(timer);
+    if (requestId !== state.pointRequest) return;
     const message =
       error.name === "AbortError" ? "preview timed out" : "preview unavailable";
     showViewerProblem(message);
     return;
   }
   clearTimeout(timer);
+  if (requestId !== state.pointRequest) return;
 
   if (!response.ok) {
     const text = await response.text();
@@ -1122,6 +1451,7 @@ async function selectSession(session) {
   }
 
   const buffer = await response.arrayBuffer();
+  if (requestId !== state.pointRequest) return;
   const header = decodePoints(buffer);
   if (!header.ok) {
     showViewerProblem(header.error || "unreadable point preview");
@@ -1134,21 +1464,49 @@ async function selectSession(session) {
   const pointFrame = response.headers.get("X-Preview-Point-Frame") || "";
   const posed = response.headers.get("X-Preview-Posed") === "1";
   const framePair = (response.headers.get("X-Preview-Frames") || "0/0").split("/");
+  const frameIndexReturned =
+    Number.parseInt(response.headers.get("X-Preview-Frame-Index") || "-1", 10) || -1;
+  const sessionFrames =
+    Number.parseInt(response.headers.get("X-Session-Frames") || "0", 10) || 0;
   const truncated = response.headers.get("X-Point-Truncated") === "1";
+  const sampled = frameIndexReturned >= 0;
+
   if (pointFrame === "sensor") {
-    stateNode.className = `badge ${posed ? "ok" : "warn"}`;
-    stateNode.textContent = posed
-      ? `registered preview · ${framePair[0]}/${framePair[1]} frames posed`
-      : `unregistered preview — sensor frames stacked at origin`;
+    if (sampled) {
+      stateNode.className = "badge info";
+      stateNode.textContent = `single raw revolution · frame ${frameIndexReturned + 1}/${sessionFrames || "?"}`;
+    } else {
+      stateNode.className = `badge ${posed ? "ok" : "warn"}`;
+      stateNode.textContent = posed
+        ? `registered preview · ${framePair[0]}/${framePair[1]} frames posed`
+        : `unregistered preview — sensor frames stacked at origin`;
+    }
   } else {
     stateNode.className = "badge info";
     stateNode.textContent = "world-frame preview";
   }
   stateNode.hidden = false;
 
+  // Frame bar: only sensor-frame sessions with more than one raw revolution.
+  const showFrameBar = pointFrame === "sensor" && sessionFrames > 1;
+  $("frameBar").hidden = !showFrameBar;
+  if (showFrameBar) {
+    const slider = $("frameSlider");
+    const current = sampled ? frameIndexReturned : 0;
+    slider.min = "0";
+    slider.max = String(sessionFrames - 1);
+    slider.value = String(current);
+    slider.dataset.sessionFrames = String(sessionFrames);
+    $("frameLabel").textContent = sampled
+      ? `frame ${frameIndexReturned + 1} / ${sessionFrames} · raw sensor frame`
+      : `all ${sessionFrames} frames`;
+    $("frameAll").disabled = !sampled;
+  }
+
   const parts = [session.name];
   if (session.source) parts.push(session.source);
   parts.push(`${count(header.count)} points${truncated ? " (sampled)" : ""}`);
+  if (sampled) parts.push(`raw frame ${frameIndexReturned + 1}`);
   if (header.count === 0) {
     messageNode.textContent = "No points in this session.";
     messageNode.hidden = false;
@@ -1157,8 +1515,19 @@ async function selectSession(session) {
   $("viewInfo").textContent = parts.join(" · ");
 }
 
+async function loadCurrentFrame(frame) {
+  if (!state.detail || !state.selectedSession) return;
+  const session = state.detail.sessions.find(
+    (item) => item.folder === state.selectedSession,
+  );
+  if (!session) return;
+  state.frame = frame === null ? null : Number(frame);
+  await loadSessionPoints(session);
+}
+
 function showViewerProblem(message) {
   viewer.setEmpty();
+  $("frameBar").hidden = true;
   const messageNode = $("viewerMessage");
   messageNode.textContent = message;
   messageNode.hidden = false;
@@ -1243,6 +1612,7 @@ function createViewer(canvas) {
     return {
       setPoints() {},
       setModel() {},
+      setSectionPlane() {},
       clearPoints() {},
       setEmpty() {},
       reset() {},
@@ -1262,6 +1632,25 @@ function createViewer(canvas) {
   sun.position.set(80, 40, 160);
   scene.add(sun);
 
+  const sectionGroup = new THREE.Group();
+  const sectionPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(1, 1),
+    new THREE.MeshBasicMaterial({
+      color: 0x4a9eff,
+      transparent: true,
+      opacity: 0.16,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    }),
+  );
+  const sectionEdge = new THREE.LineSegments(
+    new THREE.EdgesGeometry(new THREE.PlaneGeometry(1, 1)),
+    new THREE.LineBasicMaterial({ color: 0x4a9eff, transparent: true, opacity: 0.8 }),
+  );
+  sectionGroup.add(sectionPlane, sectionEdge);
+  sectionGroup.visible = false;
+  scene.add(sectionGroup);
+
   let home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
   const cameraState = { ...home, target: [0, 0, 0] };
   const FOV = (55 * Math.PI) / 180;
@@ -1270,6 +1659,9 @@ function createViewer(canvas) {
   let dirty = true;
   let points = null;
   let model = null;
+  let modelBox = null;
+  let sectionZ = 0;
+  let sectionVisible = false;
   let pointSize = 2.2 * Math.min(window.devicePixelRatio || 1, 2);
 
   const clampDist = (value) => Math.min(MAX_DIST, Math.max(MIN_DIST, value));
@@ -1429,6 +1821,23 @@ function createViewer(canvas) {
       }
     });
     model = null;
+    modelBox = null;
+    updateSectionPlane();
+  };
+
+  const updateSectionPlane = () => {
+    if (!model || !modelBox || !sectionVisible) {
+      sectionGroup.visible = false;
+      dirty = true;
+      return;
+    }
+    const center = modelBox.getCenter(new THREE.Vector3());
+    const size = modelBox.getSize(new THREE.Vector3());
+    const width = Math.max(size.x, size.y, 1) * 1.06;
+    sectionGroup.scale.set(width, width, 1);
+    sectionGroup.position.set(center.x, center.y, sectionZ);
+    sectionGroup.visible = true;
+    dirty = true;
   };
 
   return {
@@ -1461,6 +1870,7 @@ function createViewer(canvas) {
       scene.add(model);
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
+      modelBox = box.isEmpty() ? null : box.clone();
       if (box.isEmpty()) {
         home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
       } else {
@@ -1474,7 +1884,14 @@ function createViewer(canvas) {
           target: [center.x, center.y, center.z],
         };
       }
+      updateSectionPlane();
       reset();
+    },
+    setSectionPlane(z, visible) {
+      const number = Number(z);
+      sectionZ = Number.isFinite(number) ? number : 0;
+      sectionVisible = Boolean(visible);
+      updateSectionPlane();
     },
     clearPoints() {
       disposePoints();
@@ -1544,6 +1961,52 @@ for (const input of document.querySelectorAll("[data-model-layer]")) {
     for (const mesh of meshes) mesh.visible = input.checked;
   });
 }
+
+$("frameSlider").addEventListener("input", () => {
+  const slider = $("frameSlider");
+  const total = Number(slider.dataset.sessionFrames) || 0;
+  const value = Number(slider.value);
+  $("frameLabel").textContent = `frame ${value + 1} / ${total} · raw sensor frame`;
+});
+$("frameSlider").addEventListener("change", () => {
+  loadCurrentFrame(Number($("frameSlider").value));
+});
+$("frameAll").addEventListener("click", () => loadCurrentFrame(null));
+
+$("sectionDatum").addEventListener("change", () => {
+  if (!state.planDoc || state.viewMode !== "plan") return;
+  state.section.datum = $("sectionDatum").value;
+  const range = sectionRange(state.planDoc);
+  if (!Number.isFinite(state.section.z)) state.section.z = range.min;
+  state.section.z = Math.min(range.max, Math.max(range.min, state.section.z));
+  renderPlan();
+});
+$("sectionElevationSlider").addEventListener("input", () => {
+  if (!state.planDoc || state.viewMode !== "plan") return;
+  state.section.z = Number($("sectionElevationSlider").value);
+  renderPlan();
+});
+$("sectionElevationInput").addEventListener("change", () => {
+  if (!state.planDoc || state.viewMode !== "plan") return;
+  const parsed = parseImperial($("sectionElevationInput").value);
+  if (!Number.isFinite(parsed)) {
+    renderPlan();
+    return;
+  }
+  const tree = sectionDatumTree(state.planDoc, state.section.datum);
+  let absolute = parsed;
+  if (tree && Number.isFinite(Number(tree.ground_z))) {
+    absolute = Number(tree.ground_z) + parsed;
+  }
+  const range = sectionRange(state.planDoc);
+  state.section.z = Math.min(range.max, Math.max(range.min, absolute));
+  renderPlan();
+});
+$("sectionClip3d").addEventListener("change", () => {
+  if (state.section.z !== null && typeof viewer.setSectionPlane === "function") {
+    viewer.setSectionPlane(state.section.z, $("sectionClip3d").checked);
+  }
+});
 
 async function init() {
   applyModeUi();

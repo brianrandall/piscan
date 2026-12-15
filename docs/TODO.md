@@ -117,9 +117,11 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   vendor-bag sessions missing `frames.point_frame` are detected by decoder as
   sensor-frame instead of mislabelled world-frame; unposed ones say
   "unregistered preview — sensor frames stacked at origin".
-- [ ] Point-cloud frame inspection: single-revolution slider/All toggle for
-  unposed sensor-frame sessions (backend `?frame=N` sample_frame route is in
-  place; UI control next), plus layer/provenance selection.
+- [x] **Point-cloud frame inspection:** sensor-frame sessions with >1 raw
+  revolution show a Raw frame slider + All frames button; each frame is one
+  raw sensor revolution (`?frame=N` sample_frame), badge reports single
+  revolution vs stacked/registered; opening a project prefers a registered
+  map session (`map_source`) when present.
 - [ ] Inbox viewer/import portal: see dropped files and upload through the
   browser to the same inbox; ingest source bundles into project captures with
   status/errors (Phase 02–03).
@@ -133,9 +135,17 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   tree profile polygons (lowest measured slice), IDs, **toggleable trunk
   dimensions** panel (base Ø, measured top, platform height/r + measured vs
   inferred, profile z) and optional fitted-plane overlay.
-- [ ] Trunk section elevation tool: elevation slider/entry with explicit datum,
-  slice at exact elevation, 3D clipping plane, taper/lean/centre drift, spacing
-  and minimum bark-to-bark clearance, exported section with datum/elevation.
+- [x] **Trunk section elevation tool (first pass):** in 2D site plan choose
+  datum (project z or any tree base) + elevation slider or imperial numeric
+  entry (ft-in to 1/16"), see horizontal section per tree: measured slice vs
+  interpolated between slices vs no data (never extrapolated), equivalent /
+  major / minor Ø, centre, coverage/inliers; select two trees for
+  centre-to-centre spacing and minimum bark-to-bark clearance; optional
+  translucent section plane in the 3D model (syncs with slider).
+- [ ] Trunk section refinement: taper/lean/centre-drift readout across slices,
+  configurable elevation band fit, structure/proposed-floor relationships,
+  exported section with datum/elevation/measurements, optional geometry
+  clipping at the section plane.
 - [ ] Interior/building dimensioned floor plans/elevations with room/level
   selection derived from the canonical model; generic sections/elevations
   reusable across workspaces; tree controls only in exterior/site context.

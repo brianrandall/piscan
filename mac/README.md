@@ -33,8 +33,11 @@ now: project browser with scan type, sessions, inbox entries by source folder
 plus three viewer modes per project: **Point cloud** (Three.js preview of a
 selected session's raw point sample), **3D model** (Three.js meshes from
 `site.glb` with layer toggles), and **2D site plan** for projects with
-`site.json` (tree profile polygons, toggleable trunk dimensions panel,
-optional fitted planes). UI assets live in `mac/piscan/ui/`; three.js 0.169.0
+`site.json` (datum + elevation slider/imperial entry for horizontal trunk
+sections, measured/interpolated/no-data labels, equivalent/major/minor
+diameters, tree pair spacing/clearance, toggleable dimensions panel, optional
+fitted planes, optional 3D section plane). UI assets live in
+`mac/piscan/ui/`; three.js 0.169.0
 and GLTFLoader are vendored under `ui/vendor/` (MIT). All measurements are
 displayed in imperial feet-inches to the nearest 1/16" in the UI; the stored
 `site.json`/API model stays in metres.

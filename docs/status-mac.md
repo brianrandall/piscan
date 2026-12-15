@@ -271,9 +271,20 @@
   world-frame; unposed samples report as unregistered/stacked rather than a
   mislabelled world frame. Point preview route accepts `?frame=N` for a single
   raw revolution (UI slider still queued).
-- [ ] Untested: browser upload/import (not built yet), editing/measurements,
-  trunk section elevation tool, interior floor plans, export actions (next
-  phases in `docs/TODO.md`).
+- [x] **Tested:** point-cloud Raw frame slider + All frames for sensor-frame
+  sessions; single-revolution badge; project open prefers registered map
+  sessions. Verified with unposed `l2_sample_park_unitree` (honest stacked
+  warning + 3,985-frame slider) and headless Chrome.
+- [x] **Tested:** trunk section tool in 2D site plan: datum select (project z
+  or tree base), slider + imperial input parsed to 1/16", section at exact
+  elevation reports measured slice vs interpolated vs no data (no
+  extrapolation), eq/major/minor Ø, centre, coverage/inliers, tree pair
+  centre spacing + minimum bark-to-bark clearance, and optional section plane
+  in the 3D model. Verified visually in headless Chrome on the park project
+  and with Node checks of imperial format/parse round-trips.
+- [ ] Untested: browser upload/import (not built yet), editable
+  measurements/corrections, interior floor plans, export actions, trunk
+  section export/taper-lean controls (next phases in `docs/TODO.md`).
 
 ## Master to-do + project inbox (2026-12-15)
 

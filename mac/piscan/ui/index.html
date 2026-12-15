@@ -101,6 +101,22 @@
                 <button id="resetView" class="ghost small" type="button">Reset view</button>
               </div>
             </div>
+            <div id="sectionBar" class="section-bar" hidden>
+              <label class="bar-field">
+                <span>Datum</span>
+                <select id="sectionDatum" aria-label="Section elevation datum"></select>
+              </label>
+              <label class="bar-field">
+                <span>Elevation</span>
+                <input id="sectionElevationInput" type="text" spellcheck="false" autocomplete="off" aria-label="Section elevation (feet-inches)" />
+              </label>
+              <input id="sectionElevationSlider" type="range" aria-label="Section elevation slider" />
+              <label class="check-inline">
+                <input id="sectionClip3d" type="checkbox" />
+                <span>Plane in 3D model</span>
+              </label>
+              <span id="sectionSummary" class="section-summary meta"></span>
+            </div>
             <div class="canvas-wrap">
               <canvas id="gl" aria-label="Point cloud viewer"></canvas>
               <div id="planView" class="plan-wrap" hidden>
@@ -109,6 +125,12 @@
                 <div id="planMessage" class="viewer-message" hidden></div>
               </div>
               <div id="viewerMessage" class="viewer-message">Select a session to preview its points.</div>
+            </div>
+            <div id="frameBar" class="frame-bar" hidden>
+              <span class="meta">Raw frame</span>
+              <input id="frameSlider" type="range" min="0" max="0" value="0" aria-label="Raw scanner frame" />
+              <span id="frameLabel" class="meta">all frames</span>
+              <button id="frameAll" class="ghost small" type="button">All frames</button>
             </div>
             <div class="hint" id="viewerHint">
               drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset
