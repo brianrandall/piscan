@@ -12,6 +12,7 @@ Routes::
     GET /api/health                       server + data root info
     GET /api/projects                     every project, summarized
     GET /api/projects/<folder>            one project with sessions/inbox/exports/site
+    GET /api/projects/<folder>/site       full site.json document (2D plan geometry)
     GET /api/projects/<folder>/sessions/<session>/points?max=150000
                                           PSCNPTS1 binary point sample
 
@@ -436,6 +437,17 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                 return
             if len(parts) == 3:
                 self._send_json(200, project_summary(project_dir))
+                return
+            if len(parts) == 4 and parts[3] == "site":
+                site_path = project_dir / "site.json"
+                if not site_path.is_file():
+                    self._error(404, f"no site.json in {folder}")
+                    return
+                document = _read_json(site_path)
+                if document is None:
+                    self._error(500, f"unreadable site.json in {folder}")
+                    return
+                self._send_json(200, document)
                 return
             if (
                 len(parts) == 6

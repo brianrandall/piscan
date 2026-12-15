@@ -140,6 +140,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .viewer-actions { display: flex; align-items: center; gap: 8px; }
 .canvas-wrap { position: relative; height: 430px; background: var(--bg); }
 #gl { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+#gl[hidden] { display: none; }
 #gl:active { cursor: grabbing; }
 .viewer-message {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -209,3 +210,45 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   border: 1px solid #5a2a2e; color: #ffd7da; padding: 9px 12px;
   border-radius: 8px; font-size: 12.5px; max-width: 420px; z-index: 10;
 }
+
+/* viewer mode tabs + site plan */
+.viewer-head { flex-wrap: wrap; }
+.mode-tabs { display: flex; gap: 4px; background: var(--bg); padding: 3px; border-radius: 8px; border: 1px solid var(--line); }
+.mode-tab {
+  background: transparent; color: var(--muted); border: 0; border-radius: 6px;
+  padding: 4px 10px; font-size: 12px; cursor: pointer;
+}
+.mode-tab:hover { color: var(--text); }
+.mode-tab.active { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px #33435a; }
+.viewer-info { flex: 1 1 260px; min-width: 0; }
+.check-inline { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px; cursor: pointer; white-space: nowrap; }
+.check-inline input { accent-color: var(--accent); }
+.plan-wrap { position: absolute; inset: 0; background: #0d121a; display: flex; }
+.plan-wrap[hidden], .viewer-message[hidden], .check-inline[hidden], .plan-legend[hidden] { display: none; }
+#planSvg { flex: 1 1 auto; min-width: 0; height: 100%; display: block; }
+.plan-legend {
+  flex: 0 0 292px; overflow-y: auto; border-left: 1px solid var(--line);
+  background: var(--panel); padding: 9px 10px;
+}
+.plan-legend h4 {
+  margin: 0 0 7px; font-size: 11px; text-transform: uppercase;
+  letter-spacing: 0.06em; color: var(--muted); font-weight: 500;
+}
+.legend-tree {
+  padding: 7px 8px; background: var(--panel-2); border-radius: 7px; margin-bottom: 6px;
+}
+.legend-tree:last-child { margin-bottom: 0; }
+.legend-tree .lt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; }
+.legend-tree .lt-id { font-family: var(--mono); font-weight: 600; font-size: 12px; }
+.legend-tree .lt-line { color: var(--muted); font-size: 11px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+#planSvg .plan-frame { fill: none; stroke: #2c3a4d; stroke-width: 1; stroke-dasharray: 5 5; }
+#planSvg .ground-extent { fill: rgba(146, 138, 110, 0.05); stroke: #4b5565; stroke-width: 1; stroke-dasharray: 3 4; }
+#planSvg .structure { fill: rgba(151, 132, 255, 0.05); stroke: #7c6bd4; stroke-width: 1; stroke-dasharray: 4 3; }
+#planSvg .trunk { fill: rgba(232, 178, 74, 0.22); stroke: #e8b24a; stroke-width: 1.4; }
+#planSvg .trunk-centre { stroke: #f5d48a; stroke-width: 1; }
+#planSvg .plan-label { fill: #dbe6f5; font-size: 11px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
+#planSvg .plan-title { fill: #9fb2c9; font-size: 11px; font-family: var(--mono); }
+#planSvg .plan-dim { fill: #c9d6e6; font-size: 10.5px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
+#planSvg .leader { stroke: #5a6a80; stroke-width: 0.9; fill: none; }
+#planSvg .scale-bar { stroke: #c9d6e6; stroke-width: 1.5; fill: none; }
+#planSvg .north { fill: #c9d6e6; font-size: 12px; font-family: var(--mono); }

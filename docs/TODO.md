@@ -116,11 +116,20 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   status/errors (Phase 02–03).
 - [ ] Workspace shell: Overview/combined, Exterior/site, Interior/building,
   Registration/review, Exports. Layer/visibility controls, selection/inspect,
-  provenance, edit history, save/reopen.
-- [ ] 2D plan view derived from the canonical model; Exterior/site plan with
-  **toggleable trunk dimensions** (diameter, measured top, platform height,
-  measured vs inferred) and a trunk section elevation tool; Interior/building
-  dimensioned floor plans/elevations with room/level selection.
+  provenance, edit history, save/reopen. (Project browser, 3D session preview
+  and exterior 2D site-plan tab exist; plan is not yet tied to a canonical
+  editable model revision.)
+- [x] **Exterior/site 2D plan (first pass):** `GET /api/projects/<folder>/site`
+  returns `site.json`; UI tab renders an SVG site plan with scale bar, north,
+  tree profile polygons (lowest measured slice), IDs, **toggleable trunk
+  dimensions** panel (base Ø, measured top, platform height/r + measured vs
+  inferred, profile z) and optional fitted-plane overlay.
+- [ ] Trunk section elevation tool: elevation slider/entry with explicit datum,
+  slice at exact elevation, 3D clipping plane, taper/lean/centre drift, spacing
+  and minimum bark-to-bark clearance, exported section with datum/elevation.
+- [ ] Interior/building dimensioned floor plans/elevations with room/level
+  selection derived from the canonical model; generic sections/elevations
+  reusable across workspaces; tree controls only in exterior/site context.
 - [ ] Single processing path for exports: choose scope/layers/units/detail;
   `export skp`, `export glb`, 2D PDF/DXF, Three.js presentation and PyMuz
   handoff all generated from the same reviewed geometry/model revision;

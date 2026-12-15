@@ -245,8 +245,16 @@
   world-frame/registered/unregistered badges; checked visually in headless
   Chrome against a real project. Inbox source subfolders
   `piscan/`, `3d-model-anything/`, `photos/` created by `layout.ensure_inbox`.
+- [x] **Tested:** exterior 2D site plan tab in the web app: `GET
+  /api/projects/<folder>/site` serves `site.json`; SVG plan draws fitted tree
+  profile polygons at the lowest measured slice, IDs, scale bar, north arrow,
+  optional fitted-plane overlay and a **toggleable trunk dimensions** panel
+  (base Ø, measured top, platform height/radius with measured vs inferred,
+  profile z). Visually checked in headless Chrome on the park project; route
+  and 404 covered by tests.
 - [ ] Untested: browser upload/import (not built yet), editing/measurements,
-  2D plans/trunk section tool, export actions (next phases in `docs/TODO.md`).
+  trunk section elevation tool, interior floor plans, export actions (next
+  phases in `docs/TODO.md`).
 
 ## Master to-do + project inbox (2026-12-15)
 

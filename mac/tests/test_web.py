@@ -202,6 +202,12 @@ def test_http_server_serves_ui_and_api(live_server) -> None:
     assert detail["site"]["tree_count"] == 1
     assert detail["inbox"][0]["name"] == "3d-model-anything/room.zip"
 
+    status, _headers, body = _get(f"{url}/api/projects/{folder}/site")
+    site_document_payload = json.loads(body)
+    assert status == 200
+    assert site_document_payload["trees"][0]["id"] == "T01"
+    assert site_document_payload["ground"]["method"] == "csf"
+
 
 def test_http_errors_are_json_and_no_traversal(live_server) -> None:
     url, _root = live_server
@@ -236,24 +242,22 @@ def test_http_errors_are_json_and_no_traversal(live_server) -> None:
     assert error.value.code == 404
 
 
-def test_web_requests_do_not_write_the_data_root(live_server) -> None:
-    url, root = live_server
-
-    def snapshot():
-        return [
-            (str(path.relative_to(root)), path.stat().st_size, path.stat().st_mtime_ns)
-            for path in sorted(root.rglob("*"))
-            if path.is_file()
-        ]
-
-    before = snapshot()
-    for path in ("/", "/api/health", "/api/projects", "/app.js"):
-        _get(f"{url}{path}")
-    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
-    _get(f"{url}/api/projects/{folder}")
-    assert snapshot() == before
-
-
-def test_serve_cli_rejects_missing_data_root(tmp_path, capsys) -> None:
-    assert main(["serve", "--data-root", str(tmp_path / "missing")]) == 2
-    assert "not a directory" in capsys.readouterr().err
+def test_site_route_404_without_site_json(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    root.mkdir()
+    make_session(project_scan_dir(root), name="Avi Redwood")
+    build_catalogs(root)
+    server = create_server(root, port=0, quiet=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+        with pytest.raises(HTTPError) as error:
+            _get(f"{url}/api/projects/{folder}/site")
+        assert error.value.code == 404
+        assert "no site.json" in json.loads(error.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)

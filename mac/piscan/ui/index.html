@@ -66,22 +66,42 @@
             <div class="head-stats" id="headStats"></div>
           </div>
 
-          <section class="viewer-card" aria-label="Point cloud preview">
-            <div class="card-head">
-              <div>
-                <h3>3D preview</h3>
+          <section class="viewer-card" aria-label="Project viewer">
+            <div class="card-head viewer-head">
+              <div class="mode-tabs" role="tablist" aria-label="Viewer mode">
+                <button id="mode3d" class="mode-tab active" type="button" role="tab" aria-selected="true">
+                  3D preview
+                </button>
+                <button id="modePlan" class="mode-tab" type="button" role="tab" aria-selected="false">
+                  2D site plan
+                </button>
+              </div>
+              <div class="viewer-info">
                 <span id="viewInfo" class="meta">Select a session below.</span>
               </div>
               <div class="viewer-actions">
                 <span id="viewState" class="badge unset" hidden></span>
+                <label id="planDimsLabel" class="check-inline" hidden>
+                  <input id="planDims" type="checkbox" checked />
+                  <span>Trunk dimensions</span>
+                </label>
+                <label id="planPlanesLabel" class="check-inline" hidden>
+                  <input id="planPlanes" type="checkbox" />
+                  <span>Fitted planes</span>
+                </label>
                 <button id="resetView" class="ghost small" type="button">Reset view</button>
               </div>
             </div>
             <div class="canvas-wrap">
               <canvas id="gl" aria-label="Point cloud viewer"></canvas>
+              <div id="planView" class="plan-wrap" hidden>
+                <svg id="planSvg" role="img" aria-label="2D site plan"></svg>
+                <aside id="planLegend" class="plan-legend" hidden aria-label="Trunk dimensions"></aside>
+                <div id="planMessage" class="viewer-message" hidden></div>
+              </div>
               <div id="viewerMessage" class="viewer-message">Select a session to preview its points.</div>
             </div>
-            <div class="hint">
+            <div class="hint" id="viewerHint">
               drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset
             </div>
           </section>

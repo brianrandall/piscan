@@ -30,7 +30,9 @@ to the Homebrew build during transfers.
 app (working name piScan Studio) bound to `127.0.0.1` only. It is read-only for
 now: project browser with scan type, sessions, inbox entries by source folder
 (`piscan/`, `3d-model-anything/`, `photos/`), exports and `site.json` summary,
-plus a Three.js point-cloud preview of a selected session. UI assets live in
+plus a Three.js point-cloud preview of a selected session and a 2D site-plan
+tab for projects with `site.json` (tree profile polygons, toggleable trunk
+dimensions panel, optional fitted planes). UI assets live in
 `mac/piscan/ui/`; three.js 0.169.0 is vendored under `ui/vendor/` (MIT).
 
 ## Data layout

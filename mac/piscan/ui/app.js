@@ -11,6 +11,9 @@ const state = {
   detail: null,
   selectedSession: null,
   loadingPoints: false,
+  viewMode: "3d", // 3d | plan
+  planFolder: null,
+  planDoc: null,
 };
 
 // ---------------------------------------------------------------------------
@@ -171,16 +174,31 @@ async function loadHealth() {
 // project detail
 // ---------------------------------------------------------------------------
 
+function writeHash() {
+  if (!state.selectedProject) {
+    history.replaceState(null, "", location.pathname);
+    return;
+  }
+  const suffix = state.viewMode === "plan" ? "&view=plan" : "";
+  history.replaceState(
+    null,
+    "",
+    `#p=${encodeURIComponent(state.selectedProject)}${suffix}`,
+  );
+}
+
 function selectProject(folder) {
   if (!folder) return;
   state.selectedProject = folder;
-  history.replaceState(null, "", `#p=${encodeURIComponent(folder)}`);
+  writeHash();
   renderProjectList();
   openProject(folder);
 }
 
 async function openProject(folder) {
   state.selectedProject = folder;
+  state.planFolder = null;
+  state.planDoc = null;
   $("welcome").hidden = true;
   $("projectView").hidden = false;
   try {
@@ -190,6 +208,10 @@ async function openProject(folder) {
     return;
   }
   renderProject(state.detail);
+  if (state.viewMode === "plan") {
+    await loadPlan(state.detail);
+    return;
+  }
   const first =
     state.detail.sessions.find((session) => session.has_preview) ||
     state.detail.sessions[0];
@@ -277,7 +299,11 @@ function renderSessions(project) {
     button.type = "button";
     button.disabled = !session.has_preview;
     if (!session.has_preview) button.title = "No raw/frames.bin preview payload";
-    button.addEventListener("click", () => selectSession(session));
+    button.addEventListener("click", async () => {
+      state.selectedSession = session.folder;
+      if (state.viewMode === "3d") await selectSession(session);
+      else await setViewMode("3d");
+    });
     actionCell.append(button);
     row.append(actionCell);
     body.append(row);
@@ -465,6 +491,437 @@ function renderExports(project) {
     list.append(item);
   }
   body.append(list);
+}
+
+// ---------------------------------------------------------------------------
+// 2D site plan (SVG derived from site.json)
+// ---------------------------------------------------------------------------
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgNode(tag, attrs, text) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [key, value] of Object.entries(attrs || {})) {
+    node.setAttribute(key, String(value));
+  }
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function applyModeUi() {
+  const plan = state.viewMode === "plan";
+  $("mode3d").classList.toggle("active", !plan);
+  $("mode3d").setAttribute("aria-selected", String(!plan));
+  $("modePlan").classList.toggle("active", plan);
+  $("modePlan").setAttribute("aria-selected", String(plan));
+  $("gl").hidden = plan;
+  $("planView").hidden = !plan;
+  $("resetView").hidden = plan;
+  $("planDimsLabel").hidden = !plan;
+  $("planPlanesLabel").hidden = !plan;
+  $("viewerMessage").hidden = plan;
+  if (!plan) $("planLegend").hidden = true;
+  $("viewerHint").textContent = plan
+    ? "2D plan derived from site.json · +Y up · metres · profiles at the lowest measured slice"
+    : "drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
+}
+
+function showPlanMessage(message) {
+  clear($("planSvg"));
+  $("planLegend").hidden = true;
+  const messageNode = $("planMessage");
+  messageNode.textContent = message;
+  messageNode.hidden = false;
+  $("viewInfo").textContent = message;
+  $("viewState").hidden = true;
+  $("resetView").disabled = true;
+  $("planDimsLabel").hidden = true;
+  $("planPlanesLabel").hidden = true;
+}
+
+async function loadPlan(project) {
+  clear($("planSvg"));
+  $("planMessage").hidden = true;
+  $("viewInfo").textContent = "loading 2D site plan…";
+  $("viewState").hidden = true;
+  if (!project.site) {
+    state.planFolder = null;
+    state.planDoc = null;
+    showPlanMessage(
+      "No site.json in this project yet — build the exterior site model first.",
+    );
+    return;
+  }
+  try {
+    const document = await api(
+      `/api/projects/${encodeURIComponent(project.folder)}/site`,
+    );
+    state.planFolder = project.folder;
+    state.planDoc = document;
+    renderPlan();
+  } catch (error) {
+    state.planFolder = null;
+    state.planDoc = null;
+    showPlanMessage(`cannot load site.json: ${error.message}`);
+  }
+}
+
+function niceScaleLength(scale) {
+  const targets = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+  let best = targets[0];
+  for (const value of targets) {
+    const pixels = value * scale;
+    if (pixels >= 55 && pixels <= 150) return value;
+    if (pixels <= 150) best = value;
+  }
+  return best;
+}
+
+function renderPlan() {
+  const project = state.detail;
+  const document = state.planDoc;
+  if (!project || !document || state.planFolder !== project.folder) return;
+  const svg = $("planSvg");
+  clear(svg);
+  $("planMessage").hidden = true;
+  $("planDimsLabel").hidden = false;
+  $("planPlanesLabel").hidden = false;
+  $("resetView").disabled = true;
+
+  const showDimensions = $("planDims").checked;
+  const showPlanes = $("planPlanes").checked;
+  const ground = document.ground || {};
+  const trees = Array.isArray(document.trees) ? document.trees : [];
+  const structures = Array.isArray(document.structures) ? document.structures : [];
+  const rawBounds = Array.isArray(ground.bounds) ? ground.bounds : [];
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const useGroundBounds = trees.length === 0;
+  const validGroundBounds =
+    rawBounds.length === 6 &&
+    rawBounds.every((value) => Number.isFinite(Number(value)));
+  if (useGroundBounds && validGroundBounds) {
+    minX = Number(rawBounds[0]);
+    minY = Number(rawBounds[1]);
+    maxX = Number(rawBounds[3]);
+    maxY = Number(rawBounds[4]);
+  }
+  const expand = (x, y) => {
+    const nx = Number(x);
+    const ny = Number(y);
+    if (!Number.isFinite(nx) || !Number.isFinite(ny)) return;
+    minX = Math.min(minX, nx);
+    minY = Math.min(minY, ny);
+    maxX = Math.max(maxX, nx);
+    maxY = Math.max(maxY, ny);
+  };
+
+  const treeSlices = trees.map((tree) => {
+    const slices = Array.isArray(tree.profile?.slices)
+      ? tree.profile.slices
+          .filter((slice) => slice && Number.isFinite(Number(slice.z)))
+          .slice()
+          .sort((a, b) => Number(a.z) - Number(b.z))
+      : [];
+    return slices[0] || null;
+  });
+
+  trees.forEach((tree, index) => {
+    if (Array.isArray(tree.centre)) expand(tree.centre[0], tree.centre[1]);
+    const slice = treeSlices[index];
+    if (slice && Array.isArray(slice.centre) && Array.isArray(slice.radii)) {
+      const cx = Number(slice.centre[0]);
+      const cy = Number(slice.centre[1]);
+      const radiusMax = Math.max(...slice.radii.map(Number), 0);
+      expand(cx - radiusMax, cy - radiusMax);
+      expand(cx + radiusMax, cy + radiusMax);
+    }
+  });
+  if (showPlanes) {
+    for (const plane of structures) {
+      for (const corner of plane.corners || []) expand(corner[0], corner[1]);
+    }
+  }
+  // No trees and no usable ground bounds: last chance is the planes.
+  if (!Number.isFinite(minX) && validGroundBounds) {
+    minX = Number(rawBounds[0]);
+    minY = Number(rawBounds[1]);
+    maxX = Number(rawBounds[3]);
+    maxY = Number(rawBounds[4]);
+  }
+  if (
+    !Number.isFinite(minX) ||
+    !Number.isFinite(minY) ||
+    !Number.isFinite(maxX) ||
+    !Number.isFinite(maxY) ||
+    maxX <= minX ||
+    maxY <= minY
+  ) {
+    showPlanMessage("site.json has no usable bounds to draw.");
+    return;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  const padX = spanX * 0.07;
+  const padY = spanY * 0.07;
+  minX -= padX;
+  maxX += padX;
+  minY -= padY;
+  maxY += padY;
+
+  const W = 1000;
+  const H = 540;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.append(
+    svgNode("rect", {
+      class: "plan-frame",
+      x: 16,
+      y: 16,
+      width: W - 32,
+      height: H - 32,
+      rx: 8,
+    }),
+  );
+
+  const padLeft = 34;
+  const padRight = 34;
+  const padTop = 34;
+  const padBottom = 46;
+  const usableW = W - padLeft - padRight;
+  const usableH = H - padTop - padBottom;
+  const scale = Math.min(usableW / (maxX - minX), usableH / (maxY - minY));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const tx = (x) => W / 2 + (x - cx) * scale;
+  const ty = (y) => H / 2 - (y - cy) * scale;
+
+  if (useGroundBounds && validGroundBounds) {
+    const gx = tx(Number(rawBounds[0]));
+    const gy = ty(Number(rawBounds[4]));
+    const gw = (Number(rawBounds[3]) - Number(rawBounds[0])) * scale;
+    const gh = (Number(rawBounds[4]) - Number(rawBounds[1])) * scale;
+    svg.append(
+      svgNode("rect", {
+        class: "ground-extent",
+        x: gx,
+        y: gy,
+        width: gw,
+        height: gh,
+      }),
+    );
+  }
+
+  if (showPlanes) {
+    for (const plane of structures) {
+      const corners = Array.isArray(plane.corners) ? plane.corners : [];
+      if (corners.length < 3) continue;
+      const points = corners
+        .map((corner) => {
+          const [px, py] = [Number(corner[0]), Number(corner[1])];
+          return `${tx(px).toFixed(2)},${ty(py).toFixed(2)}`;
+        })
+        .join(" ");
+      svg.append(svgNode("polygon", { class: "structure", points }));
+    }
+  }
+
+  trees.forEach((tree, index) => {
+    const slice = treeSlices[index];
+    let centre = Array.isArray(tree.centre)
+      ? [Number(tree.centre[0]), Number(tree.centre[1])]
+      : [0, 0];
+    let radii = null;
+    if (slice && Array.isArray(slice.centre) && Array.isArray(slice.radii)) {
+      centre = [Number(slice.centre[0]), Number(slice.centre[1])];
+      radii = slice.radii.map(Number);
+    }
+    const sx = tx(centre[0]);
+    const sy = ty(centre[1]);
+
+    if (radii && radii.length >= 3) {
+      const points = radii
+        .map((radius, bin) => {
+          const angle = (bin / radii.length) * Math.PI * 2;
+          const px = tx(centre[0] + radius * Math.cos(angle));
+          const py = ty(centre[1] + radius * Math.sin(angle));
+          return `${px.toFixed(2)},${py.toFixed(2)}`;
+        })
+        .join(" ");
+      svg.append(svgNode("polygon", { class: "trunk", points }));
+    } else {
+      const radius = Number.isFinite(tree.diameter_at_base_m)
+        ? tree.diameter_at_base_m / 2
+        : 0.2;
+      svg.append(
+        svgNode("circle", {
+          class: "trunk",
+          cx: sx.toFixed(2),
+          cy: sy.toFixed(2),
+          r: Math.max(2, radius * scale).toFixed(2),
+        }),
+      );
+    }
+    svg.append(
+      svgNode("line", {
+        class: "trunk-centre",
+        x1: (sx - 5).toFixed(2),
+        y1: sy.toFixed(2),
+        x2: (sx + 5).toFixed(2),
+        y2: sy.toFixed(2),
+      }),
+      svgNode("line", {
+        class: "trunk-centre",
+        x1: sx.toFixed(2),
+        y1: (sy - 5).toFixed(2),
+        x2: sx.toFixed(2),
+        y2: (sy + 5).toFixed(2),
+      }),
+    );
+
+    const side = sx > W / 2 ? -1 : 1;
+    const labelX = sx + side * 12;
+    const labelBaseY = sy - 11 - (index % 4) * 5;
+    const treeId = String(tree.id || `T${index + 1}`);
+    svg.append(
+      svgNode("line", {
+        class: "leader",
+        x1: sx.toFixed(2),
+        y1: sy.toFixed(2),
+        x2: labelX.toFixed(2),
+        y2: labelBaseY.toFixed(2),
+      }),
+      svgNode(
+        "text",
+        {
+          class: "plan-label",
+          x: labelX.toFixed(2),
+          y: labelBaseY.toFixed(2),
+          "text-anchor": side > 0 ? "start" : "end",
+        },
+        treeId,
+      ),
+    );
+  });
+
+  // Dimensions live in a side legend so they stay readable when trees cluster.
+  const legend = $("planLegend");
+  clear(legend);
+  legend.hidden = !(showDimensions && trees.length > 0);
+  if (showDimensions && trees.length > 0) {
+    legend.append(h("h4", "", `Trunk dimensions (${trees.length})`));
+    trees.forEach((tree, index) => {
+      const slice = treeSlices[index];
+      const platform = tree.platform || {};
+      const row = h("div", "legend-tree");
+      const head = h("div", "lt-head");
+      head.append(h("span", "lt-id", String(tree.id || `T${index + 1}`)));
+      head.append(
+        badge(
+          platform.measured ? "measured" : "inferred",
+          platform.measured ? "ok" : "warn",
+        ),
+      );
+      row.append(head);
+
+      const line1 = [];
+      if (Number.isFinite(tree.diameter_at_base_m)) {
+        line1.push(`base Ø ${tree.diameter_at_base_m.toFixed(2)} m`);
+      }
+      if (Number.isFinite(tree.measured_top_z)) {
+        line1.push(`measured to ${tree.measured_top_z.toFixed(2)} m`);
+      }
+      row.append(h("div", "lt-line", line1.join(" · ") || "no dimensions"));
+
+      const line2 = [];
+      if (Number.isFinite(platform.height_m)) {
+        line2.push(`platform ${platform.height_m.toFixed(2)} m`);
+      }
+      if (Number.isFinite(platform.radius_m)) {
+        line2.push(`r ${platform.radius_m.toFixed(2)} m`);
+      }
+      if (slice && Number.isFinite(Number(slice.z))) {
+        line2.push(`profile z ${Number(slice.z).toFixed(2)} m`);
+      }
+      row.append(h("div", "lt-line", line2.join(" · ")));
+      legend.append(row);
+    });
+  }
+
+  const barMetres = niceScaleLength(scale);
+  const barPixels = barMetres * scale;
+  const barX = 34;
+  const barY = H - 27;
+  svg.append(
+    svgNode("line", {
+      class: "scale-bar",
+      x1: barX,
+      y1: barY,
+      x2: (barX + barPixels).toFixed(1),
+      y2: barY,
+    }),
+    svgNode("line", {
+      class: "scale-bar",
+      x1: barX,
+      y1: barY - 4,
+      x2: barX,
+      y2: barY + 4,
+    }),
+    svgNode("line", {
+      class: "scale-bar",
+      x1: (barX + barPixels).toFixed(1),
+      y1: barY - 4,
+      x2: (barX + barPixels).toFixed(1),
+      y2: barY + 4,
+    }),
+    svgNode(
+      "text",
+      { class: "plan-title", x: barX, y: barY - 8 },
+      `${barMetres} m`,
+    ),
+  );
+  svg.append(
+    svgNode(
+      "text",
+      { class: "plan-title", x: 34, y: 32 },
+      `${document.site_name || project.site_name} · ${document.units || "m"} · +Y up`,
+    ),
+    svgNode("text", { class: "north", x: W - 34, y: 31, "text-anchor": "end" }, "N ↑"),
+  );
+
+  $("viewInfo").textContent = `2D site plan · ${trees.length} tree${trees.length === 1 ? "" : "s"} · ${ground.method || "—"} ground · profiles at lowest measured slice`;
+  const stateNode = $("viewState");
+  stateNode.className = "badge info";
+  stateNode.textContent = "from site.json";
+  stateNode.hidden = false;
+}
+
+async function setViewMode(mode) {
+  if (mode !== "3d" && mode !== "plan") return;
+  state.viewMode = mode;
+  applyModeUi();
+  writeHash();
+  if (!state.detail) return;
+  if (mode === "plan") {
+    await loadPlan(state.detail);
+    return;
+  }
+  const detail = state.detail;
+  const session =
+    detail.sessions.find((item) => item.folder === state.selectedSession) ||
+    detail.sessions.find((item) => item.has_preview) ||
+    detail.sessions[0];
+  if (session) {
+    await selectSession(session);
+  } else {
+    state.selectedSession = null;
+    viewer.setMessage("No session points to preview.");
+    viewer.setEmpty();
+    $("viewInfo").textContent = "No sessions in this project yet.";
+    $("viewState").hidden = true;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -858,17 +1315,35 @@ $("refresh").addEventListener("click", async () => {
   if (state.selectedProject) await openProject(state.selectedProject);
 });
 
-function selectedFromHash() {
+function parseHash() {
   const raw = decodeURIComponent(location.hash.replace(/^#/, "")).trim();
-  return raw.startsWith("p=") ? raw.slice(2) : null;
+  if (!raw) return null;
+  const params = new URLSearchParams(raw);
+  const folder = params.get("p");
+  if (!folder) return null;
+  return { folder, view: params.get("view") === "plan" ? "plan" : "3d" };
 }
 
+$("mode3d").addEventListener("click", () => setViewMode("3d"));
+$("modePlan").addEventListener("click", () => setViewMode("plan"));
+$("planDims").addEventListener("change", () => {
+  if (state.viewMode === "plan" && state.planDoc) renderPlan();
+});
+$("planPlanes").addEventListener("change", () => {
+  if (state.viewMode === "plan" && state.planDoc) renderPlan();
+});
+
 async function init() {
+  applyModeUi();
   await loadHealth();
   await loadProjects();
-  const folder = selectedFromHash();
-  if (folder && state.projects.some((project) => project.folder === folder)) {
-    selectProject(folder);
+  const initial = parseHash();
+  if (initial) {
+    state.viewMode = initial.view;
+    applyModeUi();
+    if (state.projects.some((project) => project.folder === initial.folder)) {
+      selectProject(initial.folder);
+    }
   }
 }
 
