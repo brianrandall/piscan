@@ -73,6 +73,7 @@ RSYNC_ARGS=(
   --exclude '.venv/'
   --exclude 'venv/'
   --exclude 'app/'
+  --exclude 'PDF_instructions/'
   --exclude '*.log'
 )
 
