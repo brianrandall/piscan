@@ -59,10 +59,31 @@ Two findings worth keeping:
 - **Site geometry is a reference surface, not a solid.** That is correct for
   terrain and canopy; Sculta can solidify it if it needs a boolean operand.
 
+## Framing test
+
+`mac/scripts/skp-to-glb.py` converts the hand-built `avi_redwood_five_trees.skp`
+(2 880 verts) to `five-trees.glb` (42 KB, 5 named meshes). Sculta imports it in
+strict mode: **watertight, 960 verts / 1 900 faces, size 8.79 × 6.36 × 9.14 m,
+no warnings**.
+
+`mac/scripts/sculta-frame-demo.py site.json > framing.pipe` then emits a
+Sculta-Pipe script from the site document, taking every dimension from `site.json`:
+trunk radius at the platform (0.51 m), platform height (3.0 m), ground z, tree
+centre. It builds:
+
+| Part | Result |
+| --- | --- |
+| trunk | cylinder at the measured platform radius; watertight, 50 faces |
+| post | 0.20 m timber with a cylindrical saddle notch; watertight, 24 faces |
+| beam | 0.20 × 0.18 m, notched to clear the trunk; watertight, 40 faces |
+| rafter | 0.12 × 0.18 m at 28°, with a birdsmouth cut; watertight, 28 faces |
+
+Sculta's `--critique` then reports `beam <-> rafter: parts volumetrically
+interpenetrate` — the birdsmouth is rough, and the geometry check catches it.
+
 ## Next
 
-1. Use the real `five_trees` layout (2 880 verts) as the presentation fixture,
-   converted to GLB.
-2. Test framing authoring against a fitted trunk profile: posts, a beam seat, a
-   birdsmouth, measured in `site.json` dimensions.
-3. Keep SketchUp (openSkp) for the field model — Sculta has no `.skp` export.
+1. Keep SketchUp (openSkp) for the field model — Sculta has no `.skp` export.
+2. Use the site document as the input to framing: a real generator takes the
+   per-slice profile, not just the platform radius.
+3. Decide the GPL boundary: external CLI only, never linked.

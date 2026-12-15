@@ -199,8 +199,13 @@
   on a trunk is watertight in 1.15 ms.
 - [x] **Fixed:** `site.glb` was 9 593 disconnected islands (per-cell quads at
   different heights); node-sampled, coordinate-welded surfaces now give 530.
-- [ ] Untested: Sculta on the five-trees layout; framing against a fitted
-  profile; GPL boundary (external CLI only, never linked).
+- [x] **Tested:** `mac/scripts/skp-to-glb.py` converted `avi_redwood_five_trees.skp`
+  to a 5-mesh GLB; Sculta imports it strict-clean (watertight, 960 verts,
+  8.79 × 6.36 × 9.14 m).
+- [x] **Tested:** framing demo built from `site.json` dimensions (trunk, notched
+  post, notched beam, 28° rafter with a birdsmouth): all watertight; Sculta's
+  critique caught the rough birdsmouth interpenetrating the beam.
+- [ ] Untested: GPL boundary — Sculta is called as an external CLI only.
 
 ## Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.

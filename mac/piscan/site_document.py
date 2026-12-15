@@ -323,6 +323,11 @@ def write_site(build: SiteBuild, directory: str | os.PathLike[str]) -> dict:
             except Exception:  # noqa: BLE001 - winding repair is best effort
                 pass
             scene.add_geometry(mesh, geom_name=name, node_name=name)
+        # site.json is Z-up metres; glTF is Y-up, so the mesh is rotated on the
+        # way out. Viewers and Sculta then read it without an axis flag.
+        scene.apply_transform(
+            trimesh.transformations.rotation_matrix(-np.pi / 2, [1.0, 0.0, 0.0])
+        )
         scene.export(str(mesh_path))
         document.setdefault("exports", {})["glb"] = MESH_FILE
     except ImportError:  # pragma: no cover - trimesh ships with openskp
