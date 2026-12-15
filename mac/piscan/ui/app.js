@@ -56,10 +56,33 @@ const bytes = (value) => {
   return `${size >= 10 || unit === 0 ? Math.round(size) : size.toFixed(1)} ${units[unit]}`;
 };
 
-const metres = (value) => {
+const INCHES_PER_METRE = 1 / 0.0254;
+const FEET_PER_METRE = 1 / 0.3048;
+
+function formatFraction(sixteenths) {
+  const divisor = (a, b) => (b === 0 ? a : divisor(b, a % b));
+  const common = divisor(sixteenths, 16);
+  return `${sixteenths / common}/${16 / common}`;
+}
+
+/** Display a stored metric length as feet-inches rounded to 1/16 inch. */
+function imperial(value) {
   const number = Number(value);
-  return Number.isFinite(number) ? `${number.toFixed(2)} m` : "—";
-};
+  if (!Number.isFinite(number)) return "—";
+  const sign = number < 0 ? "-" : "";
+  const totalSixteenths = Math.round(Math.abs(number) * INCHES_PER_METRE * 16);
+  if (totalSixteenths === 0) return `0"`;
+  const wholeInches = Math.floor(totalSixteenths / 16);
+  const remainder = totalSixteenths % 16;
+  const fraction = remainder === 0 ? "" : ` ${formatFraction(remainder)}`;
+  const feet = Math.floor(wholeInches / 12);
+  const inches = wholeInches % 12;
+  if (feet === 0) {
+    if (inches === 0) return `${sign}${formatFraction(remainder)}"`;
+    return `${sign}${inches}${fraction}"`;
+  }
+  return `${sign}${feet}'-${inches}${fraction}"`;
+}
 
 const elapsed = (iso) => {
   if (!iso) return "—";
@@ -344,7 +367,7 @@ function renderSite(project) {
     body.append(h("p", "empty", site.error));
     return;
   }
-  badgeNode.textContent = `v${site.schema_version ?? "?"} · ${site.units || "m"}`;
+  badgeNode.textContent = `v${site.schema_version ?? "?"} · imperial`;
 
   const groundSection = h("div", "site-section");
   groundSection.append(h("h4", "", "Ground & canopy"));
@@ -357,7 +380,7 @@ function renderSite(project) {
   };
   addKv(site.ground.method || "—", "ground method");
   addKv(
-    Number.isFinite(site.ground.grid_m) ? `${site.ground.grid_m} m` : "—",
+    Number.isFinite(site.ground.grid_m) ? imperial(site.ground.grid_m) : "—",
     "grid",
   );
   addKv(count(site.ground.faces), "ground faces");
@@ -382,7 +405,7 @@ function renderSite(project) {
     const table = h("table", "tree-table");
     const head = h("thead");
     const headRow = h("tr");
-    for (const label of ["ID", "Centre (m)", "Base Ø", "Measured top", "Platform"]) {
+    for (const label of ["ID", "Centre (ft-in)", "Base Ø", "Measured top", "Platform"]) {
       headRow.append(h("th", "", label));
     }
     head.append(headRow);
@@ -392,7 +415,7 @@ function renderSite(project) {
       const row = h("tr");
       row.append(h("td", "mono", tree.id || "—"));
       const centre = Array.isArray(tree.centre)
-        ? tree.centre.map((v) => Number(v).toFixed(1)).join(", ")
+        ? tree.centre.map((v) => imperial(v)).join(", ")
         : "—";
       row.append(h("td", "mono", centre));
       row.append(
@@ -400,7 +423,7 @@ function renderSite(project) {
           "td",
           "num",
           Number.isFinite(tree.diameter_at_base_m)
-            ? metres(tree.diameter_at_base_m)
+            ? imperial(tree.diameter_at_base_m)
             : "—",
         ),
       );
@@ -408,16 +431,16 @@ function renderSite(project) {
         h(
           "td",
           "num",
-          Number.isFinite(tree.measured_top_z) ? metres(tree.measured_top_z) : "—",
+          Number.isFinite(tree.measured_top_z) ? imperial(tree.measured_top_z) : "—",
         ),
       );
       const platformCell = h("td");
       const bits = [];
       if (Number.isFinite(tree.platform_height_m)) {
-        bits.push(`${tree.platform_height_m.toFixed(1)} m`);
+        bits.push(imperial(tree.platform_height_m));
       }
       if (Number.isFinite(tree.platform_radius_m)) {
-        bits.push(`r ${tree.platform_radius_m.toFixed(2)} m`);
+        bits.push(`r ${imperial(tree.platform_radius_m)}`);
       }
       platformCell.append(
         h("div", "", bits.join(" · ") || "—"),
@@ -496,7 +519,7 @@ function renderExports(project) {
     firstName.title = entry.file;
     item.append(firstName);
     const meta = [entry.format.toUpperCase()];
-    if (Number.isFinite(entry.voxel_m)) meta.push(`${entry.voxel_m} m voxel`);
+    if (Number.isFinite(entry.voxel_m)) meta.push(`${imperial(entry.voxel_m)} voxel`);
     if (Number.isFinite(entry.faces)) meta.push(`${count(entry.faces)} faces`);
     meta.push(bytes(entry.bytes));
     meta.push(elapsed(entry.created_utc || entry.modified_utc));
@@ -543,7 +566,7 @@ function applyModeUi() {
   $("viewerMessage").hidden = plan;
   if (!plan) $("planLegend").hidden = true;
   $("viewerHint").textContent = plan
-    ? "2D plan derived from site.json · +Y up · metres · profiles at the lowest measured slice"
+    ? "2D plan derived from site.json · +Y up · imperial to 1/16 in · profiles at the lowest measured slice"
     : model
       ? "3D geometry from site.glb (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset"
       : "raw point preview (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
@@ -589,11 +612,11 @@ async function loadPlan(project) {
   }
 }
 
-function niceScaleLength(scale) {
-  const targets = [0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
+function niceScaleFeet(pixelsPerMetre) {
+  const targets = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
   let best = targets[0];
   for (const value of targets) {
-    const pixels = value * scale;
+    const pixels = value * 0.3048 * pixelsPerMetre;
     if (pixels >= 55 && pixels <= 150) return value;
     if (pixels <= 150) best = value;
   }
@@ -851,29 +874,30 @@ function renderPlan() {
 
       const line1 = [];
       if (Number.isFinite(tree.diameter_at_base_m)) {
-        line1.push(`base Ø ${tree.diameter_at_base_m.toFixed(2)} m`);
+        line1.push(`base Ø ${imperial(tree.diameter_at_base_m)}`);
       }
       if (Number.isFinite(tree.measured_top_z)) {
-        line1.push(`measured to ${tree.measured_top_z.toFixed(2)} m`);
+        line1.push(`measured to ${imperial(tree.measured_top_z)}`);
       }
       row.append(h("div", "lt-line", line1.join(" · ") || "no dimensions"));
 
       const line2 = [];
       if (Number.isFinite(platform.height_m)) {
-        line2.push(`platform ${platform.height_m.toFixed(2)} m`);
+        line2.push(`platform ${imperial(platform.height_m)}`);
       }
       if (Number.isFinite(platform.radius_m)) {
-        line2.push(`r ${platform.radius_m.toFixed(2)} m`);
+        line2.push(`r ${imperial(platform.radius_m)}`);
       }
       if (slice && Number.isFinite(Number(slice.z))) {
-        line2.push(`profile z ${Number(slice.z).toFixed(2)} m`);
+        line2.push(`profile z ${imperial(Number(slice.z))}`);
       }
       row.append(h("div", "lt-line", line2.join(" · ")));
       legend.append(row);
     });
   }
 
-  const barMetres = niceScaleLength(scale);
+  const barFeet = niceScaleFeet(scale);
+  const barMetres = barFeet * 0.3048;
   const barPixels = barMetres * scale;
   const barX = 34;
   const barY = H - 27;
@@ -902,14 +926,14 @@ function renderPlan() {
     svgNode(
       "text",
       { class: "plan-title", x: barX, y: barY - 8 },
-      `${barMetres} m`,
+      imperial(barMetres),
     ),
   );
   svg.append(
     svgNode(
       "text",
       { class: "plan-title", x: 34, y: 32 },
-      `${document.site_name || project.site_name} · ${document.units || "m"} · +Y up`,
+      `${document.site_name || project.site_name} · imperial (ft-in) · +Y up`,
     ),
     svgNode("text", { class: "north", x: W - 34, y: 31, "text-anchor": "end" }, "N ↑"),
   );

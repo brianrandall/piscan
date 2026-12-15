@@ -230,6 +230,13 @@
 
 ## Local Mac web app (2026-12-15)
 
+- [x] **Tested:** viewer displays all measurements in imperial feet-inches to
+  the nearest 1/16" (no metric lengths shown in the UI): tree table, 2D plan
+  labels/scale bar/legend, grid and voxel sizes, plan title/hints. Internal
+  `site.json`/API model remains metres; conversion is display-only.
+- [ ] Untested: plan-scale/measurement tools and snapping, trunk section
+  elevation tool, interior plans.
+
 - [x] **Tested:** `piscan serve --data-root app` serves the local project
   browser on `127.0.0.1:5199` (offline static UI + vendored three.js 0.169.0).
   API routes: `/api/health`, `/api/projects`, `/api/projects/<folder>`,

@@ -143,8 +143,12 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   `export skp`, `export glb`, 2D PDF/DXF, Three.js presentation and PyMuz
   handoff all generated from the same reviewed geometry/model revision;
   exports marked stale after edits.
-- [ ] Imperial display labels (feet/inches/fractions) without changing stored
-  metric model; plan-scale and measurement tools with snapping.
+- [x] **Imperial display in the web app:** every visible length/coordinate is
+  shown as feet-inches rounded to the nearest 1/16" (formatFraction reduces
+  fractions; negatives signed), including site tree table, plan labels,
+  scale bar, grid/voxel sizes and hints. Stored model/API remain metres per
+  contract; conversion happens at the display boundary only.
+- [ ] Plan-scale and measurement tools with snapping (imperial display).
 - [ ] Optional private Mac access over Tailscale Serve HTTPS; localhost/LAN
   only by default, no public Funnel. PWA/offline cached processed project view
   only if useful later.

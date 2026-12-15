@@ -35,7 +35,9 @@ selected session's raw point sample), **3D model** (Three.js meshes from
 `site.glb` with layer toggles), and **2D site plan** for projects with
 `site.json` (tree profile polygons, toggleable trunk dimensions panel,
 optional fitted planes). UI assets live in `mac/piscan/ui/`; three.js 0.169.0
-and GLTFLoader are vendored under `ui/vendor/` (MIT).
+and GLTFLoader are vendored under `ui/vendor/` (MIT). All measurements are
+displayed in imperial feet-inches to the nearest 1/16" in the UI; the stored
+`site.json`/API model stays in metres.
 
 ## Data layout
 
