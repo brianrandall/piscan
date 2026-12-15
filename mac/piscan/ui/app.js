@@ -805,6 +805,43 @@ function sectionMetrics(section) {
   };
 }
 
+function sliceMetrics(slice) {
+  return sectionMetrics({ radii: slice.radii });
+}
+
+function treeProfileStats(tree) {
+  const slices = validProfileSlices(tree);
+  if (!slices.length) return { slices: [], empty: true };
+  const bottom = slices[0];
+  const top = slices[slices.length - 1];
+  const bottomMetrics = sliceMetrics(bottom);
+  const topMetrics = sliceMetrics(top);
+  const dx = top.centre[0] - bottom.centre[0];
+  const dy = top.centre[1] - bottom.centre[1];
+  return {
+    slices,
+    bottom,
+    top,
+    bottomMetrics,
+    topMetrics,
+    taper: topMetrics.equivalentDiameter - bottomMetrics.equivalentDiameter,
+    span: top.z - bottom.z,
+    drift: Math.hypot(dx, dy),
+    bearing: ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360,
+  };
+}
+
+function signedImperial(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return "—";
+  const text = imperial(number);
+  return number > 0 ? `+${text}` : text;
+}
+
+function inchesValue(metres) {
+  return Math.round((Number(metres) / 0.0254) * 10000) / 10000;
+}
+
 function pointInPolygon(point, polygon) {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
@@ -898,7 +935,7 @@ function initializeSection(project, doc) {
     bestZ = (Number(doc.ground.z_range[0]) + Number(doc.ground.z_range[1])) / 2;
   }
   state.sectionProject = project.folder;
-  state.section = { datum: "project", z: bestZ, treeA: null, treeB: null };
+  state.section = { datum: "project", z: bestZ, treeA: null, treeB: null, profileTree: null };
 
   const datumSelect = $("sectionDatum");
   clear(datumSelect);
@@ -920,6 +957,7 @@ function initializeSection(project, doc) {
   const second = withData[1] || trees[1] || first;
   state.section.treeA = first ? treeId(first, trees.indexOf(first)) : null;
   state.section.treeB = second ? treeId(second, trees.indexOf(second)) : null;
+  state.section.profileTree = trees[0] ? treeId(trees[0], 0) : null;
 }
 
 function sectionDatumTree(doc, datum) {
@@ -1269,6 +1307,99 @@ function renderPlan() {
       legend.append(row);
     });
 
+    const idsForPanels = trees.map((tree, index) => treeId(tree, index));
+    if (!idsForPanels.includes(state.section.profileTree)) {
+      state.section.profileTree = idsForPanels[0];
+    }
+    const profilePanel = h("div", "profile-panel");
+    profilePanel.append(h("h4", "", "Taper, lean & centre drift"));
+    const profileWrap = h("label", "profile-select");
+    profileWrap.append(h("span", "", "Tree"));
+    const profileSelect = document.createElement("select");
+    for (const id of idsForPanels) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = id;
+      profileSelect.append(option);
+    }
+    profileSelect.value = state.section.profileTree;
+    profileSelect.addEventListener("change", () => {
+      state.section.profileTree = profileSelect.value;
+      renderPlan();
+    });
+    profileWrap.append(profileSelect);
+    profilePanel.append(profileWrap);
+    const profileTreeIndex = Math.max(
+      0,
+      trees.findIndex((tree, index) => treeId(tree, index) === state.section.profileTree),
+    );
+    const profileTree = trees[profileTreeIndex];
+    const stats = profileTree ? treeProfileStats(profileTree) : { slices: [], empty: true };
+    if (stats.empty) {
+      profilePanel.append(h("div", "spacing-line", "No measured profile slices for this tree."));
+    } else {
+      if (stats.slices.length === 1) {
+        profilePanel.append(
+          h(
+            "div",
+            "spacing-line",
+            `Single measured slice at project z ${imperial(stats.bottom.z)} — no taper or lean trend.`,
+          ),
+        );
+      } else {
+        profilePanel.append(
+          h(
+            "div",
+            "spacing-line",
+            `Measured span ${imperial(stats.span)} · project z ${imperial(stats.bottom.z)} to ${imperial(stats.top.z)}`,
+          ),
+        );
+        profilePanel.append(
+          h(
+            "div",
+            "spacing-line",
+            `eq Ø bottom → top ${imperial(stats.bottomMetrics.equivalentDiameter)} → ${imperial(stats.topMetrics.equivalentDiameter)} · taper ${signedImperial(stats.taper)}`,
+          ),
+        );
+        profilePanel.append(
+          h(
+            "div",
+            "spacing-line",
+            `centre drift ${imperial(stats.drift)} at ${stats.bearing.toFixed(1)}° clockwise from +Y`,
+          ),
+        );
+      }
+      const tableWrap = h("div", "table-wrap");
+      const table = h("table", "profile-table");
+      const head = h("thead");
+      const headRow = h("tr");
+      for (const label of ["z", "eq Ø", "drift", "cover"]) {
+        headRow.append(h("th", "", label));
+      }
+      head.append(headRow);
+      table.append(head);
+      const body = h("tbody");
+      for (const slice of stats.slices) {
+        const row = h("tr");
+        const metrics = sliceMetrics(slice);
+        const drift = Math.hypot(
+          slice.centre[0] - stats.bottom.centre[0],
+          slice.centre[1] - stats.bottom.centre[1],
+        );
+        row.append(
+          h("td", "", imperial(slice.z)),
+          h("td", "", imperial(metrics.equivalentDiameter)),
+          h("td", "", imperial(drift)),
+          h("td", "", Number.isFinite(slice.coverage) ? `${Math.round(slice.coverage * 100)}%` : "—"),
+        );
+        body.append(row);
+      }
+      table.append(body);
+      tableWrap.append(table);
+      profilePanel.append(tableWrap);
+    }
+    legend.append(profilePanel);
+
     const spacing = h("div", "spacing-panel");
     spacing.append(h("h4", "", "Tree spacing at this section"));
     if (trees.length >= 2) {
@@ -1361,6 +1492,214 @@ function renderPlan() {
   stateNode.className = "badge info";
   stateNode.textContent = "from site.json";
   stateNode.hidden = false;
+}
+
+function buildSectionExport() {
+  const project = state.detail;
+  const doc = state.planDoc;
+  const z = state.section.z;
+  const trees = Array.isArray(doc.trees) ? doc.trees : [];
+  const sections = new Map();
+  trees.forEach((tree, index) => {
+    sections.set(treeId(tree, index), treeSectionAt(tree, z));
+  });
+  const datumTree = sectionDatumTree(doc, state.section.datum);
+
+  const treeRows = trees.map((tree, index) => {
+    const id = treeId(tree, index);
+    const section = sections.get(id);
+    const entry = {
+      id,
+      status: section.kind,
+      base_diameter: Number.isFinite(tree.diameter_at_base_m)
+        ? { inches: inchesValue(tree.diameter_at_base_m), display: imperial(tree.diameter_at_base_m) }
+        : null,
+      measured_top_z: Number.isFinite(tree.measured_top_z)
+        ? { project_z_inches: inchesValue(tree.measured_top_z), display: imperial(tree.measured_top_z) }
+        : null,
+      platform: tree.platform
+        ? {
+            height_above_base: Number.isFinite(tree.platform.height_m)
+              ? { inches: inchesValue(tree.platform.height_m), display: imperial(tree.platform.height_m) }
+              : null,
+            radius: Number.isFinite(tree.platform.radius_m)
+              ? { inches: inchesValue(tree.platform.radius_m), display: imperial(tree.platform.radius_m) }
+              : null,
+            measured: Boolean(tree.platform.measured),
+          }
+        : null,
+    };
+    if (section.kind === "unknown") {
+      entry.note = section.reason;
+      return entry;
+    }
+    const metrics = sectionMetrics(section);
+    entry.measurements = {
+      equivalent_diameter: {
+        inches: inchesValue(metrics.equivalentDiameter),
+        display: imperial(metrics.equivalentDiameter),
+      },
+      major_diameter: {
+        inches: inchesValue(metrics.majorDiameter),
+        display: imperial(metrics.majorDiameter),
+      },
+      minor_diameter: {
+        inches: inchesValue(metrics.minorDiameter),
+        display: imperial(metrics.minorDiameter),
+      },
+      centre: {
+        x_inches: inchesValue(section.centre[0]),
+        y_inches: inchesValue(section.centre[1]),
+        x_display: imperial(section.centre[0]),
+        y_display: imperial(section.centre[1]),
+      },
+      coverage:
+        section.kind === "measured"
+          ? { value: section.coverage }
+          : { min: section.coverageMin, max: section.coverageMax },
+      inliers:
+        section.kind === "measured"
+          ? { value: section.inliers }
+          : { min: section.inliersMin, max: section.inliersMax },
+    };
+    if (section.kind === "interpolated") {
+      entry.interpolated_between_project_z = section.bracket.map((value) => ({
+        inches: inchesValue(value),
+        display: imperial(value),
+      }));
+    }
+    entry.geometry_inches = {
+      centre: [inchesValue(section.centre[0]), inchesValue(section.centre[1])],
+      polygon: sectionPolygon(section).map((point) => [
+        inchesValue(point[0]),
+        inchesValue(point[1]),
+      ]),
+    };
+    return entry;
+  });
+
+  const spacingIds = [state.section.treeA, state.section.treeB];
+  let spacing = null;
+  if (spacingIds[0] && spacingIds[1]) {
+    const [idA, idB] = spacingIds;
+    const sectionA = sections.get(idA);
+    const sectionB = sections.get(idB);
+    if (idA !== idB && sectionA?.kind !== "unknown" && sectionB?.kind !== "unknown") {
+      const centreDistance = Math.hypot(
+        sectionA.centre[0] - sectionB.centre[0],
+        sectionA.centre[1] - sectionB.centre[1],
+      );
+      const clearance = minimumPolygonClearance(
+        sectionPolygon(sectionA),
+        sectionPolygon(sectionB),
+      );
+      spacing = {
+        tree_a: idA,
+        tree_b: idB,
+        centre_to_centre: {
+          inches: inchesValue(centreDistance),
+          display: imperial(centreDistance),
+        },
+        min_bark_to_bark_clearance: clearance.overlap
+          ? { overlap: true, display: "overlapping at this elevation" }
+          : {
+              overlap: false,
+              inches: inchesValue(clearance.distance),
+              display: imperial(clearance.distance),
+            },
+      };
+    } else {
+      spacing = { tree_a: idA, tree_b: idB, status: "no complete pair at this elevation" };
+    }
+  }
+
+  const document = {
+    kind: "site-trunk-section",
+    schema_version: 1,
+    generated_utc: new Date().toISOString(),
+    project: {
+      folder: project.folder,
+      site_id: project.site_id,
+      site_name: project.site_name,
+    },
+    source: {
+      site_json: "site.json",
+      site_created_utc: doc.created_utc || null,
+      site_schema_version: doc.schema_version,
+    },
+    units: {
+      display: "imperial feet-inches to nearest 1/16 in",
+      geometry: "inches",
+      angles: "degrees clockwise from +Y",
+    },
+    datum: datumTree
+      ? {
+          kind: "tree_base",
+          tree_id: treeId(datumTree, trees.indexOf(datumTree)),
+          base_project_z: {
+            inches: inchesValue(datumTree.ground_z),
+            display: imperial(datumTree.ground_z),
+          },
+        }
+      : { kind: "project" },
+    elevation: {
+      project_z: { inches: inchesValue(z), display: imperial(z) },
+      above_datum: {
+        inches: inchesValue(
+          datumTree ? z - Number(datumTree.ground_z) : z,
+        ),
+        display: displayElevation(doc, z),
+      },
+    },
+    trees: treeRows,
+    spacing,
+  };
+
+  const zSixteenths = Math.round((z / 0.0254) * 16);
+  const datumPart = datumTree
+    ? treeId(datumTree, trees.indexOf(datumTree)).replace(/[^A-Za-z0-9_-]/g, "_")
+    : "project";
+  const stamp = document.generated_utc.replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+  const name = `section-${datumPart}-${zSixteenths}sixteenths-${stamp}.json`;
+  return { name, document };
+}
+
+async function saveSectionExport() {
+  if (!state.planDoc || !state.detail || state.viewMode !== "plan") return;
+  const button = $("sectionExport");
+  button.disabled = true;
+  try {
+    const payload = buildSectionExport();
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(state.detail.folder)}/exports/section`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    const text = await response.text();
+    let result = null;
+    try {
+      result = text ? JSON.parse(text) : null;
+    } catch {
+      result = { error: text.slice(0, 200) };
+    }
+    if (!response.ok) {
+      throw new Error((result && result.error) || `HTTP ${response.status}`);
+    }
+    toast(`Section exported: exports/${result.file}`);
+    const updated = await api(
+      `/api/projects/${encodeURIComponent(state.detail.folder)}`,
+    );
+    state.detail = updated;
+    renderProject(updated);
+    renderPlan();
+  } catch (error) {
+    toast(`export failed: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 async function setViewMode(mode) {
@@ -2002,6 +2341,7 @@ $("sectionElevationInput").addEventListener("change", () => {
   state.section.z = Math.min(range.max, Math.max(range.min, absolute));
   renderPlan();
 });
+$("sectionExport").addEventListener("click", saveSectionExport);
 $("sectionClip3d").addEventListener("change", () => {
   if (state.section.z !== null && typeof viewer.setSectionPlane === "function") {
     viewer.setSectionPlane(state.section.z, $("sectionClip3d").checked);

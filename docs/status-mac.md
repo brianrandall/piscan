@@ -282,9 +282,17 @@
   centre spacing + minimum bark-to-bark clearance, and optional section plane
   in the 3D model. Verified visually in headless Chrome on the park project
   and with Node checks of imperial format/parse round-trips.
+- [x] **Tested:** trunk profile panel (taper/lean/centre drift across measured
+  slices per tree with slice table) and section export: POST
+  `/api/projects/<folder>/exports/section` writes
+  `exports/sections/<name>.json` via atomic replace, refuses different-content
+  overwrite (409), rejects traversal names (400), and the Exports list includes
+  saved sections. Unit test covers save/list/idempotent/conflict/bad-name;
+  rendered DOM verified in headless Chrome (profile panel + spacing + export
+  button present on park plan).
 - [ ] Untested: browser upload/import (not built yet), editable
-  measurements/corrections, interior floor plans, export actions, trunk
-  section export/taper-lean controls (next phases in `docs/TODO.md`).
+  measurements/corrections, interior floor plans, PNG/DXF section outputs
+  (next phases in `docs/TODO.md`).
 
 ## Master to-do + project inbox (2026-12-15)
 

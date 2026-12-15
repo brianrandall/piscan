@@ -142,10 +142,16 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   major / minor Ø, centre, coverage/inliers; select two trees for
   centre-to-centre spacing and minimum bark-to-bark clearance; optional
   translucent section plane in the 3D model (syncs with slider).
-- [ ] Trunk section refinement: taper/lean/centre-drift readout across slices,
-  configurable elevation band fit, structure/proposed-floor relationships,
-  exported section with datum/elevation/measurements, optional geometry
-  clipping at the section plane.
+- [x] **Taper / lean / centre drift + section export:** per-tree profile panel
+  lists every measured slice (z, eq Ø, centre drift, coverage) and summarises
+  measured span, bottom→top eq Ø + taper, total centre drift and bearing from
+  +Y; `Export section` POSTs the chosen section to
+  `exports/sections/section-<datum>-<z>-<stamp>.json` with datum, project/
+  relative elevation, per-tree status/geometry (inches) + measurements and
+  spacing/clearance, listed in Exports (duplicate names refuse overwrite).
+- [ ] Trunk section refinement: configurable elevation band fit,
+  structure/proposed-floor relationships, optional geometry clipping at the
+  section plane, and printable/DXF section geometry alongside the JSON.
 - [ ] Interior/building dimensioned floor plans/elevations with room/level
   selection derived from the canonical model; generic sections/elevations
   reusable across workspaces; tree controls only in exterior/site context.

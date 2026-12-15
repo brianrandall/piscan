@@ -16,6 +16,8 @@ Routes::
     GET /api/projects/<folder>/site.glb   3D model mesh (Three.js GLTFLoader)
     GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
                                           PSCNPTS1 binary point sample
+    POST /api/projects/<folder>/exports/section
+                                          save a chosen trunk section export JSON
 
 The point sample uses the same ``piscan_pi.points`` codec as the Pi viewer so
 the browser sees one binary format and the same honest composed/stacked flag.
@@ -26,8 +28,10 @@ from __future__ import annotations
 import datetime as _datetime
 import json
 import os
+import re
 import struct
 import sys
+import tempfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
@@ -185,22 +189,31 @@ def _export_entries(project_dir: Path) -> list[dict]:
             indexed[item["file"]] = item
 
     entries: list[dict] = []
-    for child in sorted(exports_dir.iterdir(), key=lambda item: item.name):
-        if child.name.startswith(".") or not child.is_file() or child.name == "index.json":
+    for child in sorted(
+        exports_dir.rglob("*"),
+        key=lambda item: item.relative_to(exports_dir).as_posix(),
+    ):
+        if not child.is_file():
+            continue
+        relative = child.relative_to(exports_dir).as_posix()
+        if relative == "index.json" or any(
+            part.startswith(".") for part in relative.split("/")
+        ):
             continue
         try:
             size = child.stat().st_size
         except OSError:
             continue
+        index_item = indexed.get(relative) or indexed.get(child.name)
         merged = {
-            "file": child.name,
+            "file": relative,
             "format": child.suffix.lstrip(".").lower() or "file",
             "bytes": size,
             "modified_utc": _iso_from_mtime(child),
-            "indexed": child.name in indexed,
+            "indexed": index_item is not None,
         }
-        if child.name in indexed:
-            for key, value in indexed[child.name].items():
+        if index_item is not None:
+            for key, value in index_item.items():
                 if key not in ("file",):
                     merged[key] = value
         entries.append(merged)
@@ -560,6 +573,108 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
         self.send_header("X-Session-Frames", str(session_frames))
         self.end_headers()
         self.wfile.write(body)
+
+
+    # -- POST --------------------------------------------------------------- #
+
+    _EXPORT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.json$")
+    _MAX_EXPORT_BYTES = 5_000_000
+
+    def do_POST(self) -> None:  # noqa: N802 - stdlib hook
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path).rstrip("/")
+        parts = [part for part in path.split("/") if part]
+        if not (
+            len(parts) == 5
+            and parts[0] == "api"
+            and parts[1] == "projects"
+            and parts[3] == "exports"
+            and parts[4] == "section"
+        ):
+            self._error(404, "not found")
+            return
+        project_dir = find_project(self.data_root, parts[2])
+        if project_dir is None:
+            self._error(404, f"project not found: {parts[2]}")
+            return
+
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._error(400, "invalid Content-Length")
+            return
+        if length <= 0:
+            self._error(400, "empty request body")
+            return
+        if length > self._MAX_EXPORT_BYTES:
+            self._error(413, "section export is too large")
+            return
+        raw = self.rfile.read(length)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._error(400, f"invalid JSON: {exc}")
+            return
+        if not isinstance(payload, dict):
+            self._error(400, "request body must be a JSON object")
+            return
+        name = payload.get("name")
+        document = payload.get("document")
+        if not isinstance(name, str) or not self._EXPORT_NAME.match(name):
+            self._error(400, "name must be a plain .json filename")
+            return
+        if not isinstance(document, dict):
+            self._error(400, "document must be a JSON object")
+            return
+        if document.get("kind") != "site-trunk-section":
+            self._error(400, "document kind must be site-trunk-section")
+            return
+
+        text = json.dumps(document, indent=2) + "\n"
+        data = text.encode("utf-8")
+        sections_dir = project_dir / layout.EXPORTS_SUBDIR / "sections"
+        try:
+            sections_dir.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            self._error(500, f"cannot create exports/sections: {exc}")
+            return
+        target = sections_dir / name
+        relative = f"sections/{name}"
+        if target.exists():
+            try:
+                existing = target.read_bytes()
+            except OSError as exc:
+                self._error(500, f"cannot read existing export: {exc}")
+                return
+            if existing == data:
+                self._send_json(
+                    200,
+                    {"file": relative, "bytes": len(data), "unchanged": True},
+                )
+                return
+            self._error(409, f"export already exists with different content: {relative}")
+            return
+
+        descriptor, temporary = tempfile.mkstemp(
+            prefix=f".{name}.", dir=sections_dir
+        )
+        try:
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(temporary, target)
+        except BaseException:
+            Path(temporary).unlink(missing_ok=True)
+            raise
+        self._send_json(
+            201,
+            {
+                "file": relative,
+                "bytes": len(data),
+                "project": project_dir.name,
+            },
+        )
 
 
 def create_server(

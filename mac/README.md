@@ -36,8 +36,9 @@ selected session's raw point sample), **3D model** (Three.js meshes from
 `site.json` (datum + elevation slider/imperial entry for horizontal trunk
 sections, measured/interpolated/no-data labels, equivalent/major/minor
 diameters, tree pair spacing/clearance, toggleable dimensions panel, optional
-fitted planes, optional 3D section plane). UI assets live in
-`mac/piscan/ui/`; three.js 0.169.0
+fitted planes, optional 3D section plane, per-tree taper/lean/centre-drift
+profile panel, and `Export section` saving JSON under `exports/sections/`).
+UI assets live in `mac/piscan/ui/`; three.js 0.169.0
 and GLTFLoader are vendored under `ui/vendor/` (MIT). All measurements are
 displayed in imperial feet-inches to the nearest 1/16" in the UI; the stored
 `site.json`/API model stays in metres.

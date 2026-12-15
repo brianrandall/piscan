@@ -4,7 +4,7 @@ import json
 import threading
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import ProxyHandler, build_opener
+from urllib.request import ProxyHandler, Request, build_opener
 
 import pytest
 
@@ -266,3 +266,58 @@ def test_site_route_404_without_site_json(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def _post_json(url: str, payload: dict):
+    request = Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with OPENER.open(request, timeout=5) as response:
+        return response.status, json.loads(response.read())
+
+
+def test_section_export_is_saved_listed_and_never_overwritten(live_server) -> None:
+    url, root = live_server
+    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+    endpoint = f"{url}/api/projects/{folder}/exports/section"
+    document = {
+        "kind": "site-trunk-section",
+        "schema_version": 1,
+        "datum": {"kind": "project"},
+        "elevation": {"project_z": {"inches": 11.25, "display": '11 1/4"'}},
+        "trees": [],
+    }
+    payload = {"name": "section-project-test.json", "document": document}
+
+    status, saved = _post_json(endpoint, payload)
+    assert status == 201
+    assert saved["file"] == "sections/section-project-test.json"
+    target = root / "projects" / folder / "exports" / "sections" / payload["name"]
+    assert target.is_file()
+    assert json.loads(target.read_text(encoding="utf-8")) == document
+
+    detail = json.loads(_get(f"{url}/api/projects/{folder}")[2])
+    section_exports = [item for item in detail["exports"] if item["file"].startswith("sections/")]
+    assert len(section_exports) == 1
+    assert section_exports[0]["format"] == "json"
+    assert section_exports[0]["indexed"] is False
+
+    status, again = _post_json(endpoint, payload)
+    assert status == 200
+    assert again["unchanged"] is True
+
+    changed = dict(document)
+    changed["datum"] = {"kind": "project", "note": "changed"}
+    with pytest.raises(HTTPError) as error:
+        _post_json(endpoint, {"name": payload["name"], "document": changed})
+    assert error.value.code == 409
+    assert "already exists" in json.loads(error.value.read())["error"]
+
+    bad = {"name": "../escape.json", "document": document}
+    with pytest.raises(HTTPError) as error:
+        _post_json(endpoint, bad)
+    assert error.value.code == 400
+    assert "plain .json filename" in json.loads(error.value.read())["error"]
