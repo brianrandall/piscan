@@ -74,6 +74,7 @@ def test_sample_frame_returns_one_revolution(tmp_path) -> None:
     sample = sample_frame(session.path, 1)
 
     assert sample.count == 1
+    assert sample.point_frame == "sensor"
     # Raw, sensor frame: the pose is deliberately not applied.
     assert decode(sample.data)["points"][0] == pytest.approx((5.0, 6.0, 7.0), abs=1e-6)
 

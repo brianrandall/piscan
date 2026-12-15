@@ -295,6 +295,7 @@ def sample_frame(
             truncated=False,
             bbox=(0.0,) * 6,
             total_frames=1,
+            point_frame="sensor",
         )
 
     xs = [p[0] for p in points]
@@ -307,6 +308,7 @@ def sample_frame(
         truncated=len(frame["points"]) > len(points),
         bbox=bbox,
         total_frames=1,
+        point_frame="sensor",
     )
 
 
