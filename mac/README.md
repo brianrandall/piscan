@@ -34,8 +34,9 @@ queued HouseCapture bundle: it is moved hash-verified into
 `raw/<capture_id>/`, extracted safely under `processed/<capture_id>/bundle/`,
 and written to canonical `model/scene.json`, `model/transforms.json` and
 `model/measurements.json` (validated against `contracts/*.schema.json`). The
-Captures card lists rooms/assets and the 3D model tab renders the canonical
-interior model. Project browser covers scan type,
+Captures card lists rooms/assets; the 3D model tab renders the canonical
+interior model and the 2D plan tab draws its dimensioned floor plan (imperial
+to 1/16") from `model/measurements.json`. Project browser covers scan type,
 sessions, inbox entries by source folder (`piscan/`, `3d-model-anything/`,
 `photos/`, `other/`), exports and `site.json` summary, plus three viewer modes: **Point cloud** (Three.js preview of a
 selected session's raw point sample), **3D model** (Three.js meshes from

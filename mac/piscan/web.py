@@ -15,6 +15,7 @@ Routes::
     GET /api/projects/<folder>/site       full site.json document (2D plan geometry)
     GET /api/projects/<folder>/site.glb   3D model mesh (Three.js GLTFLoader)
     GET /api/projects/<folder>/model      canonical interior scene.json
+    GET /api/projects/<folder>/measurements  canonical measurements.json
     GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
                                           PSCNPTS1 binary point sample
     POST /api/projects/<folder>/exports/section
@@ -504,6 +505,17 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                 document = _read_json(scene_path)
                 if document is None:
                     self._error(500, f"unreadable model/scene.json in {folder}")
+                    return
+                self._send_json(200, document)
+                return
+            if len(parts) == 4 and parts[3] == "measurements":
+                path = project_dir / layout.MODEL_SUBDIR / "measurements.json"
+                if not path.is_file():
+                    self._error(404, f"no model/measurements.json in {folder}")
+                    return
+                document = _read_json(path)
+                if document is None:
+                    self._error(500, f"unreadable model/measurements.json in {folder}")
                     return
                 self._send_json(200, document)
                 return

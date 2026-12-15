@@ -424,6 +424,12 @@ def test_capture_import_and_model_endpoints(live_server) -> None:
     assert scene["scan_type"] == "interior"
     assert len(scene["objects"]) == 8
 
+    status, headers, body = _get(f"{url}/api/projects/{folder}/measurements")
+    assert status == 200
+    measurements = json.loads(body)
+    assert measurements["schema_version"] == 1
+    assert any(item["kind"] == "floor_area" for item in measurements["measurements"])
+
     detail = json.loads(_get(f"{url}/api/projects/{folder}")[2])
     assert detail["model"]["scene"] is True
     assert detail["model"]["counts"] == {"floor": 1, "wall": 4, "opening": 2, "object": 1}

@@ -15,6 +15,9 @@ const state = {
   viewMode: "cloud", // cloud | model | plan
   planFolder: null,
   planDoc: null,
+  interiorPlanFolder: null,
+  interiorPlanDoc: null,
+  interiorMeasurements: null,
   modelFolder: null,
   modelLayers: new Map(),
   frame: null, // null = all frames, number = one raw revolution
@@ -234,6 +237,9 @@ async function openProject(folder) {
   state.selectedProject = folder;
   state.planFolder = null;
   state.planDoc = null;
+  state.interiorPlanFolder = null;
+  state.interiorPlanDoc = null;
+  state.interiorMeasurements = null;
   state.modelFolder = null;
   $("welcome").hidden = true;
   $("projectView").hidden = false;
@@ -556,7 +562,15 @@ async function refreshDetailCards() {
   );
   state.detail = updated;
   renderProject(updated);
-  if (state.viewMode === "plan" && state.planDoc) renderPlan();
+  if (state.viewMode === "plan") {
+    if (state.planDoc && state.planFolder === updated.folder) renderPlan();
+    else if (
+      state.interiorPlanDoc &&
+      state.interiorPlanFolder === updated.folder
+    ) {
+      renderInteriorPlan();
+    }
+  }
 }
 
 async function uploadInboxFiles() {
@@ -850,10 +864,12 @@ async function loadPlan(project) {
   if (!project.site) {
     state.planFolder = null;
     state.planDoc = null;
+    if (project.model && project.model.scene) {
+      await loadInteriorPlan(project);
+      return;
+    }
     showPlanMessage(
-      project.model && project.model.scene
-        ? "Interior 2D floor plan view is next — the canonical scene is available in the 3D model tab."
-        : "No 2D plan in this project yet — build an exterior site model or import an interior capture.",
+      "No 2D plan in this project yet — build an exterior site model or import an interior capture.",
     );
     return;
   }
@@ -872,6 +888,415 @@ async function loadPlan(project) {
     state.planDoc = null;
     showPlanMessage(`cannot load site.json: ${error.message}`);
   }
+}
+
+async function loadInteriorPlan(project) {
+  clear($("planSvg"));
+  $("planMessage").hidden = true;
+  $("planLegend").hidden = true;
+  $("sectionBar").hidden = true;
+  $("viewInfo").textContent = "loading interior floor plan…";
+  $("viewState").hidden = true;
+  $("resetView").disabled = true;
+  try {
+    const encoded = encodeURIComponent(project.folder);
+    const scene = await api(`/api/projects/${encoded}/model`);
+    let measurements = { measurements: [] };
+    try {
+      measurements = await api(`/api/projects/${encoded}/measurements`);
+    } catch {
+      measurements = { measurements: [] };
+    }
+    state.interiorPlanFolder = project.folder;
+    state.interiorPlanDoc = scene;
+    state.interiorMeasurements = measurements;
+    renderInteriorPlan();
+  } catch (error) {
+    state.interiorPlanFolder = null;
+    state.interiorPlanDoc = null;
+    showPlanMessage(`cannot load interior model: ${error.message}`);
+  }
+}
+
+function renderInteriorPlan() {
+  const project = state.detail;
+  const scene = state.interiorPlanDoc;
+  if (!project || !scene || state.interiorPlanFolder !== project.folder) return;
+  const svg = $("planSvg");
+  clear(svg);
+  $("planMessage").hidden = true;
+  $("planPlanesLabel").hidden = true;
+  $("sectionBar").hidden = true;
+  $("resetView").disabled = true;
+  $("planDimsLabel").hidden = false;
+  const dimLabel = $("planDimsLabel").querySelector("span");
+  if (dimLabel) dimLabel.textContent = "Dimensions";
+
+  const showDimensions = $("planDims").checked;
+  const objects = Array.isArray(scene.objects) ? scene.objects : [];
+  const floors = objects.filter((obj) => obj.type === "floor");
+  const walls = objects.filter((obj) => obj.type === "wall");
+  const openings = objects.filter((obj) => obj.type === "opening");
+  const furniture = objects.filter((obj) => obj.type === "object");
+  const room = Array.isArray(scene.rooms) && scene.rooms.length ? scene.rooms[0] : null;
+  const dimensionUnits = state.interiorMeasurements?.units || "m";
+  const measurements = Array.isArray(state.interiorMeasurements?.measurements)
+    ? state.interiorMeasurements.measurements
+    : [];
+  const measurementMap = new Map();
+  for (const item of measurements) {
+    if (!item || !Array.isArray(item.object_ids)) continue;
+    for (const objectId of item.object_ids) {
+      measurementMap.set(`${objectId}|${item.kind}`, item);
+    }
+  }
+  const measurementFor = (objectId, kind) =>
+    measurementMap.get(`${objectId}|${kind}`) || null;
+  const displayLength = (value) => imperial(Number(value));
+
+  const wallMap = new Map();
+  for (const wall of walls) {
+    const geometry = wall.geometry || {};
+    const start = Array.isArray(geometry.start)
+      ? [Number(geometry.start[0]), Number(geometry.start[1])]
+      : [0, 0];
+    const end = Array.isArray(geometry.end)
+      ? [Number(geometry.end[0]), Number(geometry.end[1])]
+      : [0, 0];
+    const dx = end[0] - start[0];
+    const dy = end[1] - start[1];
+    const length = Math.hypot(dx, dy) || 1;
+    wallMap.set(wall.id, {
+      wall,
+      start,
+      end,
+      length,
+      ux: dx / length,
+      uy: dy / length,
+      height: Number(geometry.height_m) || 0,
+      normal: Array.isArray(geometry.inward_normal)
+        ? [
+            Number(geometry.inward_normal[0]) || 0,
+            Number(geometry.inward_normal[1]) || 0,
+          ]
+        : [-dy / length, dx / length],
+    });
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const expand = (x, y) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+    maxX = Math.max(maxX, x);
+    maxY = Math.max(maxY, y);
+  };
+  for (const floor of floors) {
+    for (const point of floor.geometry?.points || []) expand(Number(point[0]), Number(point[1]));
+  }
+  for (const info of wallMap.values()) {
+    expand(info.start[0], info.start[1]);
+    expand(info.end[0], info.end[1]);
+  }
+  for (const object of furniture) {
+    const geometry = object.geometry || {};
+    const center = geometry.center || [0, 0, 0];
+    const size = geometry.size || [0, 0, 0];
+    const radius = Math.max(Number(size[0]) || 0, Number(size[2]) || 0) / 2;
+    expand(Number(center[0]) - radius, Number(center[1]) - radius);
+    expand(Number(center[0]) + radius, Number(center[1]) + radius);
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY) || maxX <= minX || maxY <= minY) {
+    showPlanMessage("model/scene.json has no usable interior geometry to draw.");
+    return;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  minX -= spanX * 0.08;
+  maxX += spanX * 0.08;
+  minY -= spanY * 0.08;
+  maxY += spanY * 0.08;
+
+  const W = 1000;
+  const H = 540;
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.append(
+    svgNode("rect", { class: "plan-frame", x: 16, y: 16, width: W - 32, height: H - 32, rx: 8 }),
+  );
+  const pad = 48;
+  const scale = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxY - minY));
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  const tx = (x) => W / 2 + (x - cx) * scale;
+  const ty = (y) => H / 2 - (y - cy) * scale;
+
+  for (const floor of floors) {
+    const points = (floor.geometry?.points || [])
+      .map((point) => `${tx(Number(point[0])).toFixed(2)},${ty(Number(point[1])).toFixed(2)}`)
+      .join(" ");
+    if (!points) continue;
+    svg.append(
+      svgNode("polygon", {
+        class: `floor-poly${floor.geometry_method === "inferred" ? " wall-inferred" : ""}`,
+        points,
+      }),
+    );
+  }
+
+  walls.forEach((wall, index) => {
+    const info = wallMap.get(wall.id);
+    if (!info) return;
+    svg.append(
+      svgNode("line", {
+        class: `wall-line${wall.geometry_method === "inferred" ? " wall-inferred" : ""}`,
+        x1: tx(info.start[0]).toFixed(2),
+        y1: ty(info.start[1]).toFixed(2),
+        x2: tx(info.end[0]).toFixed(2),
+        y2: ty(info.end[1]).toFixed(2),
+      }),
+    );
+    if (showDimensions) {
+      const mx = tx((info.start[0] + info.end[0]) / 2);
+      const my = ty((info.start[1] + info.end[1]) / 2);
+      const norm = Math.hypot(info.normal[0], info.normal[1]) || 1;
+      const ox = (info.normal[0] / norm) * 15;
+      const oy = -(info.normal[1] / norm) * 15;
+      const lengthMeasurement = measurementFor(wall.id, "wall_length");
+      const lengthValue = lengthMeasurement
+        ? Number(lengthMeasurement.value)
+        : info.length;
+      svg.append(
+        svgNode(
+          "text",
+          {
+            class: "dim-text",
+            x: (mx + ox).toFixed(2),
+            y: (my + oy).toFixed(2),
+            "text-anchor": "middle",
+          },
+          `W${index + 1} ${displayLength(lengthValue)}`,
+        ),
+      );
+    }
+  });
+
+  const openingCounters = { door: 0, window: 0, opening: 0 };
+  openings.forEach((opening) => {
+    const geometry = opening.geometry || {};
+    const wall = wallMap.get(geometry.wall_id);
+    if (!wall) return;
+    const kind = geometry.kind || "opening";
+    openingCounters[kind] = (openingCounters[kind] || 0) + 1;
+    const offset = Number(geometry.offset_m) || 0;
+    const width = Number(geometry.width_m) || 0.8;
+    const center = [
+      wall.start[0] + wall.ux * offset,
+      wall.start[1] + wall.uy * offset,
+    ];
+    const p1 = [
+      tx(center[0] - wall.ux * width / 2),
+      ty(center[1] - wall.uy * width / 2),
+    ];
+    const p2 = [
+      tx(center[0] + wall.ux * width / 2),
+      ty(center[1] + wall.uy * width / 2),
+    ];
+    svg.append(
+      svgNode("line", {
+        class: `opening-${kind}`,
+        x1: p1[0].toFixed(2),
+        y1: p1[1].toFixed(2),
+        x2: p2[0].toFixed(2),
+        y2: p2[1].toFixed(2),
+      }),
+    );
+    if (showDimensions) {
+      const norm = Math.hypot(wall.normal[0], wall.normal[1]) || 1;
+      // Put opening labels on the opposite side from wall-length labels.
+      const ox = -(wall.normal[0] / norm) * 17;
+      const oy = (wall.normal[1] / norm) * 17;
+      const widthMeasurement = measurementFor(opening.id, "opening_width");
+      const widthValue = widthMeasurement ? Number(widthMeasurement.value) : width;
+      const label = kind === "door" ? "D" : kind === "window" ? "Win" : "O";
+      svg.append(
+        svgNode(
+          "text",
+          {
+            class: "dim-text",
+            x: (tx(center[0]) + ox).toFixed(2),
+            y: (ty(center[1]) + oy).toFixed(2),
+            "text-anchor": "middle",
+          },
+          `${label}${openingCounters[kind]} ${displayLength(widthValue)}`,
+        ),
+      );
+    }
+  });
+
+  for (const object of furniture) {
+    const geometry = object.geometry || {};
+    const center = geometry.center || [0, 0, 0];
+    const size = geometry.size || [0, 0, 0];
+    const forward = Array.isArray(geometry.forward) ? geometry.forward : [0, 1];
+    const fx = Number(forward[0]) || 0;
+    const fy = Number(forward[1]) || 1;
+    const nx = fy;
+    const ny = -fx;
+    const hw = (Number(size[0]) || 0) / 2;
+    const hd = (Number(size[2]) || 0) / 2;
+    const corners = [
+      [center[0] - nx * hw - fx * hd, center[1] - ny * hw - fy * hd],
+      [center[0] + nx * hw - fx * hd, center[1] + ny * hw - fy * hd],
+      [center[0] + nx * hw + fx * hd, center[1] + ny * hw + fy * hd],
+      [center[0] - nx * hw + fx * hd, center[1] - ny * hw + fy * hd],
+    ];
+    svg.append(
+      svgNode("polygon", {
+        class: "furniture-box",
+        points: corners
+          .map((point) => `${tx(point[0]).toFixed(2)},${ty(point[1]).toFixed(2)}`)
+          .join(" "),
+      }),
+    );
+    svg.append(
+      svgNode(
+        "text",
+        {
+          class: "obj-label",
+          x: tx(Number(center[0])).toFixed(2),
+          y: ty(Number(center[1])).toFixed(2),
+          "text-anchor": "middle",
+        },
+        object.category || "object",
+      ),
+    );
+  }
+
+  // scale bar + axes note
+  const barMetres = niceScaleFeet(scale) * 0.3048;
+  const barPixels = barMetres * scale;
+  svg.append(
+    svgNode("line", { class: "scale-bar", x1: 34, y1: H - 27, x2: (34 + barPixels).toFixed(1), y2: H - 27 }),
+    svgNode("line", { class: "scale-bar", x1: 34, y1: H - 31, x2: 34, y2: H - 23 }),
+    svgNode("line", { class: "scale-bar", x1: (34 + barPixels).toFixed(1), y1: H - 31, x2: (34 + barPixels).toFixed(1), y2: H - 23 }),
+    svgNode("text", { class: "plan-title", x: 34, y: H - 35 }, imperial(barMetres)),
+    svgNode(
+      "text",
+      { class: "plan-title", x: 34, y: 32 },
+      `${room?.name || project.site_name} · model/scene.json · +Y up · imperial`,
+    ),
+    svgNode("text", { class: "north", x: W - 34, y: 31, "text-anchor": "end" }, "N ↑"),
+  );
+
+  const legend = $("planLegend");
+  const prevScroll = legend.scrollTop;
+  clear(legend);
+  legend.hidden = !showDimensions;
+  if (showDimensions) {
+    const floorMeasurement = floors.length
+      ? measurementFor(floors[0].id, "floor_area")
+      : null;
+    const floorArea =
+      floorMeasurement && Number.isFinite(Number(floorMeasurement.value))
+        ? sqFeet(Number(floorMeasurement.value))
+        : null;
+    legend.append(
+      h("h4", "", `${room?.name || "Room"}${floorArea ? ` · floor ${floorArea}` : ""}`),
+    );
+    const warn = h("div", "spacing-line");
+    warn.append(document.createTextNode("Measurements: "));
+    warn.append(badge("unverified", "warn"));
+    warn.append(document.createTextNode(" — field-check before construction."));
+    legend.append(warn);
+
+    legend.append(h("h4", "", `Walls (${walls.length})`));
+    walls.forEach((wall, index) => {
+      const info = wallMap.get(wall.id);
+      const lengthMeasurement = measurementFor(wall.id, "wall_length");
+      const heightMeasurement = measurementFor(wall.id, "wall_height");
+      const row = h("div", "legend-tree");
+      const head = h("div", "lt-head");
+      head.append(h("span", "lt-id", `W${index + 1}`));
+      head.append(
+        badge(
+          wall.geometry_method || "fitted",
+          wall.geometry_method === "inferred" ? "warn" : "info",
+        ),
+      );
+      row.append(head);
+      const bits = [];
+      if (info) bits.push(`length ${displayLength(lengthMeasurement ? lengthMeasurement.value : info.length)}`);
+      if (info) bits.push(`height ${displayLength(heightMeasurement ? heightMeasurement.value : info.height)}`);
+      row.append(h("div", "lt-line", bits.join(" · ")));
+      if (wall.confidence) row.append(h("div", "lt-line", `confidence ${wall.confidence}`));
+      legend.append(row);
+    });
+
+    if (openings.length) {
+      legend.append(h("h4", "", `Openings (${openings.length})`));
+      openings.forEach((opening) => {
+        const geometry = opening.geometry || {};
+        const kind = geometry.kind || "opening";
+        const width = measurementFor(opening.id, "opening_width");
+        const height = measurementFor(opening.id, "opening_height");
+        const sill = measurementFor(opening.id, "opening_sill");
+        const row = h("div", "legend-tree");
+        const head = h("div", "lt-head");
+        head.append(h("span", "lt-id", `${kind} · ${geometry.wall_id || ""}`));
+        head.append(
+          badge(
+            opening.geometry_method || "fitted",
+            opening.geometry_method === "inferred" ? "warn" : "info",
+          ),
+        );
+        row.append(head);
+        const bits = [];
+        if (width) bits.push(`width ${displayLength(width.value)}`);
+        if (height) bits.push(`height ${displayLength(height.value)}`);
+        if (sill) bits.push(`sill ${displayLength(sill.value)}`);
+        row.append(h("div", "lt-line", bits.join(" · ") || "no measurements"));
+        legend.append(row);
+      });
+    }
+
+    if (furniture.length) {
+      legend.append(h("h4", "", `Furniture bounds (${furniture.length})`));
+      furniture.forEach((object) => {
+        const geometry = object.geometry || {};
+        const size = geometry.size || [0, 0, 0];
+        const row = h("div", "legend-tree");
+        const head = h("div", "lt-head");
+        head.append(h("span", "lt-id", object.category || "object"));
+        head.append(
+          badge(
+            object.geometry_method || "fitted",
+            object.geometry_method === "inferred" ? "warn" : "info",
+          ),
+        );
+        row.append(head);
+        row.append(
+          h(
+            "div",
+            "lt-line",
+            `W ${displayLength(size[0])} × D ${displayLength(size[2])} × H ${displayLength(size[1])}`,
+          ),
+        );
+        legend.append(row);
+      });
+    }
+    legend.scrollTop = prevScroll;
+  }
+
+  const stateNode = $("viewState");
+  stateNode.className = "badge info";
+  stateNode.textContent = "model/scene.json";
+  stateNode.hidden = false;
+  $("viewInfo").textContent = `Interior floor plan · ${room?.name || "room"} · ${walls.length} walls · ${openings.length} openings · ${furniture.length} furniture · imperial to 1/16 in`;
+  $("viewerHint").textContent =
+    "2D floor plan derived from model/scene.json · +Y up · imperial to 1/16 in · same canonical geometry as the 3D model";
 }
 
 function niceScaleFeet(pixelsPerMetre) {
@@ -1271,6 +1696,8 @@ function renderPlan() {
   $("planMessage").hidden = true;
   $("planDimsLabel").hidden = false;
   $("planPlanesLabel").hidden = false;
+  const extDimLabel = $("planDimsLabel").querySelector("span");
+  if (extDimLabel) extDimLabel.textContent = "Trunk dimensions";
   $("sectionBar").hidden = false;
   $("resetView").disabled = true;
 
@@ -2834,7 +3261,14 @@ for (const [id, mode] of [
   $(id).addEventListener("click", () => setViewMode(mode));
 }
 $("planDims").addEventListener("change", () => {
-  if (state.viewMode === "plan" && state.planDoc) renderPlan();
+  if (state.viewMode !== "plan") return;
+  if (state.planDoc && state.planFolder === state.detail?.folder) renderPlan();
+  else if (
+    state.interiorPlanDoc &&
+    state.interiorPlanFolder === state.detail?.folder
+  ) {
+    renderInteriorPlan();
+  }
 });
 $("planPlanes").addEventListener("change", () => {
   if (state.viewMode === "plan" && state.planDoc) renderPlan();

@@ -320,9 +320,15 @@
   Import button, 3D model tab renders the canonical interior model from
   `model/scene.json` with Floors/Walls/Openings/Objects toggles (headless
   Chrome screenshot verified).
-- [ ] Untested/not built: real HouseCapture export, interior 2D floor plan,
-  multi-room placement, photo/depth asset viewing, editable corrections.
-  156 Mac / 139 Pi tests pass.
+- [x] **Tested (synthetic room):** interior 2D floor plan tab from the same
+  canonical `model/scene.json` + `model/measurements.json` (new GET
+  `/measurements` route): floor polygon, walls, opening colours/labels,
+  furniture bounds, imperial dimensions to 1/16", room schedule legend with
+  geometry method/confidence and unverified measurement warning; verified in
+  headless Chrome (13'-1 1/2" x 9'-10 1/8" room, 8'-2 7/16" walls, door/window
+  widths, 129.2 ft²). 156 Mac / 139 Pi tests pass.
+- [ ] Untested/not built: real HouseCapture export, multi-room placement,
+  photo/depth asset viewing, editable corrections/provenance editing.
 
 ## Inbox ingestion (2026-12-15)
 

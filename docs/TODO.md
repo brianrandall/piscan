@@ -234,9 +234,17 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 - [x] **Interior 3D viewer:** `GET /api/projects/<folder>/model`; 3D model tab
   renders canonical interior scene (floor, walls, openings, furniture boxes
   with layer toggles) in Three.js; Captures card shows rooms/assets/status.
-- [ ] Interior 2D dimensioned floor plan from the same canonical model
-  (imperial labels), scan overlay/photos depth assets serving, editable
-  geometry with per-field provenance and edit history.
+- [x] **Interior 2D floor plan (first pass):** `GET /api/projects/<folder>/
+  measurements`; 2D plan tab renders canonical `model/scene.json` floors,
+  walls, openings (door/window/opening colours) and furniture bounds with
+  imperial wall/opening dimensions to 1/16", scale bar, room schedule legend
+  (wall length/height, opening width/height/sill, furniture W×D×H), geometry
+  method + confidence and an explicit `unverified — field-check before
+  construction` note; Dimensions toggle hides/shows dimensions + legend.
+  Verified headless Chrome on synthetic room.
+- [ ] Interior scan overlay/photos depth assets serving, editable wall/opening
+  geometry with per-field provenance and edit history, saved corrections and
+  stale export tracking.
 - [ ] Refinement workflow: use Wes Bos's `scan-to-threejs` agent workflow on
   the real bundle after basic import works, with matched-camera evidence.
 - [ ] Prove scale/orientation on one tape-checkable real room: wall length,

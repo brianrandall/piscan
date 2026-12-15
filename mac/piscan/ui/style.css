@@ -319,3 +319,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   padding-left: 26px;
 }
 .entry-detail strong { color: var(--text); font-family: var(--mono); font-weight: 600; }
+
+#planSvg .floor-poly { fill: rgba(154, 138, 111, 0.28); stroke: #8c7c61; stroke-width: 1; }
+#planSvg .wall-line { stroke: #d9d4c7; stroke-width: 6; stroke-linecap: square; fill: none; }
+#planSvg .wall-inferred { stroke-dasharray: 5 3; }
+#planSvg .opening-door { stroke: #d79a5d; stroke-width: 7; stroke-linecap: butt; }
+#planSvg .opening-window { stroke: #61c4e8; stroke-width: 7; }
+#planSvg .opening-opening { stroke: #a3b0c2; stroke-width: 5; stroke-dasharray: 4 3; }
+#planSvg .furniture-box { fill: rgba(177, 140, 255, 0.25); stroke: #b18cff; stroke-width: 1.2; }
+#planSvg .dim-text { fill: #f0f4fa; font-size: 10.5px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
+#planSvg .obj-label { fill: #e3d4ff; font-size: 10px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
