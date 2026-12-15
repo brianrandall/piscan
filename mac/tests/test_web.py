@@ -202,11 +202,16 @@ def test_http_server_serves_ui_and_api(live_server) -> None:
     assert detail["site"]["tree_count"] == 1
     assert detail["inbox"][0]["name"] == "3d-model-anything/room.zip"
 
-    status, _headers, body = _get(f"{url}/api/projects/{folder}/site")
+    status, headers, body = _get(f"{url}/api/projects/{folder}/site")
     site_document_payload = json.loads(body)
     assert status == 200
     assert site_document_payload["trees"][0]["id"] == "T01"
     assert site_document_payload["ground"]["method"] == "csf"
+
+    status, headers, body = _get(f"{url}/api/projects/{folder}/site.glb")
+    assert status == 200
+    assert headers["Content-Type"] == "model/gltf-binary"
+    assert body == b"glTF"
 
 
 def test_http_errors_are_json_and_no_traversal(live_server) -> None:

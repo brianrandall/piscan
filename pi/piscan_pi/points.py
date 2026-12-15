@@ -48,6 +48,9 @@ class PointSample:
     posed_frames: int = 0
     total_frames: int = 0
     composed: bool = False
+    #: Frame convention used for the sample ("sensor" or None/world). None means
+    #: the session predates point_frame metadata and no rule identifies it.
+    point_frame: str | None = None
 
 
 def encode(count: int, bbox, points) -> bytes:
@@ -60,6 +63,27 @@ def encode(count: int, bbox, points) -> bytes:
 #: Frames decoded by an ``even`` sample. Enough to show a site's shape without
 #: reading a long session end to end.
 EVEN_TARGET_FRAMES = 120
+
+
+def effective_point_frame(metadata: dict) -> str | None:
+    """Frame convention for points in *metadata*.
+
+    New sessions state ``frames.point_frame``. Older vendor-bag conversions
+    (``decoder`` starting with ``bag-to-``) were recorded before that field
+    existed, but the decoder always produced sensor-frame clouds; their frames
+    already carry poses or are honestly unposed sensor revolutions. Do not
+    guess for anything else — synthetic site-frame sessions have no
+    point_frame and must stay untransformed.
+    """
+
+    frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+    declared = frames.get("point_frame")
+    if declared in ("sensor", "map", "world"):
+        return declared
+    decoder = frames.get("decoder")
+    if isinstance(decoder, str) and decoder.startswith("bag-to-"):
+        return "sensor"
+    return None
 
 
 def _session_meta(directory: Path) -> dict:
@@ -140,10 +164,11 @@ def sample_points(
             )
             stride = 1
 
-    # Only compose when the session says its points are in the sensor frame.
+    # Only compose when the session says its points are in the sensor frame
+    # (including legacy vendor-bag conversions identified by their decoder).
     # Guessing here would double-transform anything already in world space.
-    frames_meta = _session_meta(directory).get("frames")
-    point_frame = frames_meta.get("point_frame") if isinstance(frames_meta, dict) else None
+    metadata = _session_meta(directory)
+    point_frame = effective_point_frame(metadata)
     compose = point_frame == "sensor"
     posed_frames = 0
     total_frames = 0
@@ -206,6 +231,7 @@ def sample_points(
             posed_frames=posed_frames,
             total_frames=total_frames,
             composed=composed,
+            point_frame=point_frame,
         )
 
     bbox = (*minimum, *maximum)
@@ -217,6 +243,7 @@ def sample_points(
         posed_frames=posed_frames,
         total_frames=total_frames,
         composed=composed,
+        point_frame=point_frame,
     )
 
 

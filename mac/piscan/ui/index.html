@@ -69,8 +69,11 @@
           <section class="viewer-card" aria-label="Project viewer">
             <div class="card-head viewer-head">
               <div class="mode-tabs" role="tablist" aria-label="Viewer mode">
-                <button id="mode3d" class="mode-tab active" type="button" role="tab" aria-selected="true">
-                  3D preview
+                <button id="modeCloud" class="mode-tab active" type="button" role="tab" aria-selected="true">
+                  Point cloud
+                </button>
+                <button id="modeModel" class="mode-tab" type="button" role="tab" aria-selected="false">
+                  3D model
                 </button>
                 <button id="modePlan" class="mode-tab" type="button" role="tab" aria-selected="false">
                   2D site plan
@@ -81,6 +84,12 @@
               </div>
               <div class="viewer-actions">
                 <span id="viewState" class="badge unset" hidden></span>
+                <div id="modelTools" class="model-tools" hidden>
+                  <label class="check-inline"><input type="checkbox" data-model-layer="Ground" checked /><span>Ground</span></label>
+                  <label class="check-inline"><input type="checkbox" data-model-layer="Canopy" checked /><span>Canopy</span></label>
+                  <label class="check-inline"><input type="checkbox" data-model-layer="Trunks" checked /><span>Trunks</span></label>
+                  <label class="check-inline"><input type="checkbox" data-model-layer="Structures" /><span>Structures</span></label>
+                </div>
                 <label id="planDimsLabel" class="check-inline" hidden>
                   <input id="planDims" type="checkbox" checked />
                   <span>Trunk dimensions</span>

@@ -13,7 +13,8 @@ Routes::
     GET /api/projects                     every project, summarized
     GET /api/projects/<folder>            one project with sessions/inbox/exports/site
     GET /api/projects/<folder>/site       full site.json document (2D plan geometry)
-    GET /api/projects/<folder>/sessions/<session>/points?max=150000
+    GET /api/projects/<folder>/site.glb   3D model mesh (Three.js GLTFLoader)
+    GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
                                           PSCNPTS1 binary point sample
 
 The point sample uses the same ``piscan_pi.points`` codec as the Pi viewer so
@@ -84,6 +85,16 @@ def _dir_bytes(path: Path) -> tuple[int, int]:
     return total, files
 
 
+def _points_codec():
+    try:
+        from piscan_pi import points as codec
+    except ImportError:  # running from a checkout that is not pip-installed
+        repo = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(repo / "pi"))
+        from piscan_pi import points as codec
+    return codec
+
+
 def _session_summary(session_dir: Path) -> dict:
     metadata = _read_json(session_dir / "metadata.json") or {}
     frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
@@ -93,6 +104,10 @@ def _session_summary(session_dir: Path) -> dict:
         for item in raw_files
         if isinstance(item, dict) and isinstance(item.get("bytes"), (int, float))
     )
+    try:
+        effective_frame = _points_codec().effective_point_frame(metadata)
+    except Exception:  # noqa: BLE001 - listing must survive a missing pi package
+        effective_frame = frames.get("point_frame")
     return {
         "folder": session_dir.name,
         "name": metadata.get("name") or session_dir.name,
@@ -103,7 +118,7 @@ def _session_summary(session_dir: Path) -> dict:
         "created_utc": metadata.get("created_utc"),
         "point_count": metadata.get("point_count"),
         "frame_count": frames.get("frame_count"),
-        "point_frame": frames.get("point_frame"),
+        "point_frame": effective_frame,
         "map_source": frames.get("map_source"),
         "raw_bytes": raw_bytes,
         "has_preview": (session_dir / "raw" / "frames.bin").is_file(),
@@ -331,17 +346,6 @@ def find_session(project_dir: Path, folder: str) -> Path | None:
     return None
 
 
-def _sample_points(session_dir: Path, *, max_points: int):
-    """Sample a session via the Pi viewer codec (one binary format for both)."""
-
-    try:
-        from piscan_pi.points import sample_points, session_frame_count
-    except ImportError:  # running from a checkout that is not pip-installed
-        repo = Path(__file__).resolve().parents[2]
-        sys.path.insert(0, str(repo / "pi"))
-        from piscan_pi.points import sample_points, session_frame_count
-    sample = sample_points(session_dir, max_points=max_points, even=True)
-    return sample, session_frame_count(session_dir)
 
 
 class PiscanHTTPServer(ThreadingHTTPServer):
@@ -449,6 +453,23 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                     return
                 self._send_json(200, document)
                 return
+            if len(parts) == 4 and parts[3] == "site.glb":
+                glb_path = project_dir / "site.glb"
+                if not glb_path.is_file():
+                    self._error(404, f"no site.glb in {folder}")
+                    return
+                try:
+                    body = glb_path.read_bytes()
+                except OSError as exc:
+                    self._error(500, f"cannot read site.glb: {exc}")
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "model/gltf-binary")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if (
                 len(parts) == 6
                 and parts[3] == "sessions"
@@ -489,20 +510,39 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
         if not raw.is_file():
             self._error(404, f"{session_folder} has no previewable raw/frames.bin")
             return
+
+        frame_param = query.get("frame", [None])[0]
+        frame_index: int | None = None
+        if frame_param is not None:
+            try:
+                frame_index = int(frame_param)
+            except ValueError:
+                self._error(400, "frame must be an integer")
+                return
+            if frame_index < 0:
+                self._error(400, "frame must be >= 0")
+                return
+
+        codec = _points_codec()
         try:
-            sample, session_frames = _sample_points(
-                session_dir, max_points=max_points
-            )
+            if frame_index is None:
+                sample = codec.sample_points(
+                    session_dir, max_points=max_points, even=True
+                )
+            else:
+                sample = codec.sample_frame(
+                    session_dir, frame_index, max_points=max_points
+                )
+            session_frames = codec.session_frame_count(session_dir)
+        except IndexError as exc:
+            self._error(404, str(exc))
+            return
         except (OSError, ValueError) as exc:
             self._error(500, f"cannot decode raw payload: {exc}")
             return
         except Exception as exc:  # noqa: BLE001 - RecorderError lives in pi/
             self._error(500, f"cannot decode raw payload: {exc}")
             return
-
-        metadata = _read_json(session_dir / "metadata.json") or {}
-        frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
-        point_frame = frames.get("point_frame") or ""
 
         body = sample.data
         self.send_response(200)
@@ -515,7 +555,8 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
         self.send_header(
             "X-Preview-Frames", f"{sample.posed_frames}/{sample.total_frames}"
         )
-        self.send_header("X-Preview-Point-Frame", str(point_frame))
+        self.send_header("X-Preview-Point-Frame", str(sample.point_frame or ""))
+        self.send_header("X-Preview-Frame-Index", "-1" if frame_index is None else str(frame_index))
         self.send_header("X-Session-Frames", str(session_frames))
         self.end_headers()
         self.wfile.write(body)

@@ -252,3 +252,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #planSvg .leader { stroke: #5a6a80; stroke-width: 0.9; fill: none; }
 #planSvg .scale-bar { stroke: #c9d6e6; stroke-width: 1.5; fill: none; }
 #planSvg .north { fill: #c9d6e6; font-size: 12px; font-family: var(--mono); }
+
+.model-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.model-tools[hidden] { display: none; }
+.model-tools label[hidden] { display: none; }

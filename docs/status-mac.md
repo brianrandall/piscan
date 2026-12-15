@@ -252,6 +252,18 @@
   (base Ø, measured top, platform height/radius with measured vs inferred,
   profile z). Visually checked in headless Chrome on the park project; route
   and 404 covered by tests.
+- [x] **Tested:** viewer has three modes — **Point cloud** (raw session
+  sample), **3D model** (`site.glb` loaded in Three.js with GLTFLoader, glTF
+  Y-up converted to Z-up, layer toggles Ground/Canopy/Trunks/Structures), and
+  **2D site plan**. `GET /api/projects/<folder>/site.glb` serves the model
+  (404 when missing). Verified in headless Chrome on the park project (ground
+  + canopy + trunks render; structures toggleable).
+- [x] **Tested:** legacy vendor-bag sessions whose metadata predates
+  `frames.point_frame` are classified `sensor` by their `bag-to-*` decoder
+  (`effective_point_frame` in `piscan_pi.points`) instead of being shown as
+  world-frame; unposed samples report as unregistered/stacked rather than a
+  mislabelled world frame. Point preview route accepts `?frame=N` for a single
+  raw revolution (UI slider still queued).
 - [ ] Untested: browser upload/import (not built yet), editing/measurements,
   trunk section elevation tool, interior floor plans, export actions (next
   phases in `docs/TODO.md`).

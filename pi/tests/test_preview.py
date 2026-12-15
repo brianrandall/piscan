@@ -144,3 +144,25 @@ def test_sample_frame_strides_a_huge_frame(tmp_path) -> None:
 
     assert 200 <= sample.count <= 300
     assert decode(sample.data)["points"][1][0] == pytest.approx(10.0)
+
+
+def test_legacy_bag_sessions_are_composed_as_sensor_frame(tmp_path) -> None:
+    session = record_session(
+        tmp_path,
+        [
+            Frame(timestamp_ns=0, points=((1.0, 0.0, 0.0),), pose=(0.0, 0.0, 0.0, 0.0), imu=None),
+            Frame(timestamp_ns=100, points=((1.0, 0.0, 0.0),), pose=(10.0, 0.0, 0.0, 0.0), imu=None),
+        ],
+        name="legacy bag fixture",
+        source="replay",
+        point_frame=None,
+        frame_metadata={"decoder": "bag-to-session (PointCloud2, decoded by the vendor)"},
+    )
+
+    sample = sample_points(session.path, max_points=100, even=True)
+
+    assert sample.point_frame == "sensor"
+    assert sample.composed is True
+    points = sorted(decode(sample.data)["points"])
+    assert points[0] == pytest.approx((1.0, 0.0, 0.0), abs=1e-5)
+    assert points[1] == pytest.approx((11.0, 0.0, 0.0), abs=1e-5)

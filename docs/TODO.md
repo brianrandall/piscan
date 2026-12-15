@@ -108,17 +108,26 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   offline UI, reads the data root `app/`, vendored three.js.
 - [x] Project browser: list all projects with type, sessions, inbox entries
   by source folder, exports and `site.json` status.
-- [x] Read-only project detail: sessions table, Three.js point-cloud preview
-  of a selected session (truthful registration/world-frame state), site
-  ground/canopy/tree summary, inbox and exports lists.
+- [x] Read-only project detail: sessions table, site ground/canopy/tree
+  summary, inbox and exports lists.
+- [x] Viewer modes per project: **Point cloud** (raw selected session sample,
+  Three.js points; truthful world-frame / registered / unregistered state) and
+  **3D model** (Three.js meshes from `site.glb` via GLTFLoader, Z-up corrected
+  from glTF Y-up, layer toggles Ground/Canopy/Trunks/Structures). Legacy
+  vendor-bag sessions missing `frames.point_frame` are detected by decoder as
+  sensor-frame instead of mislabelled world-frame; unposed ones say
+  "unregistered preview — sensor frames stacked at origin".
+- [ ] Point-cloud frame inspection: single-revolution slider/All toggle for
+  unposed sensor-frame sessions (backend `?frame=N` sample_frame route is in
+  place; UI control next), plus layer/provenance selection.
 - [ ] Inbox viewer/import portal: see dropped files and upload through the
   browser to the same inbox; ingest source bundles into project captures with
   status/errors (Phase 02–03).
 - [ ] Workspace shell: Overview/combined, Exterior/site, Interior/building,
   Registration/review, Exports. Layer/visibility controls, selection/inspect,
-  provenance, edit history, save/reopen. (Project browser, 3D session preview
-  and exterior 2D site-plan tab exist; plan is not yet tied to a canonical
-  editable model revision.)
+  provenance, edit history, save/reopen. (Project browser, point-cloud /
+  3D-model / exterior 2D site-plan tabs exist; views are not yet tied to a
+  canonical editable model revision.)
 - [x] **Exterior/site 2D plan (first pass):** `GET /api/projects/<folder>/site`
   returns `site.json`; UI tab renders an SVG site plan with scale bar, north,
   tree profile polygons (lowest measured slice), IDs, **toggleable trunk

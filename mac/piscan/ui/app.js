@@ -2,6 +2,7 @@
 // Vanilla ES module, no build step, offline assets served by `piscan serve`.
 
 import * as THREE from "three";
+import { GLTFLoader } from "/vendor/loaders/GLTFLoader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -11,9 +12,11 @@ const state = {
   detail: null,
   selectedSession: null,
   loadingPoints: false,
-  viewMode: "3d", // 3d | plan
+  viewMode: "cloud", // cloud | model | plan
   planFolder: null,
   planDoc: null,
+  modelFolder: null,
+  modelLayers: new Map(),
 };
 
 // ---------------------------------------------------------------------------
@@ -179,7 +182,12 @@ function writeHash() {
     history.replaceState(null, "", location.pathname);
     return;
   }
-  const suffix = state.viewMode === "plan" ? "&view=plan" : "";
+  const suffix =
+    state.viewMode === "plan"
+      ? "&view=plan"
+      : state.viewMode === "model"
+        ? "&view=model"
+        : "";
   history.replaceState(
     null,
     "",
@@ -199,6 +207,7 @@ async function openProject(folder) {
   state.selectedProject = folder;
   state.planFolder = null;
   state.planDoc = null;
+  state.modelFolder = null;
   $("welcome").hidden = true;
   $("projectView").hidden = false;
   try {
@@ -210,6 +219,10 @@ async function openProject(folder) {
   renderProject(state.detail);
   if (state.viewMode === "plan") {
     await loadPlan(state.detail);
+    return;
+  }
+  if (state.viewMode === "model") {
+    await loadModel(state.detail);
     return;
   }
   const first =
@@ -301,8 +314,8 @@ function renderSessions(project) {
     if (!session.has_preview) button.title = "No raw/frames.bin preview payload";
     button.addEventListener("click", async () => {
       state.selectedSession = session.folder;
-      if (state.viewMode === "3d") await selectSession(session);
-      else await setViewMode("3d");
+      if (state.viewMode === "cloud") await selectSession(session);
+      else await setViewMode("cloud");
     });
     actionCell.append(button);
     row.append(actionCell);
@@ -509,21 +522,31 @@ function svgNode(tag, attrs, text) {
 }
 
 function applyModeUi() {
-  const plan = state.viewMode === "plan";
-  $("mode3d").classList.toggle("active", !plan);
-  $("mode3d").setAttribute("aria-selected", String(!plan));
-  $("modePlan").classList.toggle("active", plan);
-  $("modePlan").setAttribute("aria-selected", String(plan));
+  const mode = state.viewMode;
+  const plan = mode === "plan";
+  const model = mode === "model";
+  for (const [id, name] of [
+    ["modeCloud", "cloud"],
+    ["modeModel", "model"],
+    ["modePlan", "plan"],
+  ]) {
+    const button = $(id);
+    button.classList.toggle("active", mode === name);
+    button.setAttribute("aria-selected", String(mode === name));
+  }
   $("gl").hidden = plan;
   $("planView").hidden = !plan;
   $("resetView").hidden = plan;
   $("planDimsLabel").hidden = !plan;
   $("planPlanesLabel").hidden = !plan;
+  $("modelTools").hidden = !model;
   $("viewerMessage").hidden = plan;
   if (!plan) $("planLegend").hidden = true;
   $("viewerHint").textContent = plan
     ? "2D plan derived from site.json · +Y up · metres · profiles at the lowest measured slice"
-    : "drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
+    : model
+      ? "3D geometry from site.glb (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset"
+      : "raw point preview (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
 }
 
 function showPlanMessage(message) {
@@ -898,14 +921,121 @@ function renderPlan() {
   stateNode.hidden = false;
 }
 
+const MODEL_COLORS = {
+  Ground: { color: 0x8f8a66, opacity: 1.0 },
+  Canopy: { color: 0x5fa269, opacity: 0.5 },
+  Trunks: { color: 0x8b6a4c, opacity: 1.0 },
+  Structures: { color: 0x9a8bd6, opacity: 1.0 },
+};
+
+function modelMaterial(name) {
+  const spec = MODEL_COLORS[name] || { color: 0x9aa7b8, opacity: 1.0 };
+  const transparent = spec.opacity < 1;
+  return new THREE.MeshStandardMaterial({
+    color: spec.color,
+    roughness: 0.9,
+    metalness: 0,
+    transparent,
+    opacity: spec.opacity,
+    depthWrite: !transparent,
+    side: THREE.DoubleSide,
+  });
+}
+
+function showModelMessage(message) {
+  viewer.setEmpty();
+  const node = $("viewerMessage");
+  node.textContent = message;
+  node.hidden = false;
+  $("viewInfo").textContent = message;
+  $("viewState").hidden = true;
+  $("resetView").disabled = true;
+  $("modelTools").hidden = true;
+}
+
+async function loadModel(project) {
+  viewer.setEmpty();
+  $("viewerMessage").hidden = true;
+  $("resetView").disabled = true;
+  $("viewInfo").textContent = "loading 3D model…";
+  $("viewState").hidden = true;
+  state.modelFolder = null;
+  state.modelLayers = new Map();
+  if (!project.site) {
+    showModelMessage(
+      "No 3D model in this project yet — it needs a built site.json and site.glb.",
+    );
+    return;
+  }
+  if (!project.site.glb) {
+    showModelMessage(
+      "site.json exists but site.glb is missing — rebuild the site model.",
+    );
+    return;
+  }
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(
+      `/api/projects/${encodeURIComponent(project.folder)}/site.glb`,
+    );
+    const root = gltf.scene;
+    // site.glb follows glTF Y-up; this viewer's camera is Z-up.
+    root.rotation.x = Math.PI / 2;
+    root.updateMatrixWorld(true);
+    const layers = new Map();
+    let meshCount = 0;
+    root.traverse((object) => {
+      if (!object.isMesh) return;
+      meshCount += 1;
+      object.frustumCulled = false;
+      const rawName = String(object.name || object.parent?.name || "Mesh");
+      const canonical =
+        ["Ground", "Canopy", "Trunks", "Structures"].find((name) =>
+          rawName.toLowerCase().includes(name.toLowerCase()),
+        ) || rawName;
+      if (Array.isArray(object.material)) {
+        for (const material of object.material) material.dispose?.();
+      } else {
+        object.material?.dispose?.();
+      }
+      object.material = modelMaterial(canonical);
+      if (!layers.has(canonical)) layers.set(canonical, []);
+      layers.get(canonical).push(object);
+    });
+    viewer.setModel(root);
+    state.modelFolder = project.folder;
+    state.modelLayers = layers;
+    for (const input of document.querySelectorAll("[data-model-layer]")) {
+      const name = input.dataset.modelLayer;
+      const label = input.closest("label");
+      if (label) label.hidden = !layers.has(name);
+      for (const mesh of layers.get(name) || []) mesh.visible = input.checked;
+    }
+    $("viewerMessage").hidden = true;
+    $("modelTools").hidden = false;
+    $("resetView").disabled = false;
+    const stateNode = $("viewState");
+    stateNode.className = "badge info";
+    stateNode.textContent = "from site.glb";
+    stateNode.hidden = false;
+    $("viewInfo").textContent = `3D model · ${meshCount} mesh${meshCount === 1 ? "" : "es"} · Three.js`;
+  } catch (error) {
+    showModelMessage(`cannot load site.glb: ${error.message}`);
+  }
+}
+
 async function setViewMode(mode) {
-  if (mode !== "3d" && mode !== "plan") return;
+  if (!["cloud", "model", "plan"].includes(mode)) return;
   state.viewMode = mode;
   applyModeUi();
   writeHash();
   if (!state.detail) return;
   if (mode === "plan") {
     await loadPlan(state.detail);
+    return;
+  }
+  if (mode === "model") {
+    await loadModel(state.detail);
     return;
   }
   const detail = state.detail;
@@ -1004,7 +1134,6 @@ async function selectSession(session) {
 }
 
 function showViewerProblem(message) {
-  viewer.clearPoints();
   viewer.setEmpty();
   const messageNode = $("viewerMessage");
   messageNode.textContent = message;
@@ -1089,6 +1218,7 @@ function createViewer(canvas) {
     $("viewerMessage").hidden = false;
     return {
       setPoints() {},
+      setModel() {},
       clearPoints() {},
       setEmpty() {},
       reset() {},
@@ -1103,14 +1233,19 @@ function createViewer(canvas) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 500);
   camera.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.4);
+  sun.position.set(80, 40, 160);
+  scene.add(sun);
 
-  const HOME = { yaw: -0.7, pitch: 0.45, dist: 2.4 };
-  const cameraState = { ...HOME, target: [0, 0, 0] };
+  let home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
+  const cameraState = { ...home, target: [0, 0, 0] };
   const FOV = (55 * Math.PI) / 180;
-  const MIN_DIST = 0.01;
-  const MAX_DIST = 20;
+  const MIN_DIST = 0.001;
+  const MAX_DIST = 200_000;
   let dirty = true;
   let points = null;
+  let model = null;
   let pointSize = 2.2 * Math.min(window.devicePixelRatio || 1, 2);
 
   const clampDist = (value) => Math.min(MAX_DIST, Math.max(MIN_DIST, value));
@@ -1127,8 +1262,8 @@ function createViewer(canvas) {
       target[1] + cameraState.dist * cosP * Math.sin(cameraState.yaw),
       target[2] + cameraState.dist * Math.sin(cameraState.pitch),
     );
-    camera.near = Math.max(1e-4, cameraState.dist * 0.02);
-    camera.far = Math.max(500, cameraState.dist * 100);
+    camera.near = Math.max(1e-4, cameraState.dist * 0.002);
+    camera.far = Math.max(1000, cameraState.dist * 100);
     camera.lookAt(target[0], target[1], target[2]);
     camera.updateProjectionMatrix();
     renderer.render(scene, camera);
@@ -1171,10 +1306,10 @@ function createViewer(canvas) {
   };
 
   const reset = () => {
-    cameraState.yaw = HOME.yaw;
-    cameraState.pitch = HOME.pitch;
-    cameraState.dist = HOME.dist;
-    cameraState.target = [0, 0, 0];
+    cameraState.yaw = home.yaw;
+    cameraState.pitch = home.pitch;
+    cameraState.dist = home.dist;
+    cameraState.target = [...home.target];
     dirty = true;
   };
 
@@ -1258,8 +1393,23 @@ function createViewer(canvas) {
     points = null;
   };
 
+  const disposeModel = () => {
+    if (!model) return;
+    scene.remove(model);
+    model.traverse((object) => {
+      if (object.geometry) object.geometry.dispose();
+      if (Array.isArray(object.material)) {
+        for (const material of object.material) material.dispose?.();
+      } else {
+        object.material?.dispose?.();
+      }
+    });
+    model = null;
+  };
+
   return {
     setPoints(positions, colors, count) {
+      disposeModel();
       disposePoints();
       if (count > 0) {
         const geometry = new THREE.BufferGeometry();
@@ -1277,6 +1427,29 @@ function createViewer(canvas) {
         points.frustumCulled = false;
         scene.add(points);
       }
+      home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
+      reset();
+    },
+    setModel(root) {
+      disposePoints();
+      disposeModel();
+      model = root;
+      scene.add(model);
+      model.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(model);
+      if (box.isEmpty()) {
+        home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
+      } else {
+        const center = box.getCenter(new THREE.Vector3());
+        const size = box.getSize(new THREE.Vector3());
+        const radius = Math.max(size.length() / 2, 0.5);
+        home = {
+          yaw: -0.7,
+          pitch: 0.45,
+          dist: radius * 1.6,
+          target: [center.x, center.y, center.z],
+        };
+      }
       reset();
     },
     clearPoints() {
@@ -1285,6 +1458,7 @@ function createViewer(canvas) {
     },
     setEmpty() {
       disposePoints();
+      disposeModel();
       dirty = true;
     },
     reset,
@@ -1321,17 +1495,31 @@ function parseHash() {
   const params = new URLSearchParams(raw);
   const folder = params.get("p");
   if (!folder) return null;
-  return { folder, view: params.get("view") === "plan" ? "plan" : "3d" };
+  const requested = params.get("view");
+  const view = requested === "plan" ? "plan" : requested === "model" ? "model" : "cloud";
+  return { folder, view };
 }
 
-$("mode3d").addEventListener("click", () => setViewMode("3d"));
-$("modePlan").addEventListener("click", () => setViewMode("plan"));
+for (const [id, mode] of [
+  ["modeCloud", "cloud"],
+  ["modeModel", "model"],
+  ["modePlan", "plan"],
+]) {
+  $(id).addEventListener("click", () => setViewMode(mode));
+}
 $("planDims").addEventListener("change", () => {
   if (state.viewMode === "plan" && state.planDoc) renderPlan();
 });
 $("planPlanes").addEventListener("change", () => {
   if (state.viewMode === "plan" && state.planDoc) renderPlan();
 });
+for (const input of document.querySelectorAll("[data-model-layer]")) {
+  input.addEventListener("change", () => {
+    if (state.viewMode !== "model" || !state.modelFolder) return;
+    const meshes = state.modelLayers.get(input.dataset.modelLayer) || [];
+    for (const mesh of meshes) mesh.visible = input.checked;
+  });
+}
 
 async function init() {
   applyModeUi();
