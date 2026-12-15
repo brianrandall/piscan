@@ -62,20 +62,24 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
    `docs/deferred-review-findings.md` (deferred until L2 attached); test
    baseline green. Keep preserving existing Pi workflow.
 2. **Phase 02 · Project foundation (in progress).** Keep current project
-   directory as the organizing unit and extend compatibly: inbox subfolders
-   (done), browser/folder upload + dropped-file scan + registry with capture
-   IDs/content hashes/detected source-version/import status (done, first
-   pass), immutable raw capture store and promotion workflow (next), versioned
-   canonical model contracts (`scene.json`, `transforms.json`,
-   `measurements.json`) (next), and stage/validate before promotion. No raw
-   data moves without an explicit compatible migration.
-3. **Phase 03 · HouseCapture / 3D Model Anything importer.** Inspect actual
-   export version and license terms; reuse compatible upstream parsers;
-   drop one real room bundle into `inbox/3d-model-anything/` (or upload from
-   the web app), see rooms + source assets in the browser, reopen the project
-   without reimporting. Also keep generic inbox adapters for L2 interior and
-   other point-cloud/mesh exports — 3D Model Anything is one source, not the
-   definition of interiors.
+   directory as the organizing unit and extend compatibly: inbox subfolders,
+   browser/folder upload + dropped-file scan + registry with capture IDs/
+   content hashes/detected source-version/import status (done); immutable
+   `raw/<capture_id>/` promotion with hash re-verification and duplicate
+   preservation (done, first pass); canonical `model/scene.json`,
+   `transforms.json`, `measurements.json` schemas + validation (done, first
+   pass). Remaining: registry schema migration/validation, editable
+   corrections with edit history, promotion/import UI refinements. No raw
+   data moves except hash-verified atomic move into the raw store.
+3. **Phase 03 · HouseCapture / 3D Model Anything importer (first pass done,
+   synthetic-verified).** Single-room `house-capture/N` bundles are promoted,
+   safely extracted to `processed/<capture_id>/bundle/`, parsed for RoomPlan
+   walls/openings/floor/furniture, and written to canonical `model/` files;
+   Capture card lists rooms/assets and the 3D model tab renders the room.
+   Still to verify against a **real** iPad export (manifest fields, multi-room
+   bundles, photos/depth display); two-room placement remains later. Generic
+   inbox adapters for L2 interior and other point-cloud/mesh exports remain
+   — 3D Model Anything is one source, not the definition of interiors.
 4. **Phase 04 · Companion viewer workspaces (slice 1 done, expand next).**
    Project browser + Three.js viewer with layer controls, provenance and
    registration status (read-only slice done). Next: canonical project model
@@ -195,9 +199,16 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   JSON, photo, point cloud, mesh, other), duplicate content flags, and status
   (`unregistered` → `queued`, or `failed` with actionable error); archive path
   traversal rejected. UI lists states and errors.
-- [ ] Capture promotion/immutable raw store: move validated bundles from inbox
-  into `raw/<capture_id>/` (or reference), explicit non-destructive
-  reprocessing, validating/processing/ready state transitions by importers.
+- [x] **Capture promotion / immutable raw store:** hash-verified atomic move
+  from inbox into `raw/<capture_id>/` (duplicates under `raw/<capture_id>/
+  duplicates/...`, never deleted); state `queued → processing → ready/failed`;
+  failures keep raw bytes; explicit re-import retry for promoted failures.
+- [x] **Canonical model contracts first pass:** `contracts/scene.schema.json`,
+  `transforms.schema.json`, `measurements.schema.json` registered in
+  `contracts.py`; importer validates documents before writing atomically.
+- [ ] Capture registry schema + migration/versioning, editable model
+  corrections with edit history and stale-export tracking, processing of
+  piScan/photos/generic inbox sources.
 - [ ] Versioned JSON schemas + fixture tests for Project/Capture/Transform/
   Object-surface/Measurement; stable object IDs, geometry method, quality,
   edit history, confidence/coverage, verification state; coordinate convention
@@ -210,14 +221,22 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 
 - [ ] Conventions decision after inspecting `site.json`, openSkp and PyMuz;
   interior schema lives separately unless exterior schema genuinely fits.
-- [ ] 3D Model Anything (`house-capture/5`) single-room/session ZIP import:
-  preserve original RoomPlan JSON, mesh, photos, depth, capture transforms;
-  parse walls/doors/windows/openings, preserve original room indices and
-  session transforms; missing optional inputs flagged, not errors; verify
-  upstream format version + code MIT vs asset terms.
-- [ ] Editable interior geometry with per-field provenance
-  (captured/edited/inferred); clean dimensioned 2D plan + Three.js 3D view of
-  the same geometry; scan overlay toggle; edit wall/opening dimensions.
+- [x] **3D Model Anything (`house-capture/5`) single-room importer first pass:**
+  bundle ZIP/folder -> raw store -> safe extract to processed -> RoomPlan
+  walls/doors/windows/openings/floors/object boxes -> canonical `scene.json`
+  (Z-up metres, provenance/geometry method/confidence), `transforms.json`
+  (native Y-up → project Z-up rigid transform, first-capture room alignment)
+  and `measurements.json` (wall length/height, opening width/height/sill,
+  floor area). Original assets kept; room index/name preserved; extra rooms
+  listed as unplaced; optional missing floor polygon labelled inferred.
+  Schema-validated against synthetic 4×3 m fixture; **untested on a real iPad
+  export**; multi-room placement/registration refused for now.
+- [x] **Interior 3D viewer:** `GET /api/projects/<folder>/model`; 3D model tab
+  renders canonical interior scene (floor, walls, openings, furniture boxes
+  with layer toggles) in Three.js; Captures card shows rooms/assets/status.
+- [ ] Interior 2D dimensioned floor plan from the same canonical model
+  (imperial labels), scan overlay/photos depth assets serving, editable
+  geometry with per-field provenance and edit history.
 - [ ] Refinement workflow: use Wes Bos's `scan-to-threejs` agent workflow on
   the real bundle after basic import works, with matched-camera evidence.
 - [ ] Prove scale/orientation on one tape-checkable real room: wall length,

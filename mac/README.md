@@ -28,9 +28,14 @@ to the Homebrew build during transfers.
 
 `piscan serve --data-root app [--port 5199]` runs the local, offline Mac web
 app (working name piScan Studio) bound to `127.0.0.1` only. It is read-only for
-model/scans; the Inbox card can upload files into `inbox/<source>/` or scan
-dropped files into the Mac-owned `.imports.json` registry (capture IDs, sha256,
-detected format/version, status/errors). Project browser covers scan type,
+model/scans; the Inbox card uploads/scans files into the inbox registry
+(capture IDs, sha256, detected format/version, status/errors) and can import a
+queued HouseCapture bundle: it is moved hash-verified into
+`raw/<capture_id>/`, extracted safely under `processed/<capture_id>/bundle/`,
+and written to canonical `model/scene.json`, `model/transforms.json` and
+`model/measurements.json` (validated against `contracts/*.schema.json`). The
+Captures card lists rooms/assets and the 3D model tab renders the canonical
+interior model. Project browser covers scan type,
 sessions, inbox entries by source folder (`piscan/`, `3d-model-anything/`,
 `photos/`, `other/`), exports and `site.json` summary, plus three viewer modes: **Point cloud** (Three.js preview of a
 selected session's raw point sample), **3D model** (Three.js meshes from

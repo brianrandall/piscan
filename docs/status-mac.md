@@ -296,6 +296,34 @@
   measurements/corrections, interior floor plans, PNG/DXF section outputs
   (next phases in `docs/TODO.md`).
 
+## Phase 02/03: raw store, canonical model, HouseCapture import (2026-12-15)
+
+- [x] **Tested (synthetic bundle):** inbox promotion moves validated items
+  atomically into `raw/<capture_id>/` (hash re-verified; duplicates under
+  `raw/<capture_id>/duplicates/`), transitions `queued → processing →
+  ready/failed`; failures retain raw bytes; primary processing/ready/failed
+  states visible in the Captures card.
+- [x] **Tested (synthetic 4×3 m room):** `mac/piscan/housecapture.py` imports a
+  `house-capture/5` ZIP/folder: safe extraction to
+  `processed/<capture_id>/bundle/`, RoomPlan parsing (4 walls, door + window
+  openings with offsets/sills, floor polygon, sofa box), canonical
+  `model/scene.json`, `model/transforms.json` (native Y-up → project Z-up
+  rigid matrix, walls axis-aligned, floor z=0) and `model/measurements.json`
+  (wall lengths [3,3,4,4] m, opening sizes/sills, floor area 12 m²), all
+  validated against new `scene`/`transforms`/`measurements` schemas.
+  Inferred-floor fallback, unsupported capture rejection, failure keeping raw
+  bytes, idempotent re-import, and refusal of a second capture without
+  registration are tested. **Untested on a real iPad export.**
+- [x] **Tested:** web endpoints `GET /api/projects/<folder>/model`,
+  `POST /api/projects/<folder>/captures/<capture_id>/import`; UI Captures card
+  shows room/asset counts and status, queued HouseCapture inbox items get an
+  Import button, 3D model tab renders the canonical interior model from
+  `model/scene.json` with Floors/Walls/Openings/Objects toggles (headless
+  Chrome screenshot verified).
+- [ ] Untested/not built: real HouseCapture export, interior 2D floor plan,
+  multi-room placement, photo/depth asset viewing, editable corrections.
+  156 Mac / 139 Pi tests pass.
+
 ## Inbox ingestion (2026-12-15)
 
 - [x] **Tested:** inbox upload/scan registry (`mac/piscan/inbox.py`,

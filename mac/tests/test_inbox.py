@@ -155,3 +155,30 @@ def test_store_upload_rejects_bad_names_sources_and_short_streams(tmp_path) -> N
 
     folder = project / layout.INBOX_SUBDIR / "photos"
     assert not list(folder.iterdir())
+
+
+def test_promote_keeps_duplicate_files_in_raw_store(tmp_path) -> None:
+    from piscan.inbox import list_captures, promote_capture
+
+    project = make_project(tmp_path)
+    data = house_zip_bytes()
+    inbox = project / layout.INBOX_SUBDIR
+    (inbox / "3d-model-anything" / "room.zip").write_bytes(data)
+    (inbox / "other" / "room-copy.zip").write_bytes(data)
+    scan_inbox(project)
+    capture_id = next(
+        entry["capture_id"]
+        for entry in list_inbox(project)
+        if entry["name"] == "3d-model-anything/room.zip"
+    )
+
+    primary = promote_capture(project, capture_id)
+
+    raw_root = project / layout.RAW_SUBDIR / capture_id
+    assert (raw_root / "room.zip").read_bytes() == data
+    assert (raw_root / "duplicates" / "other" / "room-copy.zip").read_bytes() == data
+    assert primary["status"] == "processing"
+    assert not (inbox / "3d-model-anything" / "room.zip").exists()
+    captures = {item["raw_path"]: item for item in list_captures(project)}
+    assert captures[f"raw/{capture_id}/room.zip"]["status"] == "processing"
+    assert captures[f"raw/{capture_id}/duplicates/other/room-copy.zip"]["status"] == "duplicate"

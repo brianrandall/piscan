@@ -15,6 +15,9 @@ One project per site::
             3d-model-anything/          HouseCapture exports / ZIP bundles
             photos/                     independent site reference photos
             other/                      any other capture export / bundle
+          raw/<capture_id>/             immutable original capture data
+          processed/<capture_id>/       extracted/derived processing output
+          model/                        canonical scene/transforms/measurements
       .incoming/    transient rsync staging
       .quarantine/  failed imports, with REPORT.txt
 
@@ -38,6 +41,9 @@ SCANS_SUBDIR = "scans"
 EXPORTS_SUBDIR = "exports"
 INBOX_SUBDIR = "inbox"
 INBOX_SOURCES = ("piscan", "3d-model-anything", "photos", "other")
+RAW_SUBDIR = "raw"
+PROCESSED_SUBDIR = "processed"
+MODEL_SUBDIR = "model"
 PROJECT_FILE = "project.json"
 
 

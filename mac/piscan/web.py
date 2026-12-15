@@ -14,10 +14,13 @@ Routes::
     GET /api/projects/<folder>            one project with sessions/inbox/exports/site
     GET /api/projects/<folder>/site       full site.json document (2D plan geometry)
     GET /api/projects/<folder>/site.glb   3D model mesh (Three.js GLTFLoader)
+    GET /api/projects/<folder>/model      canonical interior scene.json
     GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
                                           PSCNPTS1 binary point sample
     POST /api/projects/<folder>/exports/section
                                           save a chosen trunk section export JSON
+    POST /api/projects/<folder>/captures/<capture_id>/import
+                                          import a queued HouseCapture bundle
 
 The point sample uses the same ``piscan_pi.points`` codec as the Pi viewer so
 the browser sees one binary format and the same honest composed/stacked flag.
@@ -177,6 +180,55 @@ def _export_entries(project_dir: Path) -> list[dict]:
     return entries
 
 
+def _capture_entries(project_dir: Path) -> list[dict]:
+    from .inbox import list_captures
+
+    return list_captures(project_dir)
+
+
+def _model_summary(project_dir: Path) -> dict | None:
+    scene_path = project_dir / layout.MODEL_SUBDIR / "scene.json"
+    if not scene_path.is_file():
+        return None
+    scene = _read_json(scene_path)
+    if scene is None:
+        return {"scene": True, "error": "unreadable scene.json"}
+    objects = scene.get("objects") if isinstance(scene.get("objects"), list) else []
+    rooms = scene.get("rooms") if isinstance(scene.get("rooms"), list) else []
+    counts: dict[str, int] = {"floor": 0, "wall": 0, "opening": 0, "object": 0}
+    for obj in objects:
+        if isinstance(obj, dict) and isinstance(obj.get("type"), str):
+            counts[obj["type"]] = counts.get(obj["type"], 0) + 1
+    transforms_path = project_dir / layout.MODEL_SUBDIR / "transforms.json"
+    measurements_path = project_dir / layout.MODEL_SUBDIR / "measurements.json"
+    measurements = _read_json(measurements_path) if measurements_path.is_file() else None
+    return {
+        "scene": True,
+        "model_revision": scene.get("model_revision"),
+        "scan_type": scene.get("scan_type"),
+        "updated_utc": scene.get("updated_utc"),
+        "rooms": [
+            {
+                "id": room.get("id"),
+                "name": room.get("name"),
+                "source_room_index": room.get("source_room_index"),
+                "bounds": room.get("bounds"),
+                "walls": len(room.get("wall_ids", [])),
+                "openings": len(room.get("opening_ids", [])),
+                "objects": len(room.get("object_ids", [])),
+            }
+            for room in rooms
+            if isinstance(room, dict)
+        ],
+        "counts": counts,
+        "transforms": transforms_path.is_file(),
+        "measurements": bool(measurements is not None),
+        "measurements_count": len(measurements.get("measurements", []))
+        if isinstance(measurements, dict)
+        else 0,
+    }
+
+
 def _site_summary(project_dir: Path) -> dict | None:
     path = project_dir / "site.json"
     if not path.is_file():
@@ -269,6 +321,8 @@ def project_summary(project_dir: Path) -> dict:
     inbox = _inbox_entries(project_dir)
     exports = _export_entries(project_dir)
     site = _site_summary(project_dir)
+    model = _model_summary(project_dir)
+    captures = _capture_entries(project_dir)
     return {
         "folder": project_dir.name,
         "site_id": document.get("site_id"),
@@ -282,6 +336,8 @@ def project_summary(project_dir: Path) -> dict:
         "inbox": inbox,
         "exports": exports,
         "site": site,
+        "model": model,
+        "captures": captures,
         "counts": {
             "sessions": len(sessions),
             "inbox": len(inbox),
@@ -440,6 +496,17 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(body)
                 return
+            if len(parts) == 4 and parts[3] == "model":
+                scene_path = project_dir / layout.MODEL_SUBDIR / "scene.json"
+                if not scene_path.is_file():
+                    self._error(404, f"no model/scene.json in {folder}")
+                    return
+                document = _read_json(scene_path)
+                if document is None:
+                    self._error(500, f"unreadable model/scene.json in {folder}")
+                    return
+                self._send_json(200, document)
+                return
             if (
                 len(parts) == 6
                 and parts[3] == "sessions"
@@ -543,6 +610,33 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = unquote(parsed.path).rstrip("/")
         parts = [part for part in path.split("/") if part]
+
+        if (
+            len(parts) == 6
+            and parts[0] == "api"
+            and parts[1] == "projects"
+            and parts[3] == "captures"
+            and parts[5] == "import"
+        ):
+            project_dir = find_project(self.data_root, parts[2])
+            if project_dir is None:
+                self._error(404, f"project not found: {parts[2]}")
+                return
+            capture_id = parts[4]
+            from .housecapture import HouseCaptureError, import_capture
+
+            try:
+                result = import_capture(project_dir, capture_id)
+            except HouseCaptureError as exc:
+                message = str(exc)
+                status = 404 if "capture not found" in message else 400
+                self._error(status, message)
+                return
+            except Exception as exc:  # noqa: BLE001 - report importer failure
+                self._error(500, f"import failed: {exc}")
+                return
+            self._send_json(200, result)
+            return
 
         if (
             len(parts) == 5

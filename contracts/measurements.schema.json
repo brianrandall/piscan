@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piscan.local/contracts/measurements.schema.json",
+  "title": "piScan derived measurements (v1)",
+  "description": "Measurements derived from canonical geometry with metric internal values, source references, method and verification state.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "units", "measurements"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project_id": {"type": "string", "minLength": 1},
+    "units": {"const": "m"},
+    "measurements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "object_ids",
+          "value",
+          "units",
+          "method",
+          "source_capture_ids",
+          "verification_state"
+        ],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "kind": {
+            "type": "string",
+            "enum": [
+              "wall_length",
+              "wall_height",
+              "opening_width",
+              "opening_height",
+              "opening_sill",
+              "floor_area"
+            ]
+          },
+          "object_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "value": {"type": "number"},
+          "units": {"const": "m"},
+          "method": {
+            "type": "string",
+            "enum": ["observed", "fitted", "inferred", "edited"]
+          },
+          "source_capture_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "verification_state": {
+            "type": "string",
+            "enum": ["unverified", "field_verified"]
+          },
+          "uncertainty_m": {"type": "number", "minimum": 0},
+          "coverage": {"type": "number", "minimum": 0, "maximum": 1},
+          "notes": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

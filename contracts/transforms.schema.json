@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://piscan.local/contracts/transforms.schema.json",
+  "title": "piScan capture-to-project transforms (v1)",
+  "description": "Rigid transforms mapping each independent capture's native frame into the canonical project frame. Native frames may be Y-up or Z-up; project is Z-up metres.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "project_id", "units", "project_frame", "transforms"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "project_id": {"type": "string", "minLength": 1},
+    "units": {"const": "m"},
+    "project_frame": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["up", "handedness", "units"],
+      "properties": {
+        "up": {"const": "Z"},
+        "handedness": {"const": "right"},
+        "units": {"const": "m"}
+      }
+    },
+    "transforms": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "capture_id",
+          "source_format",
+          "native_frame",
+          "to_project",
+          "method",
+          "status",
+          "residual_m",
+          "created_utc"
+        ],
+        "properties": {
+          "capture_id": {"type": "string", "minLength": 1},
+          "source_format": {"type": "string", "minLength": 1},
+          "source_version": {"type": ["string", "null"]},
+          "native_frame": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["up", "handedness", "units"],
+            "properties": {
+              "up": {"type": "string", "enum": ["Y", "Z"]},
+              "handedness": {"const": "right"},
+              "units": {"const": "m"}
+            }
+          },
+          "to_project": {
+            "type": "array",
+            "minItems": 16,
+            "maxItems": 16,
+            "items": {"type": "number"}
+          },
+          "method": {"type": "string", "minLength": 1},
+          "status": {
+            "type": "string",
+            "enum": ["accepted", "proposed", "rejected", "unregistered"]
+          },
+          "residual_m": {"type": "number", "minimum": 0},
+          "control_points": {"type": "array", "items": {"type": "object"}},
+          "created_utc": {"type": "string", "format": "date-time"},
+          "notes": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    }
+  }
+}

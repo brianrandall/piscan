@@ -311,3 +311,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   flex: 1 1 100%; color: var(--bad); font-family: var(--mono);
   font-size: 10.5px; padding-left: 26px; word-break: break-word;
 }
+
+.captures-card { grid-column: 1 / -1; }
+.entry-actions { display: inline-flex; gap: 6px; align-items: center; }
+.entry-detail {
+  flex: 1 1 100%; color: var(--muted); font-size: 11.5px; line-height: 1.5;
+  padding-left: 26px;
+}
+.entry-detail strong { color: var(--text); font-family: var(--mono); font-weight: 600; }

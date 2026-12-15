@@ -552,3 +552,183 @@ def store_upload(
         sha256=digest.hexdigest(),
         size=written,
     )
+
+
+def list_captures(project_dir: str | os.PathLike[str]) -> list[dict]:
+    """Promoted/processed captures recorded in the registry (raw store)."""
+
+    directory = Path(project_dir)
+    registry = _load_registry(directory)
+    captures: list[dict] = []
+    for relative, state in sorted(registry["captures"].items()):
+        if not isinstance(state, dict) or not state.get("raw_path"):
+            continue
+        entry = dict(state)
+        entry["relative_path"] = entry.get("relative_path") or relative
+        captures.append(entry)
+    return captures
+
+
+def find_capture(
+    project_dir: str | os.PathLike[str], capture_id: str
+) -> tuple[str, dict] | None:
+    """Return the primary registry entry for *capture_id* (or duplicate entry)."""
+
+    directory = Path(project_dir)
+    registry = _load_registry(directory)
+    matches = [
+        (relative, state)
+        for relative, state in registry["captures"].items()
+        if isinstance(state, dict) and state.get("capture_id") == capture_id
+    ]
+    if not matches:
+        return None
+    matches.sort(key=lambda item: (bool(item[1].get("duplicate_of")), item[0]))
+    return matches[0]
+
+
+def update_capture_entry(
+    project_dir: str | os.PathLike[str],
+    relative_path: str,
+    **changes,
+) -> dict:
+    directory = Path(project_dir)
+    registry = _load_registry(directory)
+    entry = registry["captures"].get(relative_path)
+    if not isinstance(entry, dict):
+        raise InboxError(f"capture entry not found: {relative_path}")
+    entry.update(changes)
+    entry["updated_utc"] = _utc_now()
+    _write_registry(directory, registry)
+    return entry
+
+
+def _atomic_write_json(path: Path, document: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            json.dump(document, handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def _verify_content(path: Path, expected_sha256: str) -> None:
+    if path.is_dir():
+        actual, _size, _files = _sha256_directory(path)
+    else:
+        actual = _sha256_file(path)
+    if actual != expected_sha256:
+        raise InboxError(
+            f"content hash changed while moving {path.name}: "
+            f"expected {expected_sha256[:12]}, got {actual[:12]}"
+        )
+
+
+def promote_capture(
+    project_dir: str | os.PathLike[str],
+    capture_id: str,
+) -> dict:
+    """Move a validated inbox capture into the immutable ``raw/`` store.
+
+    The original file/directory keeps its bytes (hash re-verified after the
+    move). Duplicate-content items with the same capture ID are stored under
+    ``raw/<capture_id>/duplicates/...`` instead of being deleted. The primary
+    entry moves to ``processing``; the importer sets ``ready`` or ``failed``.
+    """
+
+    directory = Path(project_dir)
+    registry = _load_registry(directory)
+    entries = [
+        (relative, state)
+        for relative, state in registry["captures"].items()
+        if isinstance(state, dict) and state.get("capture_id") == capture_id
+    ]
+    if not entries:
+        raise InboxError(f"capture not found: {capture_id}")
+    entries.sort(key=lambda item: (bool(item[1].get("duplicate_of")), item[0]))
+    primary_relative, primary = entries[0]
+    if primary.get("status") in ("processing", "ready") and primary.get("raw_path"):
+        return primary
+    if (
+        primary.get("status") == "failed"
+        and primary.get("raw_path")
+        and (directory / primary["raw_path"]).exists()
+    ):
+        return primary
+    if primary.get("status") != "queued":
+        raise InboxError(
+            f"capture {capture_id} is {primary.get('status')}, not queued: "
+            f"{primary.get('error') or 'not importable'}"
+        )
+
+    inbox = directory / layout.INBOX_SUBDIR
+    raw_root = directory / layout.RAW_SUBDIR / capture_id
+    raw_root.mkdir(parents=True, exist_ok=True)
+    promoted: list[tuple[str, dict, str]] = []
+
+    def move_one(relative: str, state: dict, target_dir: Path) -> str:
+        existing = state.get("raw_path")
+        if existing:
+            candidate = directory / existing
+            if candidate.exists():
+                return existing
+        source = inbox / relative
+        if not source.exists():
+            raise InboxError(f"inbox item is missing: {relative}")
+        target_dir.mkdir(parents=True, exist_ok=True)
+        destination = target_dir / source.name
+        if destination.exists():
+            raise InboxError(
+                f"raw destination already exists (not overwriting): "
+                f"{destination.relative_to(directory)}"
+            )
+        os.replace(source, destination)
+        _verify_content(destination, str(state.get("sha256") or ""))
+        return destination.relative_to(directory).as_posix()
+
+    try:
+        primary_raw = move_one(primary_relative, primary, raw_root)
+        promoted.append((primary_relative, primary, primary_raw))
+        for relative, state in entries[1:]:
+            duplicate_target = (raw_root / "duplicates" / relative).parent
+            duplicate_raw = move_one(relative, state, duplicate_target)
+            promoted.append((relative, state, duplicate_raw))
+    except BaseException as exc:
+        # Best effort: put anything already moved back into the inbox.
+        for relative, state, raw_path in reversed(promoted):
+            source = inbox / relative
+            destination = directory / raw_path
+            if destination.exists() and not source.exists():
+                source.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    os.replace(destination, source)
+                except OSError:
+                    pass
+            if state.get("raw_path"):
+                state.pop("raw_path", None)
+                state.pop("promoted_utc", None)
+        _write_registry(directory, registry)
+        if isinstance(exc, InboxError):
+            raise
+        raise InboxError(f"cannot promote {capture_id}: {exc}") from exc
+
+    now = _utc_now()
+    for relative, state, raw_path in promoted:
+        is_primary = relative == primary_relative
+        state.update(
+            {
+                "raw_path": raw_path,
+                "inbox_path": relative,
+                "promoted_utc": now,
+                "status": "processing" if is_primary else "duplicate",
+                "updated_utc": now,
+            }
+        )
+    _write_registry(directory, registry)
+    return primary

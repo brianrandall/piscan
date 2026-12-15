@@ -76,7 +76,7 @@
                   3D model
                 </button>
                 <button id="modePlan" class="mode-tab" type="button" role="tab" aria-selected="false">
-                  2D site plan
+                  2D plan
                 </button>
               </div>
               <div class="viewer-info">
@@ -84,12 +84,7 @@
               </div>
               <div class="viewer-actions">
                 <span id="viewState" class="badge unset" hidden></span>
-                <div id="modelTools" class="model-tools" hidden>
-                  <label class="check-inline"><input type="checkbox" data-model-layer="Ground" checked /><span>Ground</span></label>
-                  <label class="check-inline"><input type="checkbox" data-model-layer="Canopy" checked /><span>Canopy</span></label>
-                  <label class="check-inline"><input type="checkbox" data-model-layer="Trunks" checked /><span>Trunks</span></label>
-                  <label class="check-inline"><input type="checkbox" data-model-layer="Structures" /><span>Structures</span></label>
-                </div>
+                <div id="modelTools" class="model-tools" hidden></div>
                 <label id="planDimsLabel" class="check-inline" hidden>
                   <input id="planDims" type="checkbox" checked />
                   <span>Trunk dimensions</span>
@@ -160,6 +155,14 @@
                 </table>
               </div>
               <p id="noSessions" class="empty" hidden>No scans in this project yet.</p>
+            </section>
+
+            <section class="card captures-card">
+              <div class="card-head">
+                <h3>Captures</h3>
+                <span id="capturesCount" class="pill">0</span>
+              </div>
+              <div id="capturesBody"></div>
             </section>
 
             <section class="card site-card">

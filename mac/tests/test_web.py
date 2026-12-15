@@ -388,3 +388,64 @@ def test_inbox_upload_and_scan_endpoints(live_server) -> None:
         OPENER.open(bad_name, timeout=5)
     assert error.value.code == 400
     assert "invalid filename" in json.loads(error.value.read())["error"]
+
+
+def test_capture_import_and_model_endpoints(live_server) -> None:
+    from house_fixture import make_house_zip
+
+    url, root = live_server
+    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+    inbox = root / "projects" / folder / "inbox" / "other" / "interior.zip"
+    inbox.write_bytes(make_house_zip())
+
+    status, scanned = _post_json(f"{url}/api/projects/{folder}/inbox/scan", {})
+    assert status == 200
+    entry = next(e for e in scanned["inbox"] if e["name"] == "other/interior.zip")
+    assert entry["status"] == "queued"
+    assert entry["detected_format"] == "house-capture"
+    capture_id = entry["capture_id"]
+
+    request = Request(
+        f"{url}/api/projects/{folder}/captures/{capture_id}/import",
+        data=b"",
+        method="POST",
+    )
+    with OPENER.open(request, timeout=5) as response:
+        assert response.status == 200
+        imported = json.loads(response.read())
+    assert imported["status"] == "ready"
+    assert imported["rooms"][0]["wall_count"] == 4
+    assert imported["rooms"][0]["opening_count"] == 2
+
+    status, headers, body = _get(f"{url}/api/projects/{folder}/model")
+    assert status == 200
+    scene = json.loads(body)
+    assert scene["schema_version"] == 1
+    assert scene["scan_type"] == "interior"
+    assert len(scene["objects"]) == 8
+
+    detail = json.loads(_get(f"{url}/api/projects/{folder}")[2])
+    assert detail["model"]["scene"] is True
+    assert detail["model"]["counts"] == {"floor": 1, "wall": 4, "opening": 2, "object": 1}
+    assert detail["model"]["transforms"] is True
+    assert detail["model"]["measurements_count"] >= 8
+    assert len(detail["captures"]) == 1
+    assert detail["captures"][0]["status"] == "ready"
+    assert all(entry["name"] != "other/interior.zip" for entry in detail["inbox"])
+
+    # Import is idempotent / reports unchanged, and unknown capture is 404.
+    request = Request(
+        f"{url}/api/projects/{folder}/captures/{capture_id}/import",
+        data=b"",
+        method="POST",
+    )
+    with OPENER.open(request, timeout=5) as response:
+        assert json.loads(response.read())["status"] == "unchanged"
+    missing = Request(
+        f"{url}/api/projects/{folder}/captures/cap_000000000000/import",
+        data=b"",
+        method="POST",
+    )
+    with pytest.raises(HTTPError) as error:
+        OPENER.open(missing, timeout=5)
+    assert error.value.code == 404

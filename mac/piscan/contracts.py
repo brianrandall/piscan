@@ -20,6 +20,9 @@ SCHEMA_FILES = {
     "metadata": "metadata.schema.json",
     "project": "project.schema.json",
     "site_geometry": "site-geometry.schema.json",
+    "scene": "scene.schema.json",
+    "transforms": "transforms.schema.json",
+    "measurements": "measurements.schema.json",
     # The Pi-side catalog schema, superseded by `project` on the Mac. Kept so
     # older snapshots still validate.
     "site": "site.schema.json",

@@ -291,6 +291,7 @@ function renderProject(project) {
   );
 
   renderSessions(project);
+  renderCaptures(project);
   renderSite(project);
   renderInbox(project);
   renderExports(project);
@@ -363,7 +364,9 @@ function renderSite(project) {
       h(
         "p",
         "empty",
-        "No site.json yet. Run `piscan site build` for an exterior project; interior projects will use their own model path.",
+        project.model && project.model.scene
+          ? "Interior project — canonical geometry lives in model/scene.json; see Captures and the 3D model tab."
+          : "No site.json yet. Run `piscan site build` for an exterior project; interior projects use model/scene.json.",
       ),
     );
     return;
@@ -505,6 +508,20 @@ function renderInbox(project) {
       nameNode.title = entry.name;
       item.append(nameNode);
       item.append(h("span", "entry-status", ""), badge(status, inboxBadgeKind(status)));
+      if (
+        status === "queued" &&
+        entry.detected_format === "house-capture" &&
+        entry.capture_id
+      ) {
+        const actions = h("span", "entry-actions");
+        const importButton = h("button", "primary", "Import");
+        importButton.type = "button";
+        importButton.addEventListener("click", () =>
+          importCapture(entry.capture_id, entry.name),
+        );
+        actions.append(importButton);
+        item.append(actions);
+      }
       const meta = [];
       if (entry.kind === "folder") meta.push(`${entry.files ?? 0} files`);
       if (entry.detected_format) {
@@ -617,6 +634,129 @@ async function scanInboxDropped() {
   }
 }
 
+function captureBadgeKind(status) {
+  if (status === "ready") return "ok";
+  if (status === "processing" || status === "queued") return "warn";
+  if (status === "failed") return "bad";
+  if (status === "duplicate") return "info";
+  return "unset";
+}
+
+function renderCaptures(project) {
+  const body = $("capturesBody");
+  clear(body);
+  const captures = Array.isArray(project.captures) ? project.captures : [];
+  $("capturesCount").textContent = String(captures.length);
+  if (!captures.length) {
+    body.append(
+      h(
+        "p",
+        "empty",
+        "No promoted captures yet. Import a queued bundle from the Inbox card to store its raw data and build the canonical model.",
+      ),
+    );
+    return;
+  }
+  const list = h("ul", "entries");
+  for (const capture of captures) {
+    const item = h("li");
+    const status = capture.status || "unset";
+    item.title = capture.error || capture.raw_path || "";
+    item.append(h("span", "entry-icon", "◆"));
+    const name = h(
+      "span",
+      "entry-name",
+      `${capture.capture_id} · ${capture.detected_format || capture.source || "capture"}${capture.detected_version ? ` ${capture.detected_version}` : ""}`,
+    );
+    name.title = capture.sha256 || "";
+    item.append(name);
+    item.append(h("span", "entry-status", ""), badge(status, captureBadgeKind(status)));
+    const meta = [];
+    if (capture.source) meta.push(capture.source);
+    if (capture.model_revision) meta.push(`model rev ${capture.model_revision}`);
+    if (capture.raw_path) meta.push(capture.raw_path);
+    meta.push(elapsed(capture.imported_utc || capture.promoted_utc || capture.registered_utc));
+    item.append(h("span", "entry-meta", meta.join(" · ")));
+
+    const detail = h("div", "entry-detail");
+    const rooms = Array.isArray(capture.imported_rooms) ? capture.imported_rooms : [];
+    if (rooms.length) {
+      for (const room of rooms) {
+        const line = h("div");
+        line.append(document.createTextNode("Room "));
+        line.append(h("strong", "", room.name || room.id));
+        line.append(
+          document.createTextNode(
+            ` · ${room.wall_count ?? 0} walls · ${room.opening_count ?? 0} openings · ${room.object_count ?? 0} objects${
+              Number.isFinite(room.floor_area_m2)
+                ? ` · floor ${sqFeet(room.floor_area_m2)}`
+                : ""
+            }`,
+          ),
+        );
+        detail.append(line);
+      }
+    }
+    if (capture.assets && typeof capture.assets === "object") {
+      const a = capture.assets;
+      const bits = [`${a.files ?? 0} files`];
+      if (a.photos) bits.push(`${a.photos} photos`);
+      if (a.depth_frames) bits.push(`${a.depth_frames} depth frames`);
+      if (Array.isArray(a.meshes) && a.meshes.length) bits.push(`${a.meshes.length} mesh(es)`);
+      if (Array.isArray(a.roomplan_json) && a.roomplan_json.length) bits.push(a.roomplan_json.join(", "));
+      detail.append(h("div", "", `Assets: ${bits.join(" · ")}`));
+    }
+    if (Array.isArray(capture.unplaced_room_files) && capture.unplaced_room_files.length) {
+      detail.append(
+        h(
+          "div",
+          "",
+          `Not placed yet (single-room import): ${capture.unplaced_room_files.join(", ")}`,
+        ),
+      );
+    }
+    if (capture.error) detail.append(h("div", "entry-error", capture.error));
+    if (detail.childNodes.length) item.append(detail);
+    list.append(item);
+  }
+  body.append(list);
+}
+
+function sqFeet(metresSquared) {
+  const number = Number(metresSquared);
+  if (!Number.isFinite(number)) return "—";
+  return `${(number * 10.763910416709722).toFixed(1)} ft²`;
+}
+
+async function importCapture(captureId, label) {
+  if (!state.detail) return;
+  try {
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(state.detail.folder)}/captures/${encodeURIComponent(captureId)}/import`,
+      { method: "POST" },
+    );
+    const text = await response.text();
+    let result = null;
+    try {
+      result = text ? JSON.parse(text) : null;
+    } catch {
+      result = { error: text.slice(0, 200) };
+    }
+    if (!response.ok) {
+      throw new Error((result && result.error) || `HTTP ${response.status}`);
+    }
+    await refreshDetailCards();
+    const rooms = Array.isArray(result.rooms) ? result.rooms.length : 0;
+    toast(
+      `Imported ${label || captureId}: ${rooms} room${rooms === 1 ? "" : "s"}, model revision ${result.model_revision ?? "?"}${result.status === "unchanged" ? " (unchanged)" : ""}.`,
+    );
+    await setViewMode("model");
+  } catch (error) {
+    toast(`import failed: ${error.message}`);
+    await refreshDetailCards().catch(() => {});
+  }
+}
+
 function renderExports(project) {
   const body = $("exportsBody");
   clear(body);
@@ -684,7 +824,7 @@ function applyModeUi() {
   $("viewerHint").textContent = plan
     ? "2D section plan derived from site.json · +Y up · imperial to 1/16 in · measured slices or interpolated between them; no extrapolation"
     : model
-      ? "3D geometry from site.glb (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset"
+      ? "3D geometry (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset"
       : "raw point preview (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
 }
 
@@ -711,7 +851,9 @@ async function loadPlan(project) {
     state.planFolder = null;
     state.planDoc = null;
     showPlanMessage(
-      "No site.json in this project yet — build the exterior site model first.",
+      project.model && project.model.scene
+        ? "Interior 2D floor plan view is next — the canonical scene is available in the 3D model tab."
+        : "No 2D plan in this project yet — build an exterior site model or import an interior capture.",
     );
     return;
   }
@@ -1602,6 +1744,300 @@ function renderPlan() {
   stateNode.hidden = false;
 }
 
+const MODEL_COLORS = {
+  Ground: { color: 0x8f8a66, opacity: 1.0 },
+  Canopy: { color: 0x5fa269, opacity: 0.5 },
+  Trunks: { color: 0x8b6a4c, opacity: 1.0 },
+  Structures: { color: 0x9a8bd6, opacity: 1.0 },
+};
+
+function modelMaterial(name) {
+  const spec = MODEL_COLORS[name] || { color: 0x9aa7b8, opacity: 1.0 };
+  const transparent = spec.opacity < 1;
+  return new THREE.MeshStandardMaterial({
+    color: spec.color,
+    roughness: 0.9,
+    metalness: 0,
+    transparent,
+    opacity: spec.opacity,
+    depthWrite: !transparent,
+    side: THREE.DoubleSide,
+  });
+}
+
+function configureModelLayers(names, defaults = {}) {
+  const container = $("modelTools");
+  clear(container);
+  for (const name of names) {
+    const label = h("label", "check-inline");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = defaults[name] !== undefined ? Boolean(defaults[name]) : true;
+    input.addEventListener("change", () => {
+      if (state.viewMode !== "model") return;
+      for (const mesh of state.modelLayers.get(name) || []) {
+        mesh.visible = input.checked;
+      }
+    });
+    label.append(input, h("span", "", name));
+    container.append(label);
+    for (const mesh of state.modelLayers.get(name) || []) {
+      mesh.visible = input.checked;
+    }
+  }
+}
+
+function showModelMessage(message) {
+  viewer.setEmpty();
+  const node = $("viewerMessage");
+  node.textContent = message;
+  node.hidden = false;
+  $("viewInfo").textContent = message;
+  $("viewState").hidden = true;
+  $("resetView").disabled = true;
+  $("modelTools").hidden = true;
+}
+
+function quadGeometry(points) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      points.flatMap((point) => [point[0], point[1], point[2]]),
+      3,
+    ),
+  );
+  geometry.setIndex([0, 1, 2, 0, 2, 3]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+function buildInteriorModel(scene) {
+  const root = new THREE.Group();
+  const layers = new Map();
+  const addLayer = (name, mesh) => {
+    root.add(mesh);
+    if (!layers.has(name)) layers.set(name, []);
+    layers.get(name).push(mesh);
+  };
+  const order = { floor: 0, wall: 1, opening: 2, object: 3 };
+  const objects = Array.isArray(scene.objects) ? [...scene.objects] : [];
+  objects.sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9));
+  const wallMap = new Map();
+  for (const object of objects) {
+    if (!object || typeof object !== "object" || !object.geometry) continue;
+    const geometry = object.geometry;
+    if (object.type === "floor") {
+      const points = Array.isArray(geometry.points) ? geometry.points : [];
+      if (points.length < 3) continue;
+      const shape = new THREE.Shape(
+        points.map((point) => new THREE.Vector2(Number(point[0]), Number(point[1]))),
+      );
+      const mesh = new THREE.Mesh(
+        new THREE.ShapeGeometry(shape),
+        new THREE.MeshStandardMaterial({
+          color: object.geometry_method === "inferred" ? 0x766a58 : 0x9a8a6f,
+          roughness: 0.95,
+          metalness: 0,
+          side: THREE.DoubleSide,
+        }),
+      );
+      mesh.position.z =
+        points.reduce((sum, point) => sum + (Number(point[2]) || 0), 0) / points.length;
+      addLayer("Floors", mesh);
+    } else if (object.type === "wall") {
+      const start = geometry.start || [0, 0];
+      const end = geometry.end || [0, 0];
+      const base = Number(geometry.base_z) || 0;
+      const height = Number(geometry.height_m) || 2.5;
+      const mesh = new THREE.Mesh(
+        quadGeometry([
+          [start[0], start[1], base],
+          [end[0], end[1], base],
+          [end[0], end[1], base + height],
+          [start[0], start[1], base + height],
+        ]),
+        new THREE.MeshStandardMaterial({
+          color: 0xd9d4c7,
+          roughness: 0.9,
+          metalness: 0,
+          side: THREE.DoubleSide,
+        }),
+      );
+      wallMap.set(object.id, { geometry, mesh });
+      addLayer("Walls", mesh);
+    } else if (object.type === "opening") {
+      const wall = wallMap.get(geometry.wall_id);
+      if (!wall) continue;
+      const start = wall.geometry.start || [0, 0];
+      const end = wall.geometry.end || [0, 0];
+      const dx = Number(end[0]) - Number(start[0]);
+      const dy = Number(end[1]) - Number(start[1]);
+      const length = Math.hypot(dx, dy) || 1;
+      const ux = dx / length;
+      const uy = dy / length;
+      const inward = wall.geometry.inward_normal || [-uy, ux, 0];
+      const normalNorm = Math.hypot(inward[0], inward[1]) || 1;
+      const nx = (Number(inward[0]) / normalNorm) * 0.008;
+      const ny = (Number(inward[1]) / normalNorm) * 0.008;
+      const offset = Number(geometry.offset_m) || 0;
+      const width = Number(geometry.width_m) || 0.8;
+      const height = Number(geometry.height_m) || 2.0;
+      const sill = Number(geometry.sill_m) || 0;
+      const cx = Number(start[0]) + ux * offset + nx;
+      const cy = Number(start[1]) + uy * offset + ny;
+      const colors = {
+        door: [0xd79a5d, 0.85],
+        window: [0x61c4e8, 0.55],
+        opening: [0xa3b0c2, 0.35],
+      };
+      const [color, opacity] = colors[geometry.kind] || colors.opening;
+      const hw = width / 2;
+      const mesh = new THREE.Mesh(
+        quadGeometry([
+          [cx - ux * hw, cy - uy * hw, sill],
+          [cx + ux * hw, cy + uy * hw, sill],
+          [cx + ux * hw, cy + uy * hw, sill + height],
+          [cx - ux * hw, cy - uy * hw, sill + height],
+        ]),
+        new THREE.MeshStandardMaterial({
+          color,
+          roughness: 0.8,
+          metalness: 0,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      addLayer("Openings", mesh);
+    } else if (object.type === "object") {
+      const center = geometry.center || [0, 0, 0];
+      const size = geometry.size || [0.5, 0.5, 0.5];
+      const forward = geometry.forward || [0, 1];
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(Number(size[0]) || 0.1, Number(size[2]) || 0.1, Number(size[1]) || 0.1),
+        new THREE.MeshStandardMaterial({
+          color: 0xb18cff,
+          roughness: 0.8,
+          metalness: 0,
+        }),
+      );
+      mesh.position.set(Number(center[0]) || 0, Number(center[1]) || 0, Number(center[2]) || 0);
+      mesh.rotation.z = Math.atan2(-Number(forward[0]) || 0, Number(forward[1]) || 1);
+      addLayer("Objects", mesh);
+    }
+  }
+  const orderedLayers = new Map();
+  for (const name of ["Floors", "Walls", "Openings", "Objects"]) {
+    if (layers.has(name)) orderedLayers.set(name, layers.get(name));
+  }
+  return { root, layers: orderedLayers };
+}
+
+async function loadInteriorModel(project) {
+  try {
+    const scene = await api(`/api/projects/${encodeURIComponent(project.folder)}/model`);
+    const built = buildInteriorModel(scene);
+    state.modelFolder = project.folder;
+    state.modelLayers = built.layers;
+    configureModelLayers([...built.layers.keys()]);
+    viewer.setModel(built.root, { pitch: 0.95, distFactor: 1.45 });
+    viewer.setSectionPlane(0, false);
+    $("viewerHint").textContent =
+      "Canonical interior model from model/scene.json (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
+    $("viewerMessage").hidden = true;
+    $("modelTools").hidden = false;
+    $("resetView").disabled = false;
+    const stateNode = $("viewState");
+    stateNode.className = "badge info";
+    stateNode.textContent = "model/scene.json";
+    stateNode.hidden = false;
+    const objects = Array.isArray(scene.objects) ? scene.objects : [];
+    const counts = { wall: 0, opening: 0, object: 0 };
+    for (const object of objects) {
+      if (object && object.type in counts) counts[object.type] += 1;
+    }
+    const rooms = Array.isArray(scene.rooms) ? scene.rooms.length : 0;
+    $("viewInfo").textContent = `Interior model · rev ${scene.model_revision ?? "?"} · ${rooms} room${rooms === 1 ? "" : "s"} · ${counts.wall} walls · ${counts.opening} openings · ${counts.object} furniture · Three.js`;
+  } catch (error) {
+    showModelMessage(`cannot load model/scene.json: ${error.message}`);
+  }
+}
+
+async function loadModel(project) {
+  viewer.setEmpty();
+  $("viewerMessage").hidden = true;
+  $("resetView").disabled = true;
+  $("viewInfo").textContent = "loading 3D model…";
+  $("viewState").hidden = true;
+  state.modelFolder = null;
+  state.modelLayers = new Map();
+  if (project.model && project.model.scene) {
+    await loadInteriorModel(project);
+    return;
+  }
+  if (!project.site) {
+    showModelMessage(
+      "No 3D model in this project yet — it needs a built site.json/site.glb, or import a queued HouseCapture bundle from the Inbox.",
+    );
+    return;
+  }
+  if (!project.site.glb) {
+    showModelMessage(
+      "site.json exists but site.glb is missing — rebuild the site model.",
+    );
+    return;
+  }
+  try {
+    const loader = new GLTFLoader();
+    const gltf = await loader.loadAsync(
+      `/api/projects/${encodeURIComponent(project.folder)}/site.glb`,
+    );
+    const root = gltf.scene;
+    // site.glb follows glTF Y-up; this viewer's camera is Z-up.
+    root.rotation.x = Math.PI / 2;
+    root.updateMatrixWorld(true);
+    const layers = new Map();
+    let meshCount = 0;
+    root.traverse((object) => {
+      if (!object.isMesh) return;
+      meshCount += 1;
+      object.frustumCulled = false;
+      const rawName = String(object.name || object.parent?.name || "Mesh");
+      const canonical =
+        ["Ground", "Canopy", "Trunks", "Structures"].find((name) =>
+          rawName.toLowerCase().includes(name.toLowerCase()),
+        ) || rawName;
+      if (Array.isArray(object.material)) {
+        for (const material of object.material) material.dispose?.();
+      } else {
+        object.material?.dispose?.();
+      }
+      object.material = modelMaterial(canonical);
+      if (!layers.has(canonical)) layers.set(canonical, []);
+      layers.get(canonical).push(object);
+    });
+    state.modelFolder = project.folder;
+    state.modelLayers = layers;
+    configureModelLayers([...layers.keys()], { Structures: false });
+    viewer.setModel(root);
+    viewer.setSectionPlane(state.section.z ?? 0, $("sectionClip3d").checked);
+    $("viewerHint").textContent =
+      "3D site model from site.glb (Three.js) · drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset";
+    $("viewerMessage").hidden = true;
+    $("modelTools").hidden = false;
+    $("resetView").disabled = false;
+    const stateNode = $("viewState");
+    stateNode.className = "badge info";
+    stateNode.textContent = "from site.glb";
+    stateNode.hidden = false;
+    $("viewInfo").textContent = `3D model · ${meshCount} mesh${meshCount === 1 ? "" : "es"} · Three.js`;
+  } catch (error) {
+    showModelMessage(`cannot load site.glb: ${error.message}`);
+  }
+}
+
 function buildSectionExport() {
   const project = state.detail;
   const doc = state.planDoc;
@@ -2310,7 +2746,7 @@ function createViewer(canvas) {
       home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
       reset();
     },
-    setModel(root) {
+    setModel(root, options = {}) {
       disposePoints();
       disposeModel();
       model = root;
@@ -2318,16 +2754,18 @@ function createViewer(canvas) {
       model.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(model);
       modelBox = box.isEmpty() ? null : box.clone();
+      const pitch = Number.isFinite(options.pitch) ? options.pitch : 0.45;
+      const distFactor = Number.isFinite(options.distFactor) ? options.distFactor : 1.6;
       if (box.isEmpty()) {
-        home = { yaw: -0.7, pitch: 0.45, dist: 2.4, target: [0, 0, 0] };
+        home = { yaw: -0.7, pitch, dist: 2.4, target: [0, 0, 0] };
       } else {
         const center = box.getCenter(new THREE.Vector3());
         const size = box.getSize(new THREE.Vector3());
         const radius = Math.max(size.length() / 2, 0.5);
         home = {
           yaw: -0.7,
-          pitch: 0.45,
-          dist: radius * 1.6,
+          pitch,
+          dist: radius * distFactor,
           target: [center.x, center.y, center.z],
         };
       }
@@ -2401,13 +2839,6 @@ $("planDims").addEventListener("change", () => {
 $("planPlanes").addEventListener("change", () => {
   if (state.viewMode === "plan" && state.planDoc) renderPlan();
 });
-for (const input of document.querySelectorAll("[data-model-layer]")) {
-  input.addEventListener("change", () => {
-    if (state.viewMode !== "model" || !state.modelFolder) return;
-    const meshes = state.modelLayers.get(input.dataset.modelLayer) || [];
-    for (const mesh of meshes) mesh.visible = input.checked;
-  });
-}
 
 $("frameSlider").addEventListener("input", () => {
   const slider = $("frameSlider");
