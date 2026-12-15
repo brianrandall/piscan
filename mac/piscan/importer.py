@@ -251,6 +251,7 @@ def import_session(
         )
 
     destination.parent.mkdir(parents=True, exist_ok=True)
+    layout.ensure_inbox(project_dir)
     os.replace(staging, destination)
     return ImportResult(
         status="imported",

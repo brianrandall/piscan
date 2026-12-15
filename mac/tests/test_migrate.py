@@ -81,6 +81,7 @@ def test_creates_a_project_when_there_was_no_site_yet(tmp_path: Path) -> None:
     assert report.ok
     project_dir = root / "projects" / f"fresh_scan--{FIXTURE_SITE_ID[:8]}"
     assert (project_dir / "scans" / session.name).is_dir()
+    assert (project_dir / "inbox").is_dir()
     assert report.projects == [str(project_dir)]
 
 

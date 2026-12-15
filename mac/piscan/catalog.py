@@ -109,6 +109,81 @@ def _existing_catalogs(data_root: Path) -> dict[str, tuple[Path, dict]]:
     return catalogs
 
 
+class ProjectTypeError(RuntimeError):
+    pass
+
+
+def set_project_type(
+    data_root: str | os.PathLike[str],
+    project: str,
+    scan_type: str,
+    *,
+    contracts_root: str | os.PathLike[str] | None = None,
+) -> CatalogResult:
+    """Set a project's site type on the Mac-owned catalog.
+
+    New scans record their type inside sealed session metadata; projects made
+    before that field existed (the indoor demo captures, for example) can be
+    classified here without rewriting any sealed capture file. Refuses when a
+    session already states a different type.
+    """
+
+    if scan_type not in ("exterior", "interior"):
+        raise ProjectTypeError("type must be 'exterior' or 'interior'")
+    root = Path(data_root).expanduser().resolve()
+    needle = project.strip()
+    slug = slugify(needle)
+    matches = [
+        directory
+        for directory in layout.iter_project_dirs(root)
+        if needle in directory.name or (slug and slug in directory.name)
+    ]
+    if not matches:
+        raise ProjectTypeError(f"no project matching {project!r}")
+    if len(matches) > 1:
+        raise ProjectTypeError(
+            "project name is ambiguous: " + ", ".join(item.name for item in matches)
+        )
+    project_dir = matches[0]
+    document = _read_json(project_dir / CATALOG_NAME)
+    if document is None:
+        raise ProjectTypeError(f"{project_dir.name}: no readable project.json")
+
+    for row in _scan_rows(root, contracts_root):
+        if row["_site_id"] == document.get("site_id") and row.get("scan_type"):
+            if row["scan_type"] != scan_type:
+                raise ProjectTypeError(
+                    f"session {row['session_id']} already records scan_type="
+                    f"{row['scan_type']!r}; the project cannot be set to "
+                    f"{scan_type!r}"
+                )
+
+    if document.get("scan_type") == scan_type:
+        layout.ensure_inbox(project_dir)
+        return CatalogResult(
+            site_id=document["site_id"],
+            project_dir=project_dir,
+            revision=int(document.get("revision", 0)),
+            changed=False,
+            session_count=len(document.get("sessions", [])),
+        )
+
+    document["scan_type"] = scan_type
+    document["revision"] = int(document.get("revision", 0)) + 1
+    errors = contracts.validate(SCHEMA, document, contracts_root)
+    if errors:
+        raise ProjectTypeError("project.json would be invalid: " + "; ".join(errors))
+    layout.ensure_inbox(project_dir)
+    _atomic_write(project_dir / CATALOG_NAME, document)
+    return CatalogResult(
+        site_id=document["site_id"],
+        project_dir=project_dir,
+        revision=document["revision"],
+        changed=True,
+        session_count=len(document.get("sessions", [])),
+    )
+
+
 def build_catalogs(
     data_root: str | os.PathLike[str],
     *,
@@ -203,9 +278,12 @@ def build_catalogs(
                     "generated project.json is invalid: " + "; ".join(errors)
                 )
             if write:
+                layout.ensure_inbox(project_dir)
                 _atomic_write(project_dir / CATALOG_NAME, document)
         else:
             document["revision"] = revision
+            if write:
+                layout.ensure_inbox(project_dir)
 
         results.append(
             CatalogResult(

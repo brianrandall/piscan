@@ -44,3 +44,26 @@ def test_import_reports_usage_error(tmp_path, capsys) -> None:
         main(["import", "--data-root", str(tmp_path / "data")])
     assert excinfo.value.code == 2
     assert "required" in capsys.readouterr().err
+
+
+def test_catalog_set_type_via_cli(tmp_path, session_dir, capsys) -> None:
+    data_root = tmp_path / "data"
+    assert main(["import", "--data-root", str(data_root), "--session", str(session_dir)]) == 0
+    assert main(["catalog", "--data-root", str(data_root)]) == 0
+    capsys.readouterr()
+
+    assert (
+        main(
+            [
+                "catalog",
+                "--data-root",
+                str(data_root),
+                "--set-type",
+                "synthetic=interior",
+            ]
+        )
+        == 0
+    )
+    assert "scan_type=interior" in capsys.readouterr().out
+    project_files = list((data_root / "projects").glob("*/project.json"))
+    assert json.loads(project_files[0].read_text(encoding="utf-8"))["scan_type"] == "interior"

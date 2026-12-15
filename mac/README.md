@@ -35,7 +35,8 @@ project in its own folder with its scans inside:
     avi_redwood_hillside--456a74d0/
       project.json                    membership, revision, anchor
       scans/avi_redwood_hillside--456a74d0/
-      exports/                        future .skp / .glb
+      exports/                        exported .skp / .glb / index.json
+      inbox/                          dropped capture exports awaiting ingest
   .incoming/    transient rsync staging
   .quarantine/  failed imports with REPORT.txt
 ```
@@ -78,6 +79,7 @@ piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --project <project> --vo
 
 # Derive project catalogs (project.json) from imported scans
 piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app [--check]
+piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app --set-type PROJECT=interior
 
 # One-time: move a flat scans/ + sites/ data root into projects/
 piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app --dry-run

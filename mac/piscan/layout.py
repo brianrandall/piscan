@@ -9,7 +9,8 @@ One project per site::
           scans/
             avi_redwood_hillside--456a74d0/   one session (manifest-sealed)
             avi_redwood_hillside_south--9f2c1a01/
-          exports/                      future .skp / .glb (not written yet)
+          exports/                      exported .skp / .glb / index.json
+          inbox/                        dropped capture bundles awaiting ingest
       .incoming/    transient rsync staging
       .quarantine/  failed imports, with REPORT.txt
 
@@ -31,6 +32,7 @@ from .paths import slugify
 PROJECTS_DIR = "projects"
 SCANS_SUBDIR = "scans"
 EXPORTS_SUBDIR = "exports"
+INBOX_SUBDIR = "inbox"
 PROJECT_FILE = "project.json"
 
 
@@ -40,6 +42,19 @@ def projects_root(data_root: str | os.PathLike[str]) -> Path:
 
 def project_dir_name(name: str, site_id: str) -> str:
     return f"{slugify(name)}--{site_id[:8]}"
+
+
+def ensure_inbox(project_dir: str | os.PathLike[str]) -> Path:
+    """Create and return the project's inbox folder.
+
+    The inbox is the drop point for capture exports that are not piScan
+    sessions (an iPad room ZIP, a point-cloud export, or any other raw input).
+    Files placed there are left untouched until an importer understands them.
+    """
+
+    inbox = Path(project_dir) / INBOX_SUBDIR
+    inbox.mkdir(parents=True, exist_ok=True)
+    return inbox
 
 
 def session_folder_name(name: str, session_id: str) -> str:

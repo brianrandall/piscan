@@ -208,6 +208,9 @@ def migrate_layout(
     if dry_run:
         return report
 
+    for project in report.projects:
+        layout.ensure_inbox(project)
+
     for _source, destination in report.moved:
         check = verify_session(destination, contracts_root=contracts_root)
         if check.ok:

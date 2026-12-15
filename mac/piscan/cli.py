@@ -523,6 +523,42 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
 
 
 def _cmd_catalog(args: argparse.Namespace) -> int:
+    if getattr(args, "set_type", None):
+        from .catalog import set_project_type
+
+        raw = args.set_type
+        if "=" not in raw:
+            print("ERROR --set-type expects PROJECT=TYPE", file=sys.stderr)
+            return 2
+        project, scan_type = (part.strip() for part in raw.split("=", 1))
+        try:
+            result = set_project_type(
+                args.data_root, project, scan_type, contracts_root=args.contracts
+            )
+        except (ValueError, OSError, RuntimeError) as exc:
+            print(f"ERROR {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(
+                json.dumps(
+                    {
+                        "site_id": result.site_id,
+                        "project_dir": str(result.project_dir),
+                        "revision": result.revision,
+                        "changed": result.changed,
+                        "scan_type": scan_type,
+                    },
+                    indent=2,
+                )
+            )
+        else:
+            state = "updated" if result.changed else "unchanged"
+            print(
+                f"{state:9s} {result.project_dir.name}  scan_type={scan_type}  "
+                f"revision={result.revision}"
+            )
+        return 0
+
     try:
         results = build_catalogs(
             args.data_root, contracts_root=args.contracts, write=not args.check
@@ -850,6 +886,11 @@ def build_parser() -> argparse.ArgumentParser:
     catalog.add_argument("--contracts", type=Path, help="path to contracts/ (default: repo)")
     catalog.add_argument(
         "--check", action="store_true", help="report drift without writing"
+    )
+    catalog.add_argument(
+        "--set-type",
+        metavar="PROJECT=TYPE",
+        help="set an existing project's site type (exterior|interior) instead of rebuilding",
     )
     catalog.add_argument("--json", action="store_true")
     catalog.set_defaults(func=_cmd_catalog)

@@ -228,6 +228,20 @@
   root daemon and no listener on the Mac.
 - Pi checkout lives at `/home/brain/Documents/piScan` (user-chosen). It has no GitHub deploy key, so source is pushed with `mac/scripts/sync-to-pi.sh` (one-way, no `--delete`, refuses a dirty Pi checkout).
 
+## Master to-do + project inbox (2026-12-15)
+
+- [x] **Tested:** `docs/TODO.md` is the master to-do list.
+- [x] **Tested:** every project folder now has an `inbox/` for dropped
+  capture exports (created by catalog/import/migrate; 15 existing projects
+  updated). It is data-only, under the git-ignored `app/` root.
+- [x] **Tested:** `piscan catalog --set-type PROJECT=exterior|interior` sets
+  the Mac-owned project type without touching sealed session metadata (refuses
+  to contradict a session that already states a type). Existing indoor demo
+  projects (`l2_sample_indoor_unitree`, `lio_map_indoor_point_lio`,
+  `lio_map_indoor_full_point_lio`) classified `interior`, so `export --mode
+  auto` now routes them to the interior/voxel path instead of exterior site
+  fitting.
+
 ## Deferred review findings (2026-12-15)
 
 - [ ] **Shelved until the L2 is attached.** A review reproduced five issues on

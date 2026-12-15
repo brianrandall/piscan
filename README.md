@@ -100,6 +100,7 @@ Early scaffold / work-in-progress, but the transfer path is now real.
   implemented.
 
 See:
+- `docs/TODO.md` (master to-do list)
 - `docs/status-mac.md`
 - `docs/status-pi.md`
 
