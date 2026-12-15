@@ -1,0 +1,259 @@
+from __future__ import annotations
+
+import json
+import threading
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, build_opener
+
+import pytest
+
+from piscan.catalog import build_catalogs
+from piscan.cli import main
+from piscan.web import create_server, list_projects, project_summary
+
+from conftest import make_session, project_scan_dir
+
+OPENER = build_opener(ProxyHandler({}))
+
+
+def site_document() -> dict:
+    return {
+        "schema_version": 1,
+        "site_id": "11223344-2222-4222-8222-222222222222",
+        "site_name": "Avi Redwood",
+        "scan_type": "exterior",
+        "units": "m",
+        "created_utc": "2026-12-15T00:00:00Z",
+        "ground": {
+            "method": "csf",
+            "grid_m": 1.0,
+            "faces": 5350,
+            "interpolated": 0.1805,
+            "z_range": [-2.6, 3.9],
+        },
+        "canopy": {"included": True, "faces": 4957, "max_z": 14.0},
+        "trees": [
+            {
+                "id": "T01",
+                "centre": [-11.422, -1.007],
+                "ground_z": -0.462,
+                "measured_top_z": 3.338,
+                "slices_measured": 9,
+                "diameter_at_base_m": 0.945,
+                "eccentricity": 1.393,
+                "platform": {"height_m": 3.0, "measured": True, "radius_m": 0.51},
+                "profile": {"bins": 16, "slices": []},
+                "notes": [],
+            }
+        ],
+        "structures": [],
+        "exports": {"glb": "site.glb", "skp": None},
+    }
+
+
+@pytest.fixture
+def web_project(tmp_path: Path) -> tuple[Path, Path]:
+    root = tmp_path / "data"
+    root.mkdir()
+    make_session(project_scan_dir(root), name="Avi Redwood")
+    result = build_catalogs(root)[0]
+    project = result.project_dir
+    (project / "site.json").write_text(json.dumps(site_document()), encoding="utf-8")
+    (project / "site.glb").write_bytes(b"glTF")
+    inbox = project / "inbox" / "3d-model-anything"
+    (inbox / "room.zip").write_bytes(b"PK\x03\x04fake")
+    (project / "inbox" / "stray.txt").write_text("hello", encoding="utf-8")
+    exports = project / "exports"
+    exports.mkdir(exist_ok=True)
+    (exports / "avi-redwood-voxel50.skp").write_bytes(b"skp-placeholder")
+    (exports / "index.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "exports": [
+                    {
+                        "session": "avi_redwood--a1b2c3d4",
+                        "file": "avi-redwood-voxel50.skp",
+                        "points": 100,
+                        "faces": 42,
+                        "voxel_m": 0.5,
+                        "bytes": 15,
+                        "created_utc": "2026-12-15T01:00:00Z",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    return root, project
+
+
+def test_project_summary_lists_everything(web_project) -> None:
+    root, project = web_project
+    projects = list_projects(root)
+    assert len(projects) == 1
+    summary = projects[0]
+    assert summary["folder"] == project.name
+    assert summary["scan_type"] is None  # fixture has no scan_type
+    assert len(summary["sessions"]) == 1
+    session = summary["sessions"][0]
+    assert session["folder"].endswith("--a1b2c3d4")
+    assert session["has_preview"] is False
+
+    inbox = {entry["name"]: entry for entry in summary["inbox"]}
+    assert inbox["3d-model-anything/room.zip"]["source"] == "3d-model-anything"
+    assert inbox["3d-model-anything/room.zip"]["bytes"] == 8
+    assert inbox["stray.txt"]["source"] == "inbox"
+
+    assert len(summary["exports"]) == 1
+    export = summary["exports"][0]
+    assert export["file"] == "avi-redwood-voxel50.skp"
+    assert export["format"] == "skp"
+    assert export["indexed"] is True
+    assert export["voxel_m"] == 0.5
+    assert export["faces"] == 42
+
+    site = summary["site"]
+    assert site["tree_count"] == 1
+    assert site["trees"][0]["id"] == "T01"
+    assert site["trees"][0]["platform_measured"] is True
+    assert site["ground"]["method"] == "csf"
+    assert site["glb"] is True
+
+
+def test_project_summary_handles_missing_optional_parts(data_root) -> None:
+    make_session(project_scan_dir(data_root), name="Avi Redwood")
+    result = build_catalogs(data_root)[0]
+
+    summary = project_summary(result.project_dir)
+
+    assert summary["site"] is None
+    assert summary["inbox"] == []
+    assert summary["exports"] == []
+    assert summary["counts"] == {
+        "sessions": 1,
+        "inbox": 0,
+        "exports": 0,
+        "has_site": False,
+    }
+
+
+@pytest.fixture
+def live_server(web_project):
+    root, _project = web_project
+    server = create_server(root, port=0, quiet=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        yield url, root
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def _get(url: str):
+    with OPENER.open(url, timeout=5) as response:
+        return response.status, response.headers, response.read()
+
+
+def test_http_server_serves_ui_and_api(live_server) -> None:
+    url, _root = live_server
+
+    status, headers, body = _get(f"{url}/")
+    assert status == 200
+    assert "text/html" in headers["Content-Type"]
+    page = body.decode("utf-8")
+    assert "piScan" in page
+    assert "/vendor/three.module.min.js" in page
+    assert "http://" not in page and "https://" not in page
+
+    status, headers, body = _get(f"{url}/app.js")
+    assert status == 200
+    assert "javascript" in headers["Content-Type"]
+    assert b"THREE" in body
+
+    status, _headers, body = _get(f"{url}/vendor/three.module.min.js")
+    assert status == 200
+    assert len(body) > 100_000
+
+    status, _headers, body = _get(f"{url}/style.css")
+    assert status == 200
+    assert b"--bg" in body
+
+    status, _headers, body = _get(f"{url}/api/health")
+    health = json.loads(body)
+    assert status == 200
+    assert health["ok"] is True
+    assert health["projects"] == 1
+
+    status, _headers, body = _get(f"{url}/api/projects")
+    payload = json.loads(body)
+    assert status == 200
+    assert payload["data_root"] == str(_root)
+    assert len(payload["projects"]) == 1
+    folder = payload["projects"][0]["folder"]
+
+    status, _headers, body = _get(f"{url}/api/projects/{folder}")
+    detail = json.loads(body)
+    assert status == 200
+    assert detail["site"]["tree_count"] == 1
+    assert detail["inbox"][0]["name"] == "3d-model-anything/room.zip"
+
+
+def test_http_errors_are_json_and_no_traversal(live_server) -> None:
+    url, _root = live_server
+
+    with pytest.raises(HTTPError) as error:
+        _get(f"{url}/api/projects/does-not-exist")
+    assert error.value.code == 404
+    assert "project not found" in json.loads(error.value.read())["error"]
+
+    session = "missing-session"
+    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+    with pytest.raises(HTTPError) as error:
+        _get(
+            f"{url}/api/projects/{folder}/sessions/{session}/points?max=10"
+        )
+    assert error.value.code == 404
+    assert "session not found" in json.loads(error.value.read())["error"]
+
+    # Real session, but the fixture stores raw/scan.bin rather than frames.bin.
+    real_session = json.loads(_get(f"{url}/api/projects/{folder}")[2])["sessions"][0][
+        "folder"
+    ]
+    with pytest.raises(HTTPError) as error:
+        _get(
+            f"{url}/api/projects/{folder}/sessions/{real_session}/points?max=10"
+        )
+    assert error.value.code == 404
+    assert "no previewable" in json.loads(error.value.read())["error"]
+
+    with pytest.raises(HTTPError) as error:
+        _get(f"{url}/%2e%2e/README.md")
+    assert error.value.code == 404
+
+
+def test_web_requests_do_not_write_the_data_root(live_server) -> None:
+    url, root = live_server
+
+    def snapshot():
+        return [
+            (str(path.relative_to(root)), path.stat().st_size, path.stat().st_mtime_ns)
+            for path in sorted(root.rglob("*"))
+            if path.is_file()
+        ]
+
+    before = snapshot()
+    for path in ("/", "/api/health", "/api/projects", "/app.js"):
+        _get(f"{url}{path}")
+    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+    _get(f"{url}/api/projects/{folder}")
+    assert snapshot() == before
+
+
+def test_serve_cli_rejects_missing_data_root(tmp_path, capsys) -> None:
+    assert main(["serve", "--data-root", str(tmp_path / "missing")]) == 2
+    assert "not a directory" in capsys.readouterr().err

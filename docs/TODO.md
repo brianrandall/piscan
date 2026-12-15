@@ -1,120 +1,206 @@
 # piScan master to-do list
 
-_Updated 2026-12-15._ This is the single running list for piScan, the Mac
-processing app, and the interior companion work. Keep it honest: mark items
-**done** only with a check (tested on real data or named fixture), and keep
-tested / simulated / untested labels in the status docs.
+_Updated 2026-12-15._ Single running list for the Pi appliance, Mac project
+backend and Mac-hosted web app. Keep it honest: mark an item **done** only with
+a check (tested on real data or a named fixture), and keep tested / simulated /
+untested labels in the status docs.
+
+## Roles (settled)
+
+- **Pi UI stays in place** as the capture appliance UI: start / stop / new scan
+  / add to existing scan. Eventually it runs on a small touchscreen attached to
+  the Pi; until a real screen exists it remains usable as a web page on the iPad.
+- **Mac web app is the ecosystem main UI** (working name piScan Studio):
+  project browser, viewer shell, 3D/2D workspaces, measurements/corrections,
+  registration review and exports. It is Mac-hosted and localhost-only by
+  default; no app hosting on the Pi. The Pi keeps its current always-on
+  cumulative preview.
+- **Capture source is not a workspace restriction.** Both Pi/L2 and 3D Model
+  Anything can supply interiors or exteriors, and overlapping coverage is
+  useful. Workspaces are Overview/combined, Exterior/site, Interior/building,
+  Registration/review, Exports — separated by workspace/object/layer, not by
+  capture device, with context-specific tools hidden elsewhere.
+- **All views and exports come from one canonical project model** (metres
+  internally, explicit axis/handedness, stable object IDs, provenance and edit
+  history). Three.js 3D, 2D plans/elevations/sections and exports are derived
+  views, not independent redraws. Preserve raw captures untouched; distinguish
+  observed / fitted / inferred / manually verified.
 
 ## Done (recent foundations)
 
-- [x] Mac data root moved to `~/Dropbox/PROJECTS/piScan/app` (git-ignored).
-- [x] Every project folder has an `inbox/` for dropped capture exports
-  (created automatically by catalog/import/migrate; existing projects updated).
+- [x] Mac data root at `~/Dropbox/PROJECTS/piScan/app` (git-ignored); local
+  reference PDFs live in git-ignored `PDF_instructions/`.
+- [x] Every project folder has `inbox/` with source subfolders
+  `piscan/`, `3d-model-anything/`, `photos/` (created by catalog/import/migrate;
+  existing Mac projects updated).
 - [x] Existing indoor demo projects (`l2_sample_indoor_unitree`,
   `lio_map_indoor_point_lio`, `lio_map_indoor_full_point_lio`) classified
-  `interior`; `piscan catalog --set-type PROJECT=TYPE` sets/backfills the
-  Mac-owned `project.json` type without touching sealed session metadata.
+  `interior`; `piscan catalog --set-type PROJECT=TYPE` backfills the Mac-owned
+  `project.json` without touching sealed session metadata.
+- [x] **Mac web app slice 1:** `piscan serve --data-root app [--port 5199]`
+  (stdlib server, binds 127.0.0.1 only); offline UI under `mac/piscan/ui/`
+  with vendored three.js 0.169.0; `GET /api/health`, `/api/projects`,
+  `/api/projects/<folder>`, session `points` preview reusing the
+  `piscan_pi.points` binary codec. UI: project list/filter, project detail
+  (sessions, site model + tree summary with measured/inferred platform flags,
+  inbox entries, exports), Three.js point-cloud preview with truthful
+  world-frame / registered / unregistered badges. Read-only; tests in
+  `mac/tests/test_web.py`, live smoke check done.
 - [x] Exterior pipeline: Pi capture (synthetic/replay verified; live L2
   untested), Mac import/catalog, Point-LIO maps, trunk profiles, CSF terrain,
   `site.json` + `site.glb`, openSkp export, Sculta framing demo.
 - [x] Interior is **not** 3D Model Anything-only: existing indoor L2 / LIO
-  demo data is classified interior, and the project `inbox/` can accept other
-  sources too (adapters to be built).
+  demo data is classified interior; the project `inbox/` accepts other sources.
 
-## Mac-hosted processing web app (single source for views and exports)
+## Proposed timeline (from the architecture handoff)
 
-Offline localhost-only web app on the Mac (no Pi hosting, no cloud). One place
-to view every project's rendered data and produce exports from the same
-approved geometry.
+Use the handoff's six phases as gates; do not rewrite working interfaces.
 
-- [ ] App skeleton: local server in `mac/` (`piscan serve` or similar), static
-  offline UI, reads the data root `app/`; localhost-only by default.
-- [ ] Project browser: list all projects (exterior/interior, sessions,
-  `inbox/` contents, exports, `site.json` status).
-- [ ] Three.js 3D project view: render each project's model/point cloud;
-  reuse or adapt existing Pi viewer code; state clearly when a cloud is
-  unposed.
-- [ ] 2D layout view: floor-plan/site plan view from the same model, with
+1. **Phase 01 · Audit + protect (largely done).** Existing Pi capture, transfer,
+   catalog, reconstruction and export audited; review findings recorded in
+   `docs/deferred-review-findings.md` (deferred until L2 attached); test
+   baseline green. Keep preserving existing Pi workflow.
+2. **Phase 02 · Project foundation (in progress).** Keep current project
+   directory as the organizing unit and extend compatibly: inbox subfolders
+   (done), source/version detection from metadata, immutable capture store /
+   capture IDs + content hashes, import status (`queued`, `validating`,
+   `processing`, `ready`, `failed`), versioned canonical model contracts
+   (`scene.json`, `transforms.json`, `measurements.json`) and stage/validate
+   before promotion. No raw data moves without an explicit compatible
+   migration.
+3. **Phase 03 · HouseCapture / 3D Model Anything importer.** Inspect actual
+   export version and license terms; reuse compatible upstream parsers;
+   drop one real room bundle into `inbox/3d-model-anything/` (or upload from
+   the web app), see rooms + source assets in the browser, reopen the project
+   without reimporting. Also keep generic inbox adapters for L2 interior and
+   other point-cloud/mesh exports — 3D Model Anything is one source, not the
+   definition of interiors.
+4. **Phase 04 · Companion viewer workspaces (slice 1 done, expand next).**
+   Project browser + Three.js viewer with layer controls, provenance and
+   registration status (read-only slice done). Next: canonical project model
+   feeding workspace views — Exterior/site 2D plan with toggleable trunk
+   dimensions, Interior/building dimensioned floor plans/elevations, room/
+   level selectors, scan overlay, measurement/correction tools with edit
+   history, save/reopen. Tree-specific controls only in exterior/site when
+   trunk geometry exists.
+5. **Phase 05 · Registration + site tools.** Reference-point registration
+   (≥3 non-collinear 3D correspondences) with manual selection/review,
+   residuals and rejection of dubious fits; shared tracking transforms for
+   same-session rooms; unregistered captures viewable but cross-capture
+   measurements invalid until accepted. Exterior trunk section tool: elevation
+   slider/entry with explicit datum, 2D slice + optional 3D clipping plane,
+   profiles/centres/taper/lean, center-to-center spacing and minimum
+   bark-to-bark clearance, exported section with datum/elevation/measurements.
+   Trunk profiles measured, not assumed cylinders; unknown when data is
+   insufficient; no default extrapolation.
+6. **Phase 06 · Exports + interoperability.** Generate SKP via openSkp,
+   printable 2D PDFs/DXF where feasible, Three.js/GLB presentation, and PyMuz
+   existing-condition geometry/measurements from the same model revision;
+   mark stale exports after edits. Verify dimensions/transforms across
+   outputs; optional private Tailscale Serve HTTPS on the Mac (no public
+   Funnel/cloud dependency).
+
+## Master checklist
+
+### Mac web app (ecosystem main UI)
+
+- [x] App skeleton: `piscan serve`, localhost-only stdlib server, static
+  offline UI, reads the data root `app/`, vendored three.js.
+- [x] Project browser: list all projects with type, sessions, inbox entries
+  by source folder, exports and `site.json` status.
+- [x] Read-only project detail: sessions table, Three.js point-cloud preview
+  of a selected session (truthful registration/world-frame state), site
+  ground/canopy/tree summary, inbox and exports lists.
+- [ ] Inbox viewer/import portal: see dropped files and upload through the
+  browser to the same inbox; ingest source bundles into project captures with
+  status/errors (Phase 02–03).
+- [ ] Workspace shell: Overview/combined, Exterior/site, Interior/building,
+  Registration/review, Exports. Layer/visibility controls, selection/inspect,
+  provenance, edit history, save/reopen.
+- [ ] 2D plan view derived from the canonical model; Exterior/site plan with
   **toggleable trunk dimensions** (diameter, measured top, platform height,
-  measured vs inferred provenance).
-- [ ] Single processing path: `export skp` and `export glb` from the same
-  reviewed/source geometry (`site.json` as source of truth); show exactly what
-  was used and its provenance. No separate refits drifting from the views.
-- [ ] Review/edit controls for the fields the app is allowed to change; keep
-  all edits in Mac-owned overlay/model data, never in sealed scans.
-- [ ] Inbox viewer/import portal: see files dropped in `project/inbox/` and
-  trigger the appropriate importer (3D Model Anything ZIP, interior models,
-  other capture exports) into that project.
+  measured vs inferred) and a trunk section elevation tool; Interior/building
+  dimensioned floor plans/elevations with room/level selection.
+- [ ] Single processing path for exports: choose scope/layers/units/detail;
+  `export skp`, `export glb`, 2D PDF/DXF, Three.js presentation and PyMuz
+  handoff all generated from the same reviewed geometry/model revision;
+  exports marked stale after edits.
+- [ ] Imperial display labels (feet/inches/fractions) without changing stored
+  metric model; plan-scale and measurement tools with snapping.
+- [ ] Optional private Mac access over Tailscale Serve HTTPS; localhost/LAN
+  only by default, no public Funnel. PWA/offline cached processed project view
+  only if useful later.
 
-## Interior scanning companion (separate app; shares conventions, not piScan code)
+### Canonical project foundation
 
-Interior sources are open: **3D Model Anything** (native iPad app, one input)
-and **L2 interior** scans (piScan capture path), plus future inbox sources.
-Wes Bos's repo is the reference/toolkit for bundle parsing and refinement, not
-the only source of interior geometry.
+- [ ] Compatible extended project storage while keeping existing
+  `projects/<slug>--<uuid8>/{project.json, scans/, exports/}` working:
+  source inbox folders (done), capture registry / immutable raw capture store,
+  processed outputs, canonical `model/scene.json`, `model/transforms.json`,
+  `model/measurements.json`, export destinations. No raw-data moves without
+  explicit migration + verification.
+- [ ] Capture metadata + content hashes + duplicate detection + import state
+  (`queued/validating/processing/ready/failed`) with actionable errors and
+  non-destructive explicit reprocessing.
+- [ ] Versioned JSON schemas + fixture tests for Project/Capture/Transform/
+  Object-surface/Measurement; stable object IDs, geometry method, quality,
+  edit history, confidence/coverage, verification state; coordinate convention
+  and explicit conversions.
+- [ ] Inbox source/version detection from metadata (not filenames); archive
+  validation (path traversal, size, structure); stage complete uploads before
+  promotion.
 
-- [ ] Conventions decision after inspecting `site.json`, openSkp and PyMuz:
-  metres internally, explicit axis conversion, stable object IDs, origin, and
-  measurement provenance. Interior schema lives in the companion unless the
-  exterior schema genuinely fits.
-- [ ] Companion skeleton (local Mac web app; data under `app/interior/` or via
-  project `inbox/`): inbox watcher + upload form writing to the same inbox;
-  originals preserved outside Git with hashes, never overwritten.
-- [ ] First supported interior ingest: 3D Model Anything single-room ZIP
-  (`house-capture/5`): preserve original RoomPlan JSON, mesh, photos, depth
-  and capture transforms; parse walls/doors/windows/openings from RoomPlan,
-  preserve original room indices and session transforms; missing optional
-  inputs flagged, not errors.
-- [ ] Editable interior geometry model with per-field provenance
-  (captured / edited / inferred).
-- [ ] Shared renderer: clean dimensioned 2D floor plan and Three.js 3D view of
-  the **same** editable geometry; scan overlay toggle; edit wall and opening
-  dimensions; dimensions clearly show capture vs edit vs inferred.
-- [ ] Exports: openSkp `.skp` and `.glb` from one reviewed interior model;
-  pass structured dimensions to PyMuz where its inputs fit.
-- [ ] Refinement workflow: use Wes's `scan-to-threejs` agent workflow against
-  the real bundle once basic import works, with matched-camera evidence.
-- [ ] Prove scale and orientation on one tape-checkable real room: compare
-  overall wall length, a door opening, ceiling height across plan, 3D view
-  and SketchUp; report actual discrepancies and scan gaps.
+### Interior sources + companion
+
+- [ ] Conventions decision after inspecting `site.json`, openSkp and PyMuz;
+  interior schema lives separately unless exterior schema genuinely fits.
+- [ ] 3D Model Anything (`house-capture/5`) single-room/session ZIP import:
+  preserve original RoomPlan JSON, mesh, photos, depth, capture transforms;
+  parse walls/doors/windows/openings, preserve original room indices and
+  session transforms; missing optional inputs flagged, not errors; verify
+  upstream format version + code MIT vs asset terms.
+- [ ] Editable interior geometry with per-field provenance
+  (captured/edited/inferred); clean dimensioned 2D plan + Three.js 3D view of
+  the same geometry; scan overlay toggle; edit wall/opening dimensions.
+- [ ] Refinement workflow: use Wes Bos's `scan-to-threejs` agent workflow on
+  the real bundle after basic import works, with matched-camera evidence.
+- [ ] Prove scale/orientation on one tape-checkable real room: wall length,
+  door opening, ceiling height across plan, 3D and SketchUp; report actual
+  discrepancies and scan gaps.
 - [ ] Two connected rooms: reuse upstream placement transforms where present;
   flag separate visits with unresolved placement for review.
-- [ ] Other interior sources: L2 interior sessions from Pi (`scan_type:
-  interior`), generic point-cloud/mesh inbox exports; same editable-model
-  handoff where they fit. Do not force interior into exterior `site.json`.
-- [ ] Handoff into master model: reviewed interior geometry can be ingested
-  into a project's master model / project browser alongside exterior site
-  data via a narrow contract.
+- [ ] Other interior sources: L2 interior sessions from Pi, generic inbox
+  point-cloud/mesh exports, same editable model handoff where they fit.
+- [ ] Narrow handoff to ingest reviewed interior geometry into the project
+  master model alongside exterior site data.
 
-## Exterior / L2 next steps
+### Exterior / L2 next steps
 
-- [ ] Repeatable Mac path from a **native Pi packet log** → offline
-  registration → site model: commit Point-LIO recipe + PCD→session converter
-  (currently only a manual Docker recipe in `docs/lio-first-run.md`).
-- [ ] Physical L2 scan field test once the sensor is connected: decode, live
-  capture, registration drift, trunk/terrain geometry, openSkp measured in
-  SketchUp.
-- [ ] Site/export consistency: explicit deterministic session selection for
-  `site build --project`; have SKP and GLB consume the same `site.json`
-  geometry, origin and tree IDs instead of separate fits.
-- [ ] Interior plane export for L2 interior scans (walls/floors as real
-  rectangles) if it complements the companion interior model.
+- [ ] Repeatable Mac path from native Pi packet log → offline registration →
+  site model: commit Point-LIO recipe + PCD→session converter (currently only
+  manual Docker recipe in `docs/lio-first-run.md`).
+- [ ] Physical L2 field test once connected: decode correctness, timestamps/IMU
+  sync, full-rate capture, registration drift, trunk/terrain geometry, openSkp
+  measured in SketchUp.
+- [ ] Site/export consistency: deterministic session selection for
+  `site build --project`; SKP and GLB consume the same `site.json` geometry,
+  origin and tree IDs instead of separate fits.
+- [ ] Interior plane export for L2 interior scans if it complements the
+  canonical interior model.
 - [ ] Platform-height scoring; tighten automatic trunk detection on a real
   bare-trunk scan (leafy park still accepts shrubs).
 - [ ] Sculta GPL boundary: external CLI only, never linked/bundled.
-- [ ] Known review bugs deferred until the L2 is attached — see
-  `docs/deferred-review-findings.md` (capture finalize failure deletes staged
-  data, pull quarantine, replay `point_frame`/`--repeat`, redwood limits and
-  measured labelling, clean-install deps). Not fixed yet; re-check before
-  fixing.
+- [ ] Deferred review bugs until L2 attached — `docs/deferred-review-findings.md`
+  (capture finalize deletes staged data, transport quarantine, replay
+  `point_frame`/`--repeat`, redwood limits/measured labels, clean-install
+  deps). Not fixed yet; re-check before fixing.
 
-## Blocked / awaiting hardware or real input
+### Blocked / awaiting real input
 
-- [ ] Real L2 sensor connected: UDP decode correctness, timestamps/IMU sync,
-  full-rate capture, Point-LIO on real data, field accuracy.
-- [ ] First real iPad room ZIP in a project `inbox/` (dissect contents before
-  finalising the interior schema) and a tape-measured room for scale proof.
-- [ ] Real redwood / bare-trunk scan for trunk-model validation.
+- [ ] Real L2 sensor connected: UDP decode, IMU/timestamp sync, full-rate
+  capture, Point-LIO on real data, field accuracy.
+- [ ] First real HouseCapture bundle in a project inbox + tape-measured room.
+- [ ] Real redwood / bare-trunk scan for trunk validation.
 
 ## Reference
 
@@ -122,3 +208,4 @@ the only source of interior geometry.
 - Review findings (deferred): `docs/deferred-review-findings.md`
 - Site document: `docs/site-json.md`; reconstruction: `docs/reconstruction.md`
 - Transfer: `docs/transfer-runbook.md`; Mac setup: `mac/README.md`
+- Local reference PDFs (git-ignored): `PDF_instructions/`

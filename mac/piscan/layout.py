@@ -11,6 +11,9 @@ One project per site::
             avi_redwood_hillside_south--9f2c1a01/
           exports/                      exported .skp / .glb / index.json
           inbox/                        dropped capture bundles awaiting ingest
+            piscan/                     incoming Pi captures
+            3d-model-anything/          HouseCapture exports / ZIP bundles
+            photos/                     independent site reference photos
       .incoming/    transient rsync staging
       .quarantine/  failed imports, with REPORT.txt
 
@@ -33,6 +36,7 @@ PROJECTS_DIR = "projects"
 SCANS_SUBDIR = "scans"
 EXPORTS_SUBDIR = "exports"
 INBOX_SUBDIR = "inbox"
+INBOX_SOURCES = ("piscan", "3d-model-anything", "photos")
 PROJECT_FILE = "project.json"
 
 
@@ -45,15 +49,18 @@ def project_dir_name(name: str, site_id: str) -> str:
 
 
 def ensure_inbox(project_dir: str | os.PathLike[str]) -> Path:
-    """Create and return the project's inbox folder.
+    """Create and return the project's inbox folder with source subfolders.
 
-    The inbox is the drop point for capture exports that are not piScan
-    sessions (an iPad room ZIP, a point-cloud export, or any other raw input).
-    Files placed there are left untouched until an importer understands them.
+    The inbox is the drop point for capture exports that are not already in
+    the piScan session path: Pi captures under ``piscan/``, 3D Model Anything
+    bundles under ``3d-model-anything/``, reference photos under ``photos/``.
+    Files are left untouched until an importer understands them.
     """
 
     inbox = Path(project_dir) / INBOX_SUBDIR
     inbox.mkdir(parents=True, exist_ok=True)
+    for source in INBOX_SOURCES:
+        (inbox / source).mkdir(exist_ok=True)
     return inbox
 
 

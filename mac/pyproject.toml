@@ -19,6 +19,9 @@ piscan = "piscan.cli:main"
 [tool.setuptools]
 packages = ["piscan"]
 
+[tool.setuptools.package-data]
+piscan = ["ui/*.html", "ui/*.css", "ui/*.js", "ui/vendor/*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"

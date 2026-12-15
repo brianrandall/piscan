@@ -1,0 +1,539 @@
+"""Local Mac web app: browse projects and preview their point clouds.
+
+A small, offline HTTP server bound to localhost. The browser UI is static
+files under ``piscan/ui/`` (vanilla ES modules + a vendored three.js) and
+talks only to this server. Nothing here writes into a project; the inbox and
+exports are listed read-only.
+
+Routes::
+
+    GET /                                 UI (index.html)
+    GET /<asset>                          UI assets (css/js/vendor)
+    GET /api/health                       server + data root info
+    GET /api/projects                     every project, summarized
+    GET /api/projects/<folder>            one project with sessions/inbox/exports/site
+    GET /api/projects/<folder>/sessions/<session>/points?max=150000
+                                          PSCNPTS1 binary point sample
+
+The point sample uses the same ``piscan_pi.points`` codec as the Pi viewer so
+the browser sees one binary format and the same honest composed/stacked flag.
+"""
+
+from __future__ import annotations
+
+import datetime as _datetime
+import json
+import os
+import struct
+import sys
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+from . import __version__, layout
+
+UI_DIR = Path(__file__).resolve().parent / "ui"
+DEFAULT_PORT = 5199
+DEFAULT_MAX_POINTS = 150_000
+
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".txt": "text/plain; charset=utf-8",
+}
+
+
+def _read_json(path: Path) -> dict | None:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return document if isinstance(document, dict) else None
+
+
+def _iso_from_mtime(path: Path) -> str | None:
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return None
+    return (
+        _datetime.datetime.fromtimestamp(stamp, tz=_datetime.timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def _dir_bytes(path: Path) -> tuple[int, int]:
+    total = 0
+    files = 0
+    for root, _dirs, names in os.walk(path):
+        for name in names:
+            candidate = Path(root) / name
+            try:
+                total += candidate.stat().st_size
+            except OSError:
+                continue
+            files += 1
+    return total, files
+
+
+def _session_summary(session_dir: Path) -> dict:
+    metadata = _read_json(session_dir / "metadata.json") or {}
+    frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+    raw_files = metadata.get("raw_files") if isinstance(metadata.get("raw_files"), list) else []
+    raw_bytes = sum(
+        int(item.get("bytes", 0))
+        for item in raw_files
+        if isinstance(item, dict) and isinstance(item.get("bytes"), (int, float))
+    )
+    return {
+        "folder": session_dir.name,
+        "name": metadata.get("name") or session_dir.name,
+        "session_id": metadata.get("session_id"),
+        "source": metadata.get("source"),
+        "scan_type": metadata.get("scan_type"),
+        "status": metadata.get("status"),
+        "created_utc": metadata.get("created_utc"),
+        "point_count": metadata.get("point_count"),
+        "frame_count": frames.get("frame_count"),
+        "point_frame": frames.get("point_frame"),
+        "map_source": frames.get("map_source"),
+        "raw_bytes": raw_bytes,
+        "has_preview": (session_dir / "raw" / "frames.bin").is_file(),
+    }
+
+
+def _inbox_entries(project_dir: Path) -> list[dict]:
+    inbox = project_dir / layout.INBOX_SUBDIR
+    if not inbox.is_dir():
+        return []
+    entries: list[dict] = []
+
+    def add(child: Path, source: str) -> None:
+        if child.name.startswith("."):
+            return
+        try:
+            stat = child.stat()
+        except OSError:
+            return
+        label = f"{source}/{child.name}" if source else child.name
+        if child.is_dir():
+            size, count = _dir_bytes(child)
+            entries.append(
+                {
+                    "name": label,
+                    "source": source or "inbox",
+                    "kind": "folder",
+                    "bytes": size,
+                    "files": count,
+                    "modified_utc": _iso_from_mtime(child),
+                }
+            )
+        else:
+            entries.append(
+                {
+                    "name": label,
+                    "source": source or "inbox",
+                    "kind": "file",
+                    "bytes": stat.st_size,
+                    "modified_utc": _iso_from_mtime(child),
+                }
+            )
+
+    for source in layout.INBOX_SOURCES:
+        folder = inbox / source
+        if folder.is_dir():
+            for child in sorted(folder.iterdir(), key=lambda item: item.name):
+                add(child, source)
+    for child in sorted(inbox.iterdir(), key=lambda item: item.name):
+        if child.name.startswith(".") or child.name in layout.INBOX_SOURCES:
+            continue
+        add(child, "")
+    return entries
+
+
+def _export_entries(project_dir: Path) -> list[dict]:
+    exports_dir = project_dir / layout.EXPORTS_SUBDIR
+    if not exports_dir.is_dir():
+        return []
+    index = _read_json(exports_dir / "index.json") or {}
+    indexed: dict[str, dict] = {}
+    for item in index.get("exports", []) if isinstance(index.get("exports"), list) else []:
+        if isinstance(item, dict) and isinstance(item.get("file"), str):
+            indexed[item["file"]] = item
+
+    entries: list[dict] = []
+    for child in sorted(exports_dir.iterdir(), key=lambda item: item.name):
+        if child.name.startswith(".") or not child.is_file() or child.name == "index.json":
+            continue
+        try:
+            size = child.stat().st_size
+        except OSError:
+            continue
+        merged = {
+            "file": child.name,
+            "format": child.suffix.lstrip(".").lower() or "file",
+            "bytes": size,
+            "modified_utc": _iso_from_mtime(child),
+            "indexed": child.name in indexed,
+        }
+        if child.name in indexed:
+            for key, value in indexed[child.name].items():
+                if key not in ("file",):
+                    merged[key] = value
+        entries.append(merged)
+    return entries
+
+
+def _site_summary(project_dir: Path) -> dict | None:
+    path = project_dir / "site.json"
+    if not path.is_file():
+        return None
+    document = _read_json(path)
+    if document is None:
+        return {"file": "site.json", "error": "unreadable site.json"}
+    ground = document.get("ground") if isinstance(document.get("ground"), dict) else {}
+    canopy = document.get("canopy") if isinstance(document.get("canopy"), dict) else {}
+    trees = document.get("trees") if isinstance(document.get("trees"), list) else []
+    structures = (
+        document.get("structures") if isinstance(document.get("structures"), list) else []
+    )
+    tree_rows = []
+    for tree in trees:
+        if not isinstance(tree, dict):
+            continue
+        platform = tree.get("platform") if isinstance(tree.get("platform"), dict) else {}
+        tree_rows.append(
+            {
+                "id": tree.get("id"),
+                "centre": tree.get("centre"),
+                "diameter_at_base_m": tree.get("diameter_at_base_m"),
+                "measured_top_z": tree.get("measured_top_z"),
+                "slices_measured": tree.get("slices_measured"),
+                "eccentricity": tree.get("eccentricity"),
+                "platform_height_m": platform.get("height_m"),
+                "platform_radius_m": platform.get("radius_m"),
+                "platform_measured": platform.get("measured"),
+                "notes": tree.get("notes", []),
+            }
+        )
+    glb = (project_dir / "site.glb").is_file()
+    return {
+        "file": "site.json",
+        "schema_version": document.get("schema_version"),
+        "scan_type": document.get("scan_type"),
+        "site_name": document.get("site_name"),
+        "units": document.get("units"),
+        "created_utc": document.get("created_utc"),
+        "ground": {
+            "method": ground.get("method"),
+            "grid_m": ground.get("grid_m"),
+            "faces": ground.get("faces"),
+            "interpolated": ground.get("interpolated"),
+            "z_range": ground.get("z_range"),
+        },
+        "canopy": {
+            "included": canopy.get("included"),
+            "faces": canopy.get("faces"),
+            "max_z": canopy.get("max_z"),
+        },
+        "tree_count": len(tree_rows),
+        "trees": tree_rows,
+        "structure_count": len(structures),
+        "glb": glb,
+    }
+
+
+def project_summary(project_dir: Path) -> dict:
+    """Everything the browser shows about one project, read-only."""
+
+    project_dir = Path(project_dir)
+    document = _read_json(project_dir / layout.PROJECT_FILE) or {}
+    scans_dir = project_dir / layout.SCANS_SUBDIR
+    session_dirs = (
+        sorted(
+            (
+                entry
+                for entry in scans_dir.iterdir()
+                if entry.is_dir() and not entry.name.startswith(".")
+            ),
+            key=lambda item: item.name,
+        )
+        if scans_dir.is_dir()
+        else []
+    )
+    sessions = []
+    for directory in session_dirs:
+        summary = _session_summary(directory)
+        summary["status"] = summary.get("status") or document.get("status")
+        sessions.append(summary)
+
+    scan_type = document.get("scan_type")
+    if not scan_type:
+        scan_type = next(
+            (session["scan_type"] for session in sessions if session.get("scan_type")),
+            None,
+        )
+    inbox = _inbox_entries(project_dir)
+    exports = _export_entries(project_dir)
+    site = _site_summary(project_dir)
+    return {
+        "folder": project_dir.name,
+        "site_id": document.get("site_id"),
+        "site_name": document.get("site_name") or project_dir.name,
+        "scan_type": scan_type,
+        "revision": document.get("revision"),
+        "anchor_session_id": document.get("anchor_session_id"),
+        "created_utc": document.get("created_utc"),
+        "has_project_json": bool(document),
+        "sessions": sessions,
+        "inbox": inbox,
+        "exports": exports,
+        "site": site,
+        "counts": {
+            "sessions": len(sessions),
+            "inbox": len(inbox),
+            "exports": len(exports),
+            "has_site": site is not None,
+        },
+    }
+
+
+def list_projects(data_root: str | os.PathLike[str]) -> list[dict]:
+    root = Path(data_root).expanduser().resolve()
+    return [
+        project_summary(directory) for directory in layout.iter_project_dirs(root)
+    ]
+
+
+def find_project(data_root: str | os.PathLike[str], folder: str) -> Path | None:
+    root = Path(data_root).expanduser().resolve()
+    for directory in layout.iter_project_dirs(root):
+        if directory.name == folder:
+            return directory
+    return None
+
+
+def find_session(project_dir: Path, folder: str) -> Path | None:
+    scans_dir = project_dir / layout.SCANS_SUBDIR
+    if not scans_dir.is_dir():
+        return None
+    for entry in scans_dir.iterdir():
+        if entry.is_dir() and entry.name == folder and not entry.name.startswith("."):
+            return entry
+    return None
+
+
+def _sample_points(session_dir: Path, *, max_points: int):
+    """Sample a session via the Pi viewer codec (one binary format for both)."""
+
+    try:
+        from piscan_pi.points import sample_points, session_frame_count
+    except ImportError:  # running from a checkout that is not pip-installed
+        repo = Path(__file__).resolve().parents[2]
+        sys.path.insert(0, str(repo / "pi"))
+        from piscan_pi.points import sample_points, session_frame_count
+    sample = sample_points(session_dir, max_points=max_points, even=True)
+    return sample, session_frame_count(session_dir)
+
+
+class PiscanHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address, data_root: str | os.PathLike[str], *, quiet: bool = False):
+        self.data_root = Path(data_root).expanduser().resolve()
+        self.quiet = quiet
+        super().__init__(address, PiscanRequestHandler)
+
+
+class PiscanRequestHandler(BaseHTTPRequestHandler):
+    server_version = "piScan-web/0.1"
+
+    @property
+    def data_root(self) -> Path:
+        return self.server.data_root  # type: ignore[attr-defined]
+
+    def log_message(self, format: str, *args) -> None:  # noqa: A002 - stdlib hook
+        if not getattr(self.server, "quiet", False):
+            super().log_message(format, *args)
+
+    # -- responses ---------------------------------------------------------- #
+
+    def _send_json(self, status: int, payload: dict) -> None:
+        body = json.dumps(payload, indent=2).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _error(self, status: int, message: str) -> None:
+        self._send_json(status, {"error": message})
+
+    def _send_file(self, path: Path) -> None:
+        try:
+            body = path.read_bytes()
+        except OSError:
+            self._error(404, "not found")
+            return
+        content_type = _CONTENT_TYPES.get(path.suffix.lower(), "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    # -- GET ---------------------------------------------------------------- #
+
+    def do_GET(self) -> None:  # noqa: N802 - stdlib hook
+        parsed = urlparse(self.path)
+        path = unquote(parsed.path)
+        query = parse_qs(parsed.query)
+
+        if path == "/api/health":
+            projects = list(layout.iter_project_dirs(self.data_root))
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "name": "piscan",
+                    "version": __version__,
+                    "data_root": str(self.data_root),
+                    "projects": len(projects),
+                },
+            )
+            return
+
+        if path.rstrip("/") == "/api/projects":
+            projects = list_projects(self.data_root)
+            self._send_json(
+                200,
+                {
+                    "data_root": str(self.data_root),
+                    "projects": projects,
+                },
+            )
+            return
+
+        if path.startswith("/api/projects/"):
+            parts = [part for part in path.split("/") if part]
+            if len(parts) < 3:
+                self._error(404, "not found")
+                return
+            folder = parts[2]
+            project_dir = find_project(self.data_root, folder)
+            if project_dir is None:
+                self._error(404, f"project not found: {folder}")
+                return
+            if len(parts) == 3:
+                self._send_json(200, project_summary(project_dir))
+                return
+            if (
+                len(parts) == 6
+                and parts[3] == "sessions"
+                and parts[5] == "points"
+            ):
+                self._send_points(project_dir, parts[4], query)
+                return
+            self._error(404, "not found")
+            return
+
+        # Static UI. Only files inside UI_DIR are served; no traversal.
+        relative = "index.html" if path in ("", "/") else path.lstrip("/")
+        candidate = (UI_DIR / relative).resolve()
+        try:
+            inside = candidate.is_relative_to(UI_DIR.resolve())
+        except ValueError:
+            inside = False
+        if not inside or not candidate.is_file():
+            self._error(404, "not found")
+            return
+        self._send_file(candidate)
+
+    def _send_points(self, project_dir: Path, session_folder: str, query: dict) -> None:
+        session_dir = find_session(project_dir, session_folder)
+        if session_dir is None:
+            self._error(404, f"session not found: {session_folder}")
+            return
+        try:
+            max_points = int(query.get("max", [DEFAULT_MAX_POINTS])[0])
+        except ValueError:
+            self._error(400, "max must be an integer")
+            return
+        if max_points < 1:
+            self._error(400, "max must be >= 1")
+            return
+
+        raw = session_dir / "raw" / "frames.bin"
+        if not raw.is_file():
+            self._error(404, f"{session_folder} has no previewable raw/frames.bin")
+            return
+        try:
+            sample, session_frames = _sample_points(
+                session_dir, max_points=max_points
+            )
+        except (OSError, ValueError) as exc:
+            self._error(500, f"cannot decode raw payload: {exc}")
+            return
+        except Exception as exc:  # noqa: BLE001 - RecorderError lives in pi/
+            self._error(500, f"cannot decode raw payload: {exc}")
+            return
+
+        metadata = _read_json(session_dir / "metadata.json") or {}
+        frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+        point_frame = frames.get("point_frame") or ""
+
+        body = sample.data
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Point-Count", str(sample.count))
+        self.send_header("X-Point-Truncated", "1" if sample.truncated else "0")
+        self.send_header("X-Preview-Posed", "1" if sample.composed else "0")
+        self.send_header(
+            "X-Preview-Frames", f"{sample.posed_frames}/{sample.total_frames}"
+        )
+        self.send_header("X-Preview-Point-Frame", str(point_frame))
+        self.send_header("X-Session-Frames", str(session_frames))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def create_server(
+    data_root: str | os.PathLike[str],
+    *,
+    port: int = DEFAULT_PORT,
+    quiet: bool = False,
+) -> PiscanHTTPServer:
+    """Build the localhost-only server (caller runs ``serve_forever``)."""
+
+    return PiscanHTTPServer(("127.0.0.1", port), data_root, quiet=quiet)
+
+
+def serve_web(
+    data_root: str | os.PathLike[str],
+    *,
+    port: int = DEFAULT_PORT,
+    quiet: bool = False,
+) -> int:
+    root = Path(data_root).expanduser().resolve()
+    server = create_server(root, port=port, quiet=quiet)
+    host, actual_port = server.server_address[:2]
+    print(f"piScan web app: http://{host}:{actual_port}/  (data root: {root})", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0

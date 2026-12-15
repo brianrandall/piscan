@@ -24,6 +24,15 @@ openrsync at `/usr/bin/rsync` is 2.6.9 and is not what imports are tested with.
 `piscan import` calls whatever `--rsync-bin` points at; make sure PATH resolves
 to the Homebrew build during transfers.
 
+## Local web app (`piscan serve`)
+
+`piscan serve --data-root app [--port 5199]` runs the local, offline Mac web
+app (working name piScan Studio) bound to `127.0.0.1` only. It is read-only for
+now: project browser with scan type, sessions, inbox entries by source folder
+(`piscan/`, `3d-model-anything/`, `photos/`), exports and `site.json` summary,
+plus a Three.js point-cloud preview of a selected session. UI assets live in
+`mac/piscan/ui/`; three.js 0.169.0 is vendored under `ui/vendor/` (MIT).
+
 ## Data layout
 
 A **project** is the set of scans sharing one `site_id`. The Mac keeps each
@@ -37,6 +46,9 @@ project in its own folder with its scans inside:
       scans/avi_redwood_hillside--456a74d0/
       exports/                        exported .skp / .glb / index.json
       inbox/                          dropped capture exports awaiting ingest
+        piscan/                       incoming Pi captures
+        3d-model-anything/            HouseCapture exports / ZIP bundles
+        photos/                       independent site reference photos
   .incoming/    transient rsync staging
   .quarantine/  failed imports with REPORT.txt
 ```
@@ -80,6 +92,7 @@ piscan export --data-root ~/Dropbox/PROJECTS/piScan/app --project <project> --vo
 # Derive project catalogs (project.json) from imported scans
 piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app [--check]
 piscan catalog --data-root ~/Dropbox/PROJECTS/piScan/app --set-type PROJECT=interior
+piscan serve --data-root ~/Dropbox/PROJECTS/piScan/app        # localhost web app, port 5199
 
 # One-time: move a flat scans/ + sites/ data root into projects/
 piscan migrate --data-root ~/Dropbox/PROJECTS/piScan/app --dry-run

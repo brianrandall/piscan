@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>piScan — projects</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script type="importmap">
+      { "imports": { "three": "/vendor/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <span class="dot" id="healthDot" aria-hidden="true"></span>
+        <h1>piScan</h1>
+        <span class="tag">Mac projects</span>
+      </div>
+      <input
+        id="search"
+        type="search"
+        placeholder="Filter projects…"
+        autocomplete="off"
+        aria-label="Filter projects"
+      />
+      <div class="top-meta">
+        <span id="dataRoot" class="meta">loading…</span>
+        <button id="refresh" class="ghost" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <h2>Projects</h2>
+          <span id="projectCount" class="pill">0</span>
+        </div>
+        <div id="projectList" class="project-list" role="list"></div>
+        <p id="noProjects" class="empty" hidden>No projects found in this data root.</p>
+      </aside>
+
+      <main class="content">
+        <section id="welcome" class="welcome">
+          <h2>Choose a project</h2>
+          <p>
+            Local, read-only view of everything under the Mac data root:
+            sessions, fitted site geometry, exports and each project's inbox.
+          </p>
+          <ul class="legend">
+            <li><span class="badge exterior">exterior</span> L2 / outdoor site scans</li>
+            <li><span class="badge interior">interior</span> indoor scans and bundles</li>
+            <li><span class="badge unset">unset</span> no site type recorded yet</li>
+          </ul>
+        </section>
+
+        <section id="projectView" hidden>
+          <div class="project-head">
+            <div>
+              <h2 id="projectName">Project</h2>
+              <div class="project-sub">
+                <span id="projectType" class="badge unset">unset</span>
+                <span id="projectFolder" class="mono"></span>
+                <span id="projectRevision" class="meta"></span>
+              </div>
+            </div>
+            <div class="head-stats" id="headStats"></div>
+          </div>
+
+          <section class="viewer-card" aria-label="Point cloud preview">
+            <div class="card-head">
+              <div>
+                <h3>3D preview</h3>
+                <span id="viewInfo" class="meta">Select a session below.</span>
+              </div>
+              <div class="viewer-actions">
+                <span id="viewState" class="badge unset" hidden></span>
+                <button id="resetView" class="ghost small" type="button">Reset view</button>
+              </div>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="gl" aria-label="Point cloud viewer"></canvas>
+              <div id="viewerMessage" class="viewer-message">Select a session to preview its points.</div>
+            </div>
+            <div class="hint">
+              drag to orbit · shift-drag or right-drag to pan · scroll to zoom · double-click to reset
+            </div>
+          </section>
+
+          <div class="grid">
+            <section class="card sessions-card">
+              <div class="card-head">
+                <h3>Sessions</h3>
+                <span id="sessionsCount" class="pill">0</span>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Session</th>
+                      <th>Type / source</th>
+                      <th>Points</th>
+                      <th>Frames</th>
+                      <th>Created</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="sessionsBody"></tbody>
+                </table>
+              </div>
+              <p id="noSessions" class="empty" hidden>No scans in this project yet.</p>
+            </section>
+
+            <section class="card site-card">
+              <div class="card-head">
+                <h3>Site model</h3>
+                <span id="siteBadge" class="pill">none</span>
+              </div>
+              <div id="siteBody"></div>
+            </section>
+
+            <section class="card inbox-card">
+              <div class="card-head">
+                <h3>Inbox</h3>
+                <span id="inboxCount" class="pill">0</span>
+              </div>
+              <div id="inboxBody"></div>
+            </section>
+
+            <section class="card exports-card">
+              <div class="card-head">
+                <h3>Exports</h3>
+                <span id="exportsCount" class="pill">0</span>
+              </div>
+              <div id="exportsBody"></div>
+            </section>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

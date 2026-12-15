@@ -522,6 +522,20 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_serve(args: argparse.Namespace) -> int:
+    from .web import serve_web
+
+    root = args.data_root.expanduser().resolve()
+    if not root.is_dir():
+        print(f"ERROR data root is not a directory: {root}", file=sys.stderr)
+        return 2
+    try:
+        return serve_web(root, port=args.port)
+    except OSError as exc:
+        print(f"ERROR cannot start server on 127.0.0.1:{args.port}: {exc}", file=sys.stderr)
+        return 1
+
+
 def _cmd_catalog(args: argparse.Namespace) -> int:
     if getattr(args, "set_type", None):
         from .catalog import set_project_type
@@ -878,6 +892,19 @@ def build_parser() -> argparse.ArgumentParser:
     reconstruct.add_argument("--limit", type=int, default=20)
     reconstruct.add_argument("--json", action="store_true")
     reconstruct.set_defaults(func=_cmd_reconstruct)
+
+    serve = subparsers.add_parser(
+        "serve",
+        help="run the local Mac web app (read-only project browser, localhost only)",
+    )
+    serve.add_argument("--data-root", type=Path, required=True)
+    serve.add_argument(
+        "--port",
+        type=int,
+        default=5199,
+        help="localhost port (default: 5199)",
+    )
+    serve.set_defaults(func=_cmd_serve)
 
     catalog = subparsers.add_parser(
         "catalog", help="derive project catalogs (project.json) from imported scans"

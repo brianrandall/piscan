@@ -41,6 +41,9 @@ CMakeCache.txt
 cmake-build-*/
 compile_commands.json
 
+# Local reference PDFs (not committed)
+/PDF_instructions/
+
 # Runtime data (NEVER commit scan data)
 # Default Mac data root: ~/Dropbox/PROJECTS/piScan/app
 /app/

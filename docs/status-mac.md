@@ -228,6 +228,26 @@
   root daemon and no listener on the Mac.
 - Pi checkout lives at `/home/brain/Documents/piScan` (user-chosen). It has no GitHub deploy key, so source is pushed with `mac/scripts/sync-to-pi.sh` (one-way, no `--delete`, refuses a dirty Pi checkout).
 
+## Local Mac web app (2026-12-15)
+
+- [x] **Tested:** `piscan serve --data-root app` serves the local project
+  browser on `127.0.0.1:5199` (offline static UI + vendored three.js 0.169.0).
+  API routes: `/api/health`, `/api/projects`, `/api/projects/<folder>`,
+  `/api/projects/<folder>/sessions/<session>/points`; the last reuses the
+  `piscan_pi.points` codec. Live smoke check over the 15 Mac projects: 15
+  listed, site summary on the park project (8 trees, 3 exports), point previews
+  200 for indoor/park maps. Unit tests cover summary, inbox-by-source,
+  exports, site summary, static assets, JSON 404s, path traversal refusal and
+  no-write behavior (`mac/tests/test_web.py`).
+- [x] **Tested:** read-only UI: project list/filter, project detail (sessions,
+  site ground/canopy/tree summary with measured/inferred platform flags, inbox
+  entries, exports), three.js point preview with truthful
+  world-frame/registered/unregistered badges; checked visually in headless
+  Chrome against a real project. Inbox source subfolders
+  `piscan/`, `3d-model-anything/`, `photos/` created by `layout.ensure_inbox`.
+- [ ] Untested: browser upload/import (not built yet), editing/measurements,
+  2D plans/trunk section tool, export actions (next phases in `docs/TODO.md`).
+
 ## Master to-do + project inbox (2026-12-15)
 
 - [x] **Tested:** `docs/TODO.md` is the master to-do list.

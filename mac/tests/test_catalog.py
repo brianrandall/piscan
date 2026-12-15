@@ -154,6 +154,9 @@ def test_project_gets_an_inbox_folder(data_root) -> None:
     result = build_catalogs(data_root)[0]
 
     assert (result.project_dir / "inbox").is_dir()
+    assert (result.project_dir / "inbox" / "3d-model-anything").is_dir()
+    assert (result.project_dir / "inbox" / "piscan").is_dir()
+    assert (result.project_dir / "inbox" / "photos").is_dir()
 
 
 def test_check_mode_does_not_create_the_inbox(data_root) -> None:
