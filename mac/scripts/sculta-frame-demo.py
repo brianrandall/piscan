@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Write a Sculta-Pipe framing script from a site.json.
+"""Historical experiment — Sculta is NOT part of the active pipeline.
+
+Kept for reference only (user decision 2026-12-15): the Mac web viewer plus
+openSkp SKP export from the same shared model replaces the Sculta idea.
+
+Write a Sculta-Pipe framing script from a site.json.
 
 Takes the tree whose platform is *measured* and emits trunk, post, beam and a
 pitched rafter — every dimension read from site.json (platform radius, platform

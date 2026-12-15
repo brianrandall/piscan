@@ -130,52 +130,9 @@ def _session_summary(session_dir: Path) -> dict:
 
 
 def _inbox_entries(project_dir: Path) -> list[dict]:
-    inbox = project_dir / layout.INBOX_SUBDIR
-    if not inbox.is_dir():
-        return []
-    entries: list[dict] = []
+    from .inbox import list_inbox
 
-    def add(child: Path, source: str) -> None:
-        if child.name.startswith("."):
-            return
-        try:
-            stat = child.stat()
-        except OSError:
-            return
-        label = f"{source}/{child.name}" if source else child.name
-        if child.is_dir():
-            size, count = _dir_bytes(child)
-            entries.append(
-                {
-                    "name": label,
-                    "source": source or "inbox",
-                    "kind": "folder",
-                    "bytes": size,
-                    "files": count,
-                    "modified_utc": _iso_from_mtime(child),
-                }
-            )
-        else:
-            entries.append(
-                {
-                    "name": label,
-                    "source": source or "inbox",
-                    "kind": "file",
-                    "bytes": stat.st_size,
-                    "modified_utc": _iso_from_mtime(child),
-                }
-            )
-
-    for source in layout.INBOX_SOURCES:
-        folder = inbox / source
-        if folder.is_dir():
-            for child in sorted(folder.iterdir(), key=lambda item: item.name):
-                add(child, source)
-    for child in sorted(inbox.iterdir(), key=lambda item: item.name):
-        if child.name.startswith(".") or child.name in layout.INBOX_SOURCES:
-            continue
-        add(child, "")
-    return entries
+    return list_inbox(project_dir)
 
 
 def _export_entries(project_dir: Path) -> list[dict]:
@@ -580,24 +537,102 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
     _EXPORT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,100}\.json$")
     _MAX_EXPORT_BYTES = 5_000_000
 
+    _MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024
+
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
         parsed = urlparse(self.path)
         path = unquote(parsed.path).rstrip("/")
         parts = [part for part in path.split("/") if part]
-        if not (
+
+        if (
             len(parts) == 5
             and parts[0] == "api"
             and parts[1] == "projects"
             and parts[3] == "exports"
             and parts[4] == "section"
         ):
-            self._error(404, "not found")
-            return
-        project_dir = find_project(self.data_root, parts[2])
-        if project_dir is None:
-            self._error(404, f"project not found: {parts[2]}")
+            project_dir = find_project(self.data_root, parts[2])
+            if project_dir is None:
+                self._error(404, f"project not found: {parts[2]}")
+                return
+            self._post_section_export(project_dir)
             return
 
+        if (
+            len(parts) == 5
+            and parts[0] == "api"
+            and parts[1] == "projects"
+            and parts[3] == "inbox"
+            and parts[4] == "scan"
+        ):
+            project_dir = find_project(self.data_root, parts[2])
+            if project_dir is None:
+                self._error(404, f"project not found: {parts[2]}")
+                return
+            from .inbox import InboxError, scan_inbox
+
+            try:
+                result = scan_inbox(project_dir)
+            except (InboxError, OSError) as exc:
+                self._error(500, f"cannot scan inbox: {exc}")
+                return
+            self._send_json(200, result)
+            return
+
+        if (
+            len(parts) == 6
+            and parts[0] == "api"
+            and parts[1] == "projects"
+            and parts[3] == "inbox"
+        ):
+            project_dir = find_project(self.data_root, parts[2])
+            if project_dir is None:
+                self._error(404, f"project not found: {parts[2]}")
+                return
+            source = parts[4]
+            filename = parts[5]
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                self._error(400, "invalid Content-Length")
+                return
+            if length <= 0:
+                self._error(400, "empty upload")
+                return
+            if length > self._MAX_UPLOAD_BYTES:
+                self._error(413, "upload exceeds the 8 GB limit")
+                return
+            from .inbox import (
+                InboxConflict,
+                InboxError,
+                InboxNameError,
+                store_upload,
+            )
+
+            try:
+                entry = store_upload(
+                    project_dir, source, filename, self.rfile, length
+                )
+            except InboxNameError as exc:
+                self._error(400, str(exc))
+                return
+            except InboxConflict as exc:
+                self._error(409, str(exc))
+                return
+            except InboxError as exc:
+                self._error(400, str(exc))
+                return
+            except OSError as exc:
+                self._error(500, f"cannot store upload: {exc}")
+                return
+            self._send_json(
+                201, {"file": entry["relative_path"], "entry": entry}
+            )
+            return
+
+        self._error(404, "not found")
+
+    def _post_section_export(self, project_dir: Path) -> None:
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:

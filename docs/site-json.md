@@ -35,7 +35,11 @@ never mistakes a guess for a measurement.
 Schema: `contracts/site-geometry.schema.json` (draft 2020-12,
 `additionalProperties: false`). `piscan site build` validates before writing.
 
-## Downstream trial: Sculta
+## Downstream trial: Sculta (dropped from pipeline)
+
+**Dropped by user decision (2026-12-15).** The Mac web app viewer plus
+openSkp `.skp` export from the same shared model is the path; Sculta is not an
+intermediary. This trial is kept as historical reference only.
 
 `wrong-nebula/sculta` 0.4.6 (GPL-3.0, pure Rust). Built natively in 41 s
 (`cargo build --release`, 3.1 MB binary) because the npm/WASM sandbox disables
@@ -83,7 +87,7 @@ interpenetrate` — the birdsmouth is rough, and the geometry check catches it.
 
 ## Next
 
-1. Keep SketchUp (openSkp) for the field model — Sculta has no `.skp` export.
+1. Keep openSkp for the field `.skp` model; the web viewer and SKP exporter
+   both derive from the shared model.
 2. Use the site document as the input to framing: a real generator takes the
    per-slice profile, not just the platform radius.
-3. Decide the GPL boundary: external CLI only, never linked.

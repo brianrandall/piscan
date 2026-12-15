@@ -14,6 +14,7 @@ One project per site::
             piscan/                     incoming Pi captures
             3d-model-anything/          HouseCapture exports / ZIP bundles
             photos/                     independent site reference photos
+            other/                      any other capture export / bundle
       .incoming/    transient rsync staging
       .quarantine/  failed imports, with REPORT.txt
 
@@ -36,7 +37,7 @@ PROJECTS_DIR = "projects"
 SCANS_SUBDIR = "scans"
 EXPORTS_SUBDIR = "exports"
 INBOX_SUBDIR = "inbox"
-INBOX_SOURCES = ("piscan", "3d-model-anything", "photos")
+INBOX_SOURCES = ("piscan", "3d-model-anything", "photos", "other")
 PROJECT_FILE = "project.json"
 
 

@@ -1,6 +1,6 @@
 """Assemble ``site.json``: the one structured description of a scanned site.
 
-Downstream tools — openSkp, Sculta, PyMuz, the viewer — should never have to
+Downstream tools — openSkp, the viewer, PyMuz — should never have to
 understand our session format or refit anything. They read this file:
 
 * **ground** — the measured terrain surface, its resolution, and how much of it
@@ -324,7 +324,7 @@ def write_site(build: SiteBuild, directory: str | os.PathLike[str]) -> dict:
                 pass
             scene.add_geometry(mesh, geom_name=name, node_name=name)
         # site.json is Z-up metres; glTF is Y-up, so the mesh is rotated on the
-        # way out. Viewers and Sculta then read it without an axis flag.
+        # way out. Viewers then read it without an axis flag.
         scene.apply_transform(
             trimesh.transformations.rotation_matrix(-np.pi / 2, [1.0, 0.0, 0.0])
         )

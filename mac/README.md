@@ -28,9 +28,11 @@ to the Homebrew build during transfers.
 
 `piscan serve --data-root app [--port 5199]` runs the local, offline Mac web
 app (working name piScan Studio) bound to `127.0.0.1` only. It is read-only for
-now: project browser with scan type, sessions, inbox entries by source folder
-(`piscan/`, `3d-model-anything/`, `photos/`), exports and `site.json` summary,
-plus three viewer modes per project: **Point cloud** (Three.js preview of a
+model/scans; the Inbox card can upload files into `inbox/<source>/` or scan
+dropped files into the Mac-owned `.imports.json` registry (capture IDs, sha256,
+detected format/version, status/errors). Project browser covers scan type,
+sessions, inbox entries by source folder (`piscan/`, `3d-model-anything/`,
+`photos/`, `other/`), exports and `site.json` summary, plus three viewer modes: **Point cloud** (Three.js preview of a
 selected session's raw point sample), **3D model** (Three.js meshes from
 `site.glb` with layer toggles), and **2D site plan** for projects with
 `site.json` (datum + elevation slider/imperial entry for horizontal trunk
@@ -59,6 +61,7 @@ project in its own folder with its scans inside:
         piscan/                       incoming Pi captures
         3d-model-anything/            HouseCapture exports / ZIP bundles
         photos/                       independent site reference photos
+        other/                        any other capture export / bundle
   .incoming/    transient rsync staging
   .quarantine/  failed imports with REPORT.txt
 ```

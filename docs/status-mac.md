@@ -205,7 +205,9 @@
 - [x] **Tested:** framing demo built from `site.json` dimensions (trunk, notched
   post, notched beam, 28° rafter with a birdsmouth): all watertight; Sculta's
   critique caught the rough birdsmouth interpenetrating the beam.
-- [ ] Untested: GPL boundary — Sculta is called as an external CLI only.
+- [ ] **Dropped (user decision 2026-12-15):** Sculta is not part of the
+  pipeline; the web viewer + openSkp SKP export from the shared model replaces
+  it. Trial above is historical only.
 
 ## Multi-Mapcher
 - [ ] Untested: Multi-Mapcher clone/build (ARM64 Linux container/VM) and upstream sample run.
@@ -290,9 +292,24 @@
   saved sections. Unit test covers save/list/idempotent/conflict/bad-name;
   rendered DOM verified in headless Chrome (profile panel + spacing + export
   button present on park plan).
-- [ ] Untested: browser upload/import (not built yet), editable
+- [ ] Untested: HouseCapture importer/room view, editable
   measurements/corrections, interior floor plans, PNG/DXF section outputs
   (next phases in `docs/TODO.md`).
+
+## Inbox ingestion (2026-12-15)
+
+- [x] **Tested:** inbox upload/scan registry (`mac/piscan/inbox.py`,
+  `inbox/.imports.json`): browser upload streams files into
+  `inbox/<source>/` (sources `piscan`, `3d-model-anything`, `photos`,
+  `other`) without overwriting existing names (409) or leaving temp files;
+  `Scan dropped` registers filesystem drops. Each registered item gets a
+  capture ID `cap_<sha12>`, sha256, bytes, detected format/version from
+  archive/manifest inspection (house-capture/5, piscan-frames-v1, RoomPlan
+  JSON, photo, point cloud, mesh, zip/other), duplicate-content flags and
+  status `queued` or `failed` with an error; unsafe archive paths are rejected.
+  Tested with unit fixtures (zip/zip-slip/bad zip/directory bundle/photo/
+  duplicates/upload conflict/short stream) and HTTP POST tests; UI upload
+  controls and per-entry badges present in headless Chrome.
 
 ## Master to-do + project inbox (2026-12-15)
 

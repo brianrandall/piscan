@@ -474,6 +474,14 @@ function renderSite(project) {
   body.append(note);
 }
 
+function inboxBadgeKind(status) {
+  if (status === "queued") return "info";
+  if (status === "ready") return "ok";
+  if (status === "failed") return "bad";
+  if (status === "validating" || status === "processing") return "warn";
+  return "unset";
+}
+
 function renderInbox(project) {
   const body = $("inboxBody");
   clear(body);
@@ -483,20 +491,35 @@ function renderInbox(project) {
       h(
         "p",
         "empty",
-        "Empty. Drop a capture export here — e.g. a 3D Model Anything room ZIP or another point-cloud bundle.",
+        "Empty. Upload above or drop a capture export into inbox/ — e.g. a 3D Model Anything room ZIP or another point-cloud bundle.",
       ),
     );
   } else {
     const list = h("ul", "entries");
     for (const entry of project.inbox) {
       const item = h("li");
+      const status = entry.status || "unregistered";
+      if (entry.error) item.title = entry.error;
       item.append(h("span", "entry-icon", entry.kind === "folder" ? "▸" : "•"));
-      item.append(h("span", "entry-name", entry.name));
+      const nameNode = h("span", "entry-name", entry.name);
+      nameNode.title = entry.name;
+      item.append(nameNode);
+      item.append(h("span", "entry-status", ""), badge(status, inboxBadgeKind(status)));
       const meta = [];
       if (entry.kind === "folder") meta.push(`${entry.files ?? 0} files`);
+      if (entry.detected_format) {
+        meta.push(
+          entry.detected_version
+            ? `${entry.detected_format} ${entry.detected_version}`
+            : entry.detected_format,
+        );
+      }
+      if (entry.duplicate_of) meta.push(`duplicate of ${entry.duplicate_of}`);
+      if (entry.capture_id) meta.push(entry.capture_id);
       meta.push(bytes(entry.bytes));
       meta.push(elapsed(entry.modified_utc));
       item.append(h("span", "entry-meta", meta.join(" · ")));
+      if (entry.error) item.append(h("div", "entry-error", entry.error));
       list.append(item);
     }
     body.append(list);
@@ -507,6 +530,91 @@ function renderInbox(project) {
     h("span", "code-path", `projects/${project.folder}/inbox/`),
   );
   body.append(note);
+}
+
+async function refreshDetailCards() {
+  if (!state.detail) return;
+  const updated = await api(
+    `/api/projects/${encodeURIComponent(state.detail.folder)}`,
+  );
+  state.detail = updated;
+  renderProject(updated);
+  if (state.viewMode === "plan" && state.planDoc) renderPlan();
+}
+
+async function uploadInboxFiles() {
+  if (!state.detail) return;
+  const input = $("inboxFiles");
+  const files = Array.from(input.files || []);
+  if (!files.length) {
+    toast("Choose a file to upload into the inbox.");
+    return;
+  }
+  const source = $("inboxSource").value;
+  const button = $("inboxUpload");
+  button.disabled = true;
+  let uploaded = 0;
+  try {
+    for (const file of files) {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(state.detail.folder)}/inbox/${encodeURIComponent(source)}/${encodeURIComponent(file.name)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: file,
+        },
+      );
+      const text = await response.text();
+      let result = null;
+      try {
+        result = text ? JSON.parse(text) : null;
+      } catch {
+        result = { error: text.slice(0, 200) };
+      }
+      if (!response.ok) {
+        throw new Error(
+          `${file.name}: ${(result && result.error) || `HTTP ${response.status}`}`,
+        );
+      }
+      uploaded += 1;
+    }
+    input.value = "";
+    await refreshDetailCards();
+    toast(`Uploaded ${uploaded} file${uploaded === 1 ? "" : "s"} to inbox/${source}/ — queued.`);
+  } catch (error) {
+    toast(`upload failed: ${error.message}`);
+    if (uploaded) await refreshDetailCards();
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function scanInboxDropped() {
+  if (!state.detail) return;
+  const button = $("inboxScan");
+  button.disabled = true;
+  try {
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(state.detail.folder)}/inbox/scan`,
+      { method: "POST" },
+    );
+    const text = await response.text();
+    let result = null;
+    try {
+      result = text ? JSON.parse(text) : null;
+    } catch {
+      result = { error: text.slice(0, 200) };
+    }
+    if (!response.ok) {
+      throw new Error((result && result.error) || `HTTP ${response.status}`);
+    }
+    await refreshDetailCards();
+    toast(`Registered ${result.registered} new/changed inbox item${result.registered === 1 ? "" : "s"} (hashed + detected).`);
+  } catch (error) {
+    toast(`inbox scan failed: ${error.message}`);
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function renderExports(project) {
@@ -2342,6 +2450,8 @@ $("sectionElevationInput").addEventListener("change", () => {
   renderPlan();
 });
 $("sectionExport").addEventListener("click", saveSectionExport);
+$("inboxUpload").addEventListener("click", uploadInboxFiles);
+$("inboxScan").addEventListener("click", scanInboxDropped);
 $("sectionClip3d").addEventListener("change", () => {
   if (state.section.z !== null && typeof viewer.setSectionPlane === "function") {
     viewer.setSectionPlane(state.section.z, $("sectionClip3d").checked);

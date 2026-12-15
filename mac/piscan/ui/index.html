@@ -175,6 +175,17 @@
                 <h3>Inbox</h3>
                 <span id="inboxCount" class="pill">0</span>
               </div>
+              <div class="inbox-controls">
+                <select id="inboxSource" aria-label="Inbox source folder">
+                  <option value="3d-model-anything">3D Model Anything</option>
+                  <option value="photos">Photos</option>
+                  <option value="other">Other</option>
+                  <option value="piscan">piScan</option>
+                </select>
+                <input id="inboxFiles" type="file" multiple aria-label="Files to upload into the inbox" />
+                <button id="inboxUpload" class="primary" type="button">Upload</button>
+                <button id="inboxScan" class="ghost small" type="button">Scan dropped</button>
+              </div>
               <div id="inboxBody"></div>
             </section>
 

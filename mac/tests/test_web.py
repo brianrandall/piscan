@@ -321,3 +321,70 @@ def test_section_export_is_saved_listed_and_never_overwritten(live_server) -> No
         _post_json(endpoint, bad)
     assert error.value.code == 400
     assert "plain .json filename" in json.loads(error.value.read())["error"]
+
+
+def test_inbox_upload_and_scan_endpoints(live_server) -> None:
+    import io
+    import zipfile
+
+    url, root = live_server
+    folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+    endpoint = f"{url}/api/projects/{folder}/inbox"
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("manifest.json", '{"format": "house-capture/5"}')
+        archive.writestr("rooms/room-0.json", "{}")
+    data = buffer.getvalue()
+    request = Request(
+        f"{endpoint}/3d-model-anything/upload.zip",
+        data=data,
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    with OPENER.open(request, timeout=5) as response:
+        assert response.status == 201
+        uploaded = json.loads(response.read())
+    assert uploaded["file"] == "3d-model-anything/upload.zip"
+    assert uploaded["entry"]["status"] == "queued"
+    assert uploaded["entry"]["detected_format"] == "house-capture"
+    assert uploaded["entry"]["detected_version"] == "5"
+
+    detail = json.loads(_get(f"{url}/api/projects/{folder}")[2])
+    assert any(
+        entry["name"] == "3d-model-anything/upload.zip" and entry["status"] == "queued"
+        for entry in detail["inbox"]
+    )
+
+    # same filename must not be overwritten; the raw endpoint returns 409
+    duplicate = Request(
+        f"{endpoint}/3d-model-anything/upload.zip",
+        data=data,
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    with pytest.raises(HTTPError) as error:
+        OPENER.open(duplicate, timeout=5)
+    assert error.value.code == 409
+    assert "already exists" in json.loads(error.value.read())["error"]
+
+    dropped = root / "projects" / folder / "inbox" / "photos" / "site.jpg"
+    dropped.write_bytes(b"jpeg-bytes")
+    status, scanned = _post_json(f"{endpoint}/scan", {})
+    assert status == 200
+    # the fixture's two pre-existing dropped files plus the new photo
+    assert scanned["registered"] == 3
+    after = {entry["name"]: entry for entry in scanned["inbox"]}
+    assert after["photos/site.jpg"]["status"] == "queued"
+    assert after["photos/site.jpg"]["detected_format"] == "photo"
+
+    bad_name = Request(
+        f"{endpoint}/photos/..",
+        data=b"x",
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    with pytest.raises(HTTPError) as error:
+        OPENER.open(bad_name, timeout=5)
+    assert error.value.code == 400
+    assert "invalid filename" in json.loads(error.value.read())["error"]

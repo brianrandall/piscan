@@ -48,7 +48,8 @@ untested labels in the status docs.
   `mac/tests/test_web.py`, live smoke check done.
 - [x] Exterior pipeline: Pi capture (synthetic/replay verified; live L2
   untested), Mac import/catalog, Point-LIO maps, trunk profiles, CSF terrain,
-  `site.json` + `site.glb`, openSkp export, Sculta framing demo.
+  `site.json` + `site.glb`, openSkp export (web viewer + SKP export is the
+  chosen path; Sculta intermediary dropped).
 - [x] Interior is **not** 3D Model Anything-only: existing indoor L2 / LIO
   demo data is classified interior; the project `inbox/` accepts other sources.
 
@@ -62,12 +63,12 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
    baseline green. Keep preserving existing Pi workflow.
 2. **Phase 02 · Project foundation (in progress).** Keep current project
    directory as the organizing unit and extend compatibly: inbox subfolders
-   (done), source/version detection from metadata, immutable capture store /
-   capture IDs + content hashes, import status (`queued`, `validating`,
-   `processing`, `ready`, `failed`), versioned canonical model contracts
-   (`scene.json`, `transforms.json`, `measurements.json`) and stage/validate
-   before promotion. No raw data moves without an explicit compatible
-   migration.
+   (done), browser/folder upload + dropped-file scan + registry with capture
+   IDs/content hashes/detected source-version/import status (done, first
+   pass), immutable raw capture store and promotion workflow (next), versioned
+   canonical model contracts (`scene.json`, `transforms.json`,
+   `measurements.json`) (next), and stage/validate before promotion. No raw
+   data moves without an explicit compatible migration.
 3. **Phase 03 · HouseCapture / 3D Model Anything importer.** Inspect actual
    export version and license terms; reuse compatible upstream parsers;
    drop one real room bundle into `inbox/3d-model-anything/` (or upload from
@@ -100,6 +101,13 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
    outputs; optional private Tailscale Serve HTTPS on the Mac (no public
    Funnel/cloud dependency).
 
+### Settled decisions
+
+- **Sculta is not in the pipeline.** Dropped by user decision (2026-12-15): the
+  Mac web app viewer plus a Three.js-driven openSkp `.skp` exporter from the
+  shared model is all the pipeline needs; Sculta is not an intermediary. The
+  old trial and script remain historical only.
+
 ## Master checklist
 
 ### Mac web app (ecosystem main UI)
@@ -122,9 +130,10 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   raw sensor revolution (`?frame=N` sample_frame), badge reports single
   revolution vs stacked/registered; opening a project prefers a registered
   map session (`map_source`) when present.
-- [ ] Inbox viewer/import portal: see dropped files and upload through the
-  browser to the same inbox; ingest source bundles into project captures with
-  status/errors (Phase 02–03).
+- [x] Inbox upload/list: source select, multi-file browser upload, Scan
+  dropped button, per-entry status/format/capture-ID/error display.
+- [ ] Inbox importer portal: turn queued HouseCapture/piScan/photo bundles
+  into visible rooms/assets and canonical project captures (Phase 03).
 - [ ] Workspace shell: Overview/combined, Exterior/site, Interior/building,
   Registration/review, Exports. Layer/visibility controls, selection/inspect,
   provenance, edit history, save/reopen. (Project browser, point-cloud /
@@ -177,9 +186,18 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   processed outputs, canonical `model/scene.json`, `model/transforms.json`,
   `model/measurements.json`, export destinations. No raw-data moves without
   explicit migration + verification.
-- [ ] Capture metadata + content hashes + duplicate detection + import state
-  (`queued/validating/processing/ready/failed`) with actionable errors and
-  non-destructive explicit reprocessing.
+- [x] **Inbox ingestion first pass:** upload via browser or drop in
+  `inbox/<source>/` (`piscan`, `3d-model-anything`, `photos`, `other`);
+  streaming upload (no overwrite, hidden temp, 8 GB cap); `Scan dropped`
+  hashes/registers filesystem drops; Mac-owned `inbox/.imports.json` registry
+  records capture ID (`cap_<sha12>`), sha256, bytes, detected format/version
+  from metadata/archive inspection (HouseCapture, piScan session, RoomPlan
+  JSON, photo, point cloud, mesh, other), duplicate content flags, and status
+  (`unregistered` → `queued`, or `failed` with actionable error); archive path
+  traversal rejected. UI lists states and errors.
+- [ ] Capture promotion/immutable raw store: move validated bundles from inbox
+  into `raw/<capture_id>/` (or reference), explicit non-destructive
+  reprocessing, validating/processing/ready state transitions by importers.
 - [ ] Versioned JSON schemas + fixture tests for Project/Capture/Transform/
   Object-surface/Measurement; stable object IDs, geometry method, quality,
   edit history, confidence/coverage, verification state; coordinate convention
@@ -227,7 +245,6 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   canonical interior model.
 - [ ] Platform-height scoring; tighten automatic trunk detection on a real
   bare-trunk scan (leafy park still accepts shrubs).
-- [ ] Sculta GPL boundary: external CLI only, never linked/bundled.
 - [ ] Deferred review bugs until L2 attached — `docs/deferred-review-findings.md`
   (capture finalize deletes staged data, transport quarantine, replay
   `point_frame`/`--repeat`, redwood limits/measured labels, clean-install
