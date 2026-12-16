@@ -370,15 +370,17 @@
   auto` now routes them to the interior/voxel path instead of exterior site
   fitting.
 
-## Deferred review findings (2026-12-15)
+## Deferred review findings (2026-12-15; updated 2026-12-16)
 
-- [ ] **Shelved until the L2 is attached.** A review reproduced five issues on
-  temporary data — capture finalize deletes staged frames/packet log, transport
-  failure permanently quarantines a pull, replay drops `point_frame` and
-  mis-times `--repeat`, redwood radius/height limits and sparse `measured`
-  labelling, site/export select sessions differently and fit separately, clean
-  venv missing numpy/scipy. None is fixed. Details, file lines, evidence and
-  fix order: `docs/deferred-review-findings.md`.
+- [x] **Fixed for field readiness:** capture finalize no longer deletes staged
+  frames/packet log; replay preserves `point_frame` and accumulates repeat
+  timestamps; redwood radius (3 m) / height (30 m) / base-radius (2 m) limits
+  and measured-slice tolerance (3 cm) fixed with tests.
+- [ ] **Still open until L2 attached:** transport-failure pull quarantine,
+  site/export one-session selection & SKP-from-site fit, clean-install
+  numpy/scipy dependencies, real-hardware decode/timestamps/IMU/thermal/power
+  tests. Full details: `docs/deferred-review-findings.md` and
+  `docs/field-readiness.md`.
 
 ## Next commands (planned)
 ```bash

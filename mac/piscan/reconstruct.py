@@ -28,7 +28,8 @@ MIN_INLIERS = 8
 DEFAULT_TOLERANCE = 0.03
 DEFAULT_STEP = 0.20
 DEFAULT_REGION_RADIUS = 1.5
-DEFAULT_MAX_HEIGHT = 6.0
+DEFAULT_MAX_HEIGHT = 30.0
+DEFAULT_MAX_RADIUS = 3.0
 #: How many consecutive rejected slices end the measured zone.
 MAX_MISSES = 2
 
@@ -65,6 +66,7 @@ def ransac_circle(
     tolerance: float = DEFAULT_TOLERANCE,
     iterations: int = 96,
     seed: int = 0,
+    max_radius: float = DEFAULT_MAX_RADIUS,
 ):
     """Best circle through *xy*, or None. Returns (cx, cy, r, inlier_mask)."""
 
@@ -81,7 +83,7 @@ def ransac_circle(
         if fit is None:
             continue
         cx, cy, r = fit
-        if not (0.02 <= r <= 1.2):
+        if not (0.02 <= r <= max_radius):
             continue
         distance = np.abs(np.hypot(xy[:, 0] - cx, xy[:, 1] - cy) - r)
         count = int((distance <= tolerance).sum())
@@ -93,7 +95,7 @@ def ransac_circle(
 
     cx, cy, r, mask = best
     refined = algebraic_circle(xy[mask])
-    if refined is not None and 0.02 <= refined[2] <= 1.2:
+    if refined is not None and 0.02 <= refined[2] <= max_radius:
         cx, cy, r = refined
         distance = np.abs(np.hypot(xy[:, 0] - cx, xy[:, 1] - cy) - r)
         mask = distance <= tolerance
@@ -140,7 +142,7 @@ class TrunkFit:
             len(self.measured) >= 3
             and self.measured_span >= 0.4
             and self.radius_at_base is not None
-            and 0.02 <= self.radius_at_base <= 1.2
+            and 0.02 <= self.radius_at_base <= DEFAULT_MAX_RADIUS
         )
 
     @property
@@ -175,7 +177,7 @@ class TrunkFit:
         if self.radius_at_base is None:
             return None, False
         for item in self.measured:
-            if abs(item.z - z) <= DEFAULT_STEP:
+            if abs(item.z - z) <= DEFAULT_TOLERANCE:
                 return item.radius, True
         if self.taper is not None:
             raw = self.taper[0] + self.taper[1] * z
@@ -251,6 +253,7 @@ def fit_trunk(
     ground_z: float | None = None,
     step: float = DEFAULT_STEP,
     max_height: float = DEFAULT_MAX_HEIGHT,
+    max_radius: float = DEFAULT_MAX_RADIUS,
     platform_height: float | None = None,
     tolerance: float = DEFAULT_TOLERANCE,
     seed: int = 0,
@@ -289,7 +292,10 @@ def fit_trunk(
             continue
 
         result = ransac_circle(
-            band[:, :2], tolerance=tolerance, seed=seed + abs(int(round(z * 100)))
+            band[:, :2],
+            tolerance=tolerance,
+            seed=seed + abs(int(round(z * 100))),
+            max_radius=max_radius,
         )
         if result is None:
             fit.slices.append(Slice(z, None, None, len(band), 0, tolerance, 0.0, None))
@@ -489,9 +495,11 @@ def find_trunks(
     max_spread: float = 0.45,
     min_separation: float = 2.0,
     min_span: float = 1.2,
-    max_base_radius: float = 0.5,
+    max_base_radius: float = 2.0,
     min_coverage: float = 0.35,
     max_eccentricity: float = 2.0,
+    max_height: float = DEFAULT_MAX_HEIGHT,
+    max_radius: float = DEFAULT_MAX_RADIUS,
     platform_height: float | None = None,
     limit: int = 60,
 ) -> list["TrunkFit"]:
@@ -555,7 +563,10 @@ def find_trunks(
         fit = fit_trunk(
             xyz,
             (float(near[:, 0].mean()), float(near[:, 1].mean())),
+            region_radius=max(DEFAULT_REGION_RADIUS, max_base_radius + 1.0),
             ground_z=ground.z_at(cx, cy),
+            max_height=max_height,
+            max_radius=max_radius,
             platform_height=platform_height,
         )
         if fit is None or not fit.fitted:

@@ -391,8 +391,9 @@ class _RunningCapture:
         with self.lock:
             frames = self.frames
         try:
-            if frames == 0:
-                # Nothing worth preserving: leave no half-folder behind.
+            if frames == 0 and not self.recorder.has_staged_data:
+                # Genuinely nothing reached disk (e.g. a silent sensor): leave
+                # no empty half-folder behind. Any staged bytes are preserved.
                 self.recorder.abort()
                 with self.lock:
                     self.state = "failed" if self.error else "complete"
@@ -405,13 +406,22 @@ class _RunningCapture:
                     self.promoted = str(result.path)
                     self.result = result
         except (RecorderError, SessionExists, OSError) as exc:
+            # Never throw away original bytes because metadata/manifest writes
+            # failed (disk full, permissions, ...). Keep the staging folder for
+            # manual recovery and say where it is.
+            preserved = None
+            try:
+                preserved = self.recorder.preserve_failure(
+                    f"{type(exc).__name__}: {exc}"
+                )
+            except Exception:  # noqa: BLE001 - preservation must not mask error
+                preserved = self.recorder.preserved_path
             with self.lock:
                 self.state = "failed"
-                self.error = f"{type(exc).__name__}: {exc}"
-            try:
-                self.recorder.abort()
-            except OSError:
-                pass
+                reason = f"{type(exc).__name__}: {exc}"
+                if preserved is not None:
+                    reason += f" (staged data preserved at {preserved})"
+                self.error = reason
 
     # -- control ------------------------------------------------------------ #
 

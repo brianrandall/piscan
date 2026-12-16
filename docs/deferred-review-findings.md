@@ -1,4 +1,4 @@
-# Deferred review findings (2026-12-15)
+# Review findings (2026-12-15; status updated 2026-12-16)
 
 A code review of `mac-dev` at `40e080d` reproduced five bugs on temporary data
 (real scans and services untouched). **All five are shelved by user decision
@@ -6,6 +6,29 @@ until the L2 is attached and real-capture tests can run.** None is fixed yet.
 Re-check each before fixing; line numbers are from that commit.
 
 Baseline at review time: 132 Mac / 138 Pi tests passing.
+
+## Status update (2026-12-16, field-capture readiness)
+
+- **1a FIXED:** finalize failure (or any recording failure with staged bytes)
+  now closes writers and preserves `.in-progress/...` with raw `frames.bin` and
+  `packets.bin` (plus `PRESERVE.txt`), instead of calling `abort()`. Explicit
+  abort still discards; tests cover finalize failure for both synthetic frames
+  and a live UDP capture with packet log. A zero-frame silent sensor with no
+  staged payload still leaves nothing.
+- **1b OPEN:** transport rsync/SSH failure still quarantines permanently.
+- **2a/2b FIXED:** `record_replay` carries source `point_frame` (e.g. sensor);
+  repeat offset accumulates so `--repeat 3` timestamps are strictly increasing;
+  tests cover both.
+- **3 PARTIAL:** RANSAC/explicit max radius raised to 3.0 m (redwood diameter
+  6 m), `DEFAULT_MAX_HEIGHT` raised to 30 m, `find_trunks` default
+  `max_base_radius` raised to 2.0 m and exposed via `piscan site build
+  --max-base-radius/--max-height/--max-eccentricity`; `TrunkFit.fitted` now
+  uses the same max radius; `radius_at` only labels a platform measured when
+  within 3 cm of an actual slice (10 cm above last slice is now inferred).
+  Tests include 2.7 m diameter trunk and platform just above last slice.
+- **4 OPEN:** site/export session selection and separate SKP fit remain.
+- **5 OPEN:** clean install still lacks numpy/scipy in pyproject (field laptop
+  uses `~/.venvs/piscan-mac`, which has them).
 
 | # | Area | Status | Core of the bug | Files |
 | --- | --- | --- | --- | --- |

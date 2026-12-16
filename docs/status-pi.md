@@ -211,6 +211,24 @@
   the Mac, verified (`raw/frames.bin` hash + size), cataloged as a new site
   (`avi_redwood_pi_synthetic_run--0f7b5c56`), re-import `UNCHANGED`.
 
+## Field-readiness fixes (2026-12-16, hardware still untested)
+
+- [x] **Tested (synthetic + loopback UDP):** capture failure/finalize failure
+  never deletes staged raw data. On `finalize` error the recorder closes writers
+  and preserves `.in-progress/<folder>/` with `raw/frames.bin`,
+  `raw/packets.bin` (if live) and `PRESERVE.txt`; error says where it is.
+  Explicit `abort`/discard still removes staging; a silent sensor with zero
+  staged bytes leaves nothing. Tests: `test_finalize_failure_preserves_staged_frames`,
+  `test_finalize_failure_preserves_live_packet_log`, `test_explicit_abort_still_discards_staging`.
+- [x] **Tested:** replay carries `frames.point_frame` from its source and
+  `--repeat 3` produces strictly increasing timestamps; tests cover repeat 3
+  and sensor-frame provenance.
+- [ ] **Hardware-dependent, untested on a real L2:** UDP link/Ethernet, packet
+  layout/CRC/native timestamps/point timing, IMU acquisition, packet loss, the
+  30-minute sustained capture, power-cut recovery and thermal behaviour.
+- [ ] Not built yet: full quaternion poses/motion compensation, live registered
+  cumulative map/trajectory/coverage UI, native Pi Point-LIO benchmark.
+
 ## Deferred review findings (2026-12-15)
 
 - [ ] **Shelved until the L2 is attached.** Pi-side capture/replay findings

@@ -286,3 +286,76 @@ def test_paced_stops_immediately_when_asked() -> None:
 
     frames = [Frame(timestamp_ns=index, points=()) for index in range(10)]
     assert list(paced(iter(frames), stop=stop, realtime=False)) == []
+
+
+def test_finalize_failure_preserves_staged_frames(data_root, monkeypatch) -> None:
+    from piscan_pi.recorder import Recorder
+
+    def failing_finalize(self, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Recorder, "finalize", failing_finalize)
+    manager = CaptureManager(data_root)
+    manager.start(name="disk full finalize", frames=8, points=5, realtime=False)
+    final = drained(manager)
+
+    assert final["state"] == "failed"
+    assert "No space left on device" in final["error"]
+    assert "preserved" in final["error"]
+    assert final["promoted"] is None
+    assert not (data_root / "scans").exists()
+    staged = list((data_root / ".in-progress").iterdir())
+    assert len(staged) == 1
+    # Raw frames remain decodable after the failed metadata/manifest write.
+    frames = list(iter_raw_frames(staged[0] / "raw" / "frames.bin"))
+    assert len(frames) == 8
+    assert (staged[0] / "PRESERVE.txt").is_file()
+
+
+def test_finalize_failure_preserves_live_packet_log(data_root, monkeypatch) -> None:
+    import socket
+
+    from piscan_pi.recorder import Recorder
+    from test_l2 import build_point_packet
+
+    manager = CaptureManager(data_root)
+    started = manager.start(
+        name="live disk full",
+        source="live",
+        realtime=False,
+        sensor={"host_ip": "127.0.0.1", "host_port": 0, "idle_timeout": 10},
+    )
+    port = started.source_details["sensor_udp"]["port"]
+    sender = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    for seq in range(1, 4):
+        sender.sendto(build_point_packet(seq=seq), ("127.0.0.1", port))
+    sender.close()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline and manager.status().frames < 3:
+        time.sleep(0.01)
+    assert manager.status().frames >= 3
+
+    def failing_finalize(self, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Recorder, "finalize", failing_finalize)
+    final = manager.stop()
+
+    assert final.state == "failed"
+    assert "preserved" in final.error
+    staged = list((data_root / ".in-progress").iterdir())
+    assert len(staged) == 1
+    raw = staged[0] / "raw"
+    assert (raw / "frames.bin").is_file()
+    packets = raw / "packets.bin"
+    assert packets.is_file() and packets.stat().st_size > 0
+    assert len(list(iter_raw_frames(raw / "frames.bin"))) >= 3
+
+
+def test_explicit_abort_still_discards_staging(data_root) -> None:
+    manager = CaptureManager(data_root)
+    manager.start(name="discard me", frames=5000, points=5, rate_hz=100)
+    time.sleep(0.03)
+    status = manager.abort()
+    assert status.state == "aborted"
+    assert list((data_root / ".in-progress").iterdir()) == []

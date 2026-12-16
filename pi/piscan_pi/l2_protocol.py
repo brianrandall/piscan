@@ -348,7 +348,10 @@ class PacketLogWriter:
         self.handle = handle
         self.count = 0
         self.bytes_written = 0
-        self.write(LOG_HEADER)
+        if hasattr(self.handle, "write_header"):
+            self.handle.write_header(LOG_HEADER)
+        else:
+            self.write(LOG_HEADER)
 
     def write(self, data: bytes) -> None:
         self.handle.write(data)

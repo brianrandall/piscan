@@ -144,6 +144,8 @@ def build_site_document(
     auto_trunks: bool = True,
     max_trunks: int = 60,
     max_eccentricity: float = 2.0,
+    max_height: float = 30.0,
+    max_base_radius: float = 2.0,
     trim: float = 0.999,
 ) -> SiteBuild:
     """Fit everything and assemble the document (no files written yet)."""
@@ -176,6 +178,8 @@ def build_site_document(
             ground,
             platform_height=platform_height,
             max_eccentricity=max_eccentricity,
+            max_height=max_height,
+            max_base_radius=max_base_radius,
             limit=max_trunks,
         )
 

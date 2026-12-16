@@ -92,13 +92,23 @@ class Sidecar:
         self._handle = open(path, "wb")
         self._digest = hashlib.sha256()
         self.bytes = 0
+        self.header_bytes = 0
         self._closed = False
 
-    def write(self, data: bytes) -> int:
+    def _raw_write(self, data: bytes) -> int:
         written = self._handle.write(data)
         self._digest.update(data)
         self.bytes += len(data)
         return written
+
+    def write(self, data: bytes) -> int:
+        return self._raw_write(data)
+
+    def write_header(self, data: bytes) -> int:
+        """Write fixed format header bytes (not counted as captured payload)."""
+
+        self.header_bytes += len(data)
+        return self._raw_write(data)
 
     def flush(self) -> None:
         self._handle.flush()
@@ -424,6 +434,7 @@ class Recorder:
         self.destination = self.data_root / "scans" / self.folder
 
         self._staging: Path | None = None
+        self._preserved: Path | None = None
         self._handle = None
         self._sidecars: dict[str, Sidecar] = {}
         self._digest = hashlib.sha256()
@@ -447,6 +458,23 @@ class Recorder:
         """Bytes written to ``raw/frames.bin`` so far (including the header)."""
 
         return self._raw_bytes
+
+    @property
+    def preserved_path(self) -> Path | None:
+        """Staging directory kept on disk after a failed finalize, if any."""
+
+        return self._preserved
+
+    @property
+    def has_staged_data(self) -> bool:
+        """True when anything beyond the empty header reached disk."""
+
+        if self._frames > 0 or self._raw_bytes > len(HEADER):
+            return True
+        return any(
+            sidecar.bytes > sidecar.header_bytes
+            for sidecar in self._sidecars.values()
+        )
 
     @property
     def frame_count(self) -> int:
@@ -609,6 +637,45 @@ class Recorder:
         )
         return self._result
 
+    def preserve_failure(self, reason: str | None = None) -> Path | None:
+        """Close writers and keep the staging directory for recovery.
+
+        Never deletes raw bytes. The directory is detached from ``_staging`` so
+        a later ``abort()`` cannot remove it accidentally.
+        """
+
+        path = self._staging
+        if path is None:
+            return self._preserved
+        if self._handle is not None:
+            try:
+                self._handle.flush()
+            except OSError:
+                pass
+            try:
+                self._handle.close()
+            except OSError:
+                pass
+            self._handle = None
+        for sidecar in self._sidecars.values():
+            try:
+                sidecar.close()
+            except OSError:
+                pass
+        # Best-effort recovery note; raw files remain even if this write fails
+        # (e.g. a genuinely full filesystem).
+        try:
+            (path / "PRESERVE.txt").write_text(
+                "Finalization failed; staged raw files were preserved.\n"
+                + (f"reason: {reason}\n" if reason else ""),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+        self._staging = None
+        self._preserved = path
+        return path
+
     def abort(self) -> None:
         """Discard the staging directory. A promoted session is never touched."""
 
@@ -639,7 +706,7 @@ class Recorder:
 
     def __exit__(self, exc_type, exc, traceback) -> bool:
         if exc_type is not None:
-            self.abort()
+            self.preserve_failure(f"{exc_type.__name__}: {exc}")
             return False
         if self._result is None:
             self.finalize()

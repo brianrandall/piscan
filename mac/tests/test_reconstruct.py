@@ -56,7 +56,7 @@ def foliage(centre=(1.0, 2.0), radius=0.9, z0=1.0, z1=5.0, n=6000, seed=2):
 def test_fits_a_clean_cylinder() -> None:
     points = cylinder()
 
-    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=2.5)
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=2.4)
 
     assert fit is not None and fit.fitted
     assert fit.radius_at_base == pytest.approx(0.25, abs=0.015)
@@ -267,3 +267,25 @@ def test_filter_structure_planes_drops_terrain_like_sheets() -> None:
     )
 
     assert kept == [raised_deck, wall]
+
+
+def test_fits_a_large_redwood_diameter_over_two_metres() -> None:
+    points = cylinder(radius=1.35, z1=25.0, per_slice=90)
+
+    fit = fit_trunk(points, (1.0, 2.0), region_radius=4.0, ground_z=0.0, platform_height=10.0)
+
+    assert fit is not None and fit.fitted
+    assert fit.radius_at_base == pytest.approx(1.35, abs=0.03)
+    assert fit.measured_top > 9.0
+    assert fit.platform_measured is True
+
+
+def test_platform_above_the_last_measured_slice_is_inferred() -> None:
+    points = cylinder(z1=3.05)
+
+    fit = fit_trunk(points, (1.0, 2.0), ground_z=0.0, platform_height=3.1)
+
+    assert fit is not None and fit.fitted
+    assert fit.measured_top == pytest.approx(3.0, abs=0.05)
+    assert fit.platform_measured is False
+    assert fit.radius_at_platform is not None

@@ -1,0 +1,31 @@
+# Field-readiness checklist (L2 site visit)
+
+_Updated 2026-12-16. Hardware-dependent items stay **untested** until run on
+the physical Unitree L2; do not mark them complete from simulation alone._
+
+| # | Item | Status | Notes / next |
+| --- | --- | --- | --- |
+| 1 | Real L2 Ethernet / packets / CRC / timestamps / point timing / IMU / loss | **Untested on hardware** | Before capture: `bash pi/scripts/sensor-net.sh --check`; confirm `sensor_ip`, link, `tcpdump -ni eth0 udp port 6201` (or packet log + `piscan-pi decode`). Run a short live test and inspect `raw/packets.bin`, `metadata.json` (gaps/CRC/malformed), timestamps, `packet_gaps`, observed Hz. |
+| 2 | Failed capture must keep staged frames and raw packets | **Fixed, tested synthetic/loopback** | Finalize failure preserves `.in-progress/<folder>/raw/{frames,packets}.bin` + `PRESERVE.txt`, error names path. Never auto-deletes; only explicit Discard/`abort` deletes. Test on Pi with real sensor + simulated full disk if possible. |
+| 3 | Native Pi packet log -> offline Point-LIO on Mac | **Not yet repeatable** | Needs committed Dockerfile/run script + PCD->session converter taking decoded Pi packet/frames (not only vendor bags) and producing `raw/`/canonical site artifacts. See `docs/lio-first-run.md` for manual prior run. |
+| 4 | Point-LIO / compatible LIO natively on Pi 5 | **Not started** | Must preserve Raspberry Pi OS, SSH/Tailscale; no reflash. Requires on-Pi build or lighter backend + performance check; do not disrupt existing services. |
+| 5 | Live registered cumulative map + tracking health/coverage/trajectory on 1024x600 | **Not built** | Existing Pi UI shows raw/unregistered stacked preview honestly; never label sensor-frame accumulation as registered. Needs live LIO poses + map integration. |
+| 6 | Full quaternion pose + motion compensation (contract v2) | **Not built** | `piscan-frames-v1` stores `(x,y,z,yaw)`; quaternion requires coordinated contract change, compatibility with existing recordings, and LIO integration. |
+| 7 | Handheld/tripod mobile scanning (pitch/roll, stationary init, stops, uneven terrain) | **Partially supported by capture; LIO unproven** | Recorder accepts arbitrary stops and `SIGTERM` saves; orientation/pitch/roll only representable in v2. Test physically with L2/LIO. |
+| 8 | Storage, power-cut recovery, thermal, 30 min sustained capture | **Not tested on hardware** | Check `df -h` (SD card no SSD yet), free-space guard, run 30+ min live capture, watch `vcgencmd measure_temp`/`get_throttled`, kill power and verify `.in-progress`/`PRESERVE` and recoverability. |
+| 9 | Large-redwood fitting limits / measured-vs-inferred | **Fixed, synthetic-tested** | Max radius 3 m, height 30 m, auto base radius 2 m (CLI flags), 3 cm slice tolerance; 2.7 m diameter test passes; platform 10 cm above last slice is inferred. Real redwood data still needed. |
+| 10 | Real closed-loop walk + independent tape measurements | **Field test pending** | Use redwood/known baseline; record with raw packet log; compare reconstructed geometry vs tape. |
+
+## Immediate field-safety rules
+
+- Raw capture is independent of live mapping. If LIO/mapping fails, keep raw
+  packets (`raw/packets.bin`) and frames; show an explicit tracking/live-map
+  warning. Do not claim a registered map from unposed sensor frames.
+- Never delete or overwrite a staged/failed capture automatically. On error,
+  preserve `.in-progress/<folder>/` and copy/recover bytes off the Pi before any
+  retry.
+- Do not reflash/replace Raspberry Pi OS or alter SSH/Tailscale/RustDesk/network
+  settings to install anything.
+- For tomorrow's hardware test, start with a short 30–60 s live capture on
+  Ethernet with `sensor-net.sh` ready state; verify packet log decode before a
+  full walk. Only then run a full 30-minute capture and closed-loop walk.

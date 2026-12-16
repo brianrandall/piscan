@@ -7,9 +7,15 @@ import pytest
 
 from piscan_pi import config as config_module
 from piscan_pi.cli import main
-from piscan_pi.replay import DEFAULT_STEP_NS, ReplayError, replay_frames, resolve_raw_path
-from piscan_pi.recorder import RAW_RELATIVE, record_session
-from piscan_pi.simulator import synthetic_frames
+from piscan_pi.replay import (
+    DEFAULT_STEP_NS,
+    ReplayError,
+    record_replay,
+    replay_frames,
+    resolve_raw_path,
+)
+from piscan_pi.recorder import RAW_RELATIVE, iter_raw_frames, record_session
+from piscan_pi.simulator import Frame, synthetic_frames
 
 SITE_ID = "d4e5f6a7-4444-4444-8444-444444444444"
 
@@ -290,3 +296,29 @@ def test_cli_rejects_contradictory_flags(tmp_path: Path, capsys) -> None:
         ["record", "--data-root", str(out), "--name", "z", "--frames", "1", "--repeat", "2"]
     ) == 2
     assert "replay only" in capsys.readouterr().err
+
+
+def test_replay_repeat_three_timestamps_are_strictly_increasing(tmp_path) -> None:
+    source = source_session(tmp_path, frames=5)
+    replayed = record_replay(tmp_path, source.path, repeat=3, name="repeat three")
+
+    timestamps = [frame["timestamp_ns"] for frame in iter_raw_frames(replayed.path / "raw" / "frames.bin")]
+    assert len(timestamps) == 15
+    assert all(b > a for a, b in zip(timestamps, timestamps[1:]))
+
+
+def test_replay_preserves_sensor_point_frame(tmp_path) -> None:
+    source = record_session(
+        tmp_path,
+        [
+            Frame(timestamp_ns=0, points=((1.0, 2.0, 3.0),), pose=(0.0, 0.0, 0.0, 0.0)),
+        ],
+        name="sensor source",
+        source="live",
+        point_frame="sensor",
+    )
+    replayed = record_replay(tmp_path, source.path, name="sensor replay")
+
+    metadata = json.loads((replayed.path / "metadata.json").read_text(encoding="utf-8"))
+    assert metadata["source"] == "replay"
+    assert metadata["frames"]["point_frame"] == "sensor"

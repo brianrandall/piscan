@@ -9,6 +9,7 @@ so re-encoding them is bit-stable and the replay is faithful.
 from __future__ import annotations
 
 import itertools
+import json
 import os
 from pathlib import Path
 from typing import Iterator
@@ -67,30 +68,42 @@ def replay_frames(
     offset = 0
 
     for _ in range(repeat):
-        last_ns: int | None = None
-        first_ns: int | None = None
+        last_raw: int | None = None
+        first_raw: int | None = None
         for index, record in enumerate(iter_raw_frames(path)):
             if max_frames is not None and index >= max_frames:
                 break
-            timestamp_ns = record["timestamp_ns"] + offset
-            if first_ns is None:
-                first_ns = timestamp_ns
-            last_ns = timestamp_ns
+            raw_timestamp = int(record["timestamp_ns"])
+            if first_raw is None:
+                first_raw = raw_timestamp
+            last_raw = raw_timestamp
             yield Frame(
-                timestamp_ns=timestamp_ns,
+                timestamp_ns=raw_timestamp + offset,
                 points=tuple(record["points"]),
                 pose=tuple(record["pose"]) if record["pose"] is not None else None,
                 imu=record["imu"],
             )
-        if first_ns is None or last_ns is None:
+        if first_raw is None or last_raw is None:
             return  # empty file: nothing to repeat
-        offset = last_ns - first_ns + step
+        offset += last_raw - first_raw + step
 
 
 def replay_metadata(path: Path, *, repeat: int = 1) -> dict:
     """Extra ``metadata.frames`` fields recording where the replay came from."""
 
     return {"replay_from": path.name, "replay_repeat": repeat}
+
+
+def _source_point_frame(source: str | os.PathLike[str]) -> str | None:
+    path = Path(source).expanduser()
+    metadata_path = path / "metadata.json" if path.is_dir() else path.parent.parent / "metadata.json"
+    try:
+        document = json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    frames = document.get("frames") if isinstance(document, dict) else None
+    value = frames.get("point_frame") if isinstance(frames, dict) else None
+    return value if isinstance(value, str) and value else None
 
 
 def record_replay(
@@ -106,6 +119,9 @@ def record_replay(
     path = resolve_raw_path(source)
     kwargs.setdefault("source", "replay")
     kwargs.setdefault("frame_metadata", replay_metadata(path, repeat=repeat))
+    point_frame = _source_point_frame(source)
+    if point_frame is not None:
+        kwargs.setdefault("point_frame", point_frame)
     return record_session(
         data_root,
         replay_frames(path, max_frames=max_frames, repeat=repeat),

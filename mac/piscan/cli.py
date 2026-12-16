@@ -280,6 +280,8 @@ def _cmd_site(args: argparse.Namespace) -> int:
             auto_trunks=not args.no_trunks,
             max_trunks=args.max_trunks,
             max_eccentricity=args.max_eccentricity,
+            max_height=args.max_height,
+            max_base_radius=args.max_base_radius,
             trim=args.trim,
         )
     except (SiteError, OSError, ValueError) as exc:
@@ -815,6 +817,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=2.0,
         help="reject trunk candidates with a section eccentricity above this (default 2.0)",
+    )
+    site.add_argument(
+        "--max-height",
+        type=float,
+        default=30.0,
+        help="maximum height above ground to fit a trunk (default 30 m)",
+    )
+    site.add_argument(
+        "--max-base-radius",
+        type=float,
+        default=2.0,
+        help="largest base radius accepted by auto trunk detection (default 2.0 m)",
     )
     site.add_argument("--trim", type=float, default=0.999)
     site.add_argument("--json", action="store_true")
