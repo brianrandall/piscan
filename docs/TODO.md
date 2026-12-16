@@ -259,9 +259,15 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 
 ### Exterior / L2 next steps
 
-- [ ] Repeatable Mac path from native Pi packet log → offline registration →
-  site model: commit Point-LIO recipe + PCD→session converter (currently only
-  manual Docker recipe in `docs/lio-first-run.md`).
+- [x] **Repeatable Mac path from native Pi packet log → offline registration →
+  site model (synthetic-tested; real L2 pending):** `mac/lio/` pins Point-LIO
+  (commit `18ed5976…`, external Docker container, GPL-2.0), converts
+  `raw/packets.bin` to a ROS1 bag preserving native timestamps / full-rate
+  IMU / per-point timing / calibration, runs Point-LIO, writes full-quaternion
+  trajectory + map + quality report, creates a derived registered session
+  (source capture untouched) and feeds site reconstruction (`piscan lio
+  reconstruct`, optional `--skp`). Docker synthetic smoke test tracks 2 m
+  motion end to end; real hardware capture still required.
 - [ ] Physical L2 field test once connected: decode correctness, timestamps/IMU
   sync, full-rate capture, registration drift, trunk/terrain geometry, openSkp
   measured in SketchUp.

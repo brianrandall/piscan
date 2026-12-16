@@ -1,0 +1,19 @@
+<launch>
+  <arg name="config" default="/opt/piscan/mac/lio/unilidar_l2.yaml"/>
+  <arg name="pcd_save_en" default="true"/>
+  <node pkg="point_lio_unilidar" type="pointlio_mapping" name="laserMapping" output="screen">
+    <rosparam command="load" file="$(arg config)"/>
+    <param name="use_imu_as_input" type="bool" value="false"/>
+    <param name="prop_at_freq_of_imu" type="bool" value="true"/>
+    <param name="check_satu" type="bool" value="true"/>
+    <param name="init_map_size" type="int" value="10"/>
+    <param name="point_filter_num" type="int" value="1"/>
+    <param name="space_down_sample" type="bool" value="true"/>
+    <param name="filter_size_surf" type="double" value="0.4"/>
+    <param name="filter_size_map" type="double" value="0.4"/>
+    <param name="cube_side_length" type="double" value="1000"/>
+    <param name="runtime_pos_log_enable" type="bool" value="false"/>
+    <param name="pcd_save/pcd_save_en" type="bool" value="$(arg pcd_save_en)"/>
+    <param name="pcd_save/interval" type="int" value="-1"/>
+  </node>
+</launch>

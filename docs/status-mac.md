@@ -382,6 +382,37 @@
   tests. Full details: `docs/deferred-review-findings.md` and
   `docs/field-readiness.md`.
 
+## Native packet log → Point-LIO → site pipeline (2026-12-16)
+
+- [x] **Tested (synthetic, no-physical-L2):** `mac/lio/` committed with a pinned
+  Dockerfile (`unitreerobotics/point_lio_unilidar` commit
+  `18ed5976d8fab2bd8a5148c26a40692bd3c0dc91`, GPL-2.0, external container
+  only), `unilidar_l2.yaml`/`mapping.launch`, `packet_to_bag.py`,
+  `bag_to_trajectory.py`, `entrypoint.sh`, and `make_synthetic_session.py`.
+- [x] **Tested (synthetic container end-to-end):** `mac/tests/test_lio.py`
+  includes a Docker smoke test (skipped when the image is absent): a synthetic
+  45-scan / 243 000-point / 461-IMU packet log with native timestamps converts
+  to 45 scans with per-point timing, Point-LIO produces 41 poses, 4 522 map
+  points and a 2.03 m displacement for the known 2.0 m sensor motion; the
+  derived registered session passes `piscan verify`, and `site.json` /
+  `site.glb` build from it. Raw `raw/packets.bin` hash is unchanged before and
+  after, and a failure keeps the raw capture and writes a `failed` report.
+- [x] **Tested:** `piscan lio build` / `piscan lio reconstruct` CLI and
+  `piscan.lio.run_reconstruction` unit/fake-container tests cover original
+  immutability, derived-session replacement only, failure reports, and missing
+  packet-log errors. Trajectory output keeps full quaternion `wxyz` and
+  linear/angular velocity alongside timestamped positions.
+- [x] **Tested:** `packet_to_bag.py` conversion report records counts,
+  malformed/CRC/sequence gaps, native timestamp range, IMU rate, calibration
+  consistency, missing data and warnings; logs missing IMU/timestamps fail
+  loudly rather than inventing values.
+- [ ] **Untested on hardware:** real L2 packet log conversion/Point-LIO
+  registration, actual drift, pitch/roll handheld motion, stops, and full
+  walk. Mechanical validation used the synthetic fixture only; no claim is
+  made yet for real L2 data.
+- [ ] Not started: native Pi 5 LIO benchmark, live registered map, contract v2
+  quaternion motion compensation, web UI redwood-parameter controls.
+
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate

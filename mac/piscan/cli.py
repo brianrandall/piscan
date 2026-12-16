@@ -525,6 +525,88 @@ def _cmd_migrate(args: argparse.Namespace) -> int:
     return 0 if report.ok else 1
 
 
+def _cmd_lio(args: argparse.Namespace) -> int:
+    from . import layout, lio
+
+    if args.action == "build":
+        try:
+            lio.build_image(args.image)
+        except lio.LioError as exc:
+            print(f"ERROR {exc}", file=sys.stderr)
+            return 1
+        print(f"built {args.image}")
+        return 0
+
+    if not args.data_root or not args.session:
+        print("ERROR semantics: reconstruct needs --data-root and --session", file=sys.stderr)
+        return 2
+    root = args.data_root.expanduser().resolve()
+    if not root.is_dir():
+        print(f"ERROR data root is not a directory: {root}", file=sys.stderr)
+        return 2
+    session = Path(args.session).expanduser()
+    if not session.is_dir():
+        found = layout.find_session_by_folder(root, str(args.session)) or layout.find_session(
+            root, str(args.session)
+        )
+        if found is None:
+            print(f"ERROR no such session: {args.session}", file=sys.stderr)
+            return 2
+        session = found
+    try:
+        report = lio.run_reconstruction(
+            root,
+            session,
+            image=args.image,
+            play_rate=args.play_rate,
+            scan_packets=args.scan_packets,
+            range_limit=args.range_limit,
+            drain_seconds=args.drain_seconds,
+            timeout=args.timeout,
+            build_site=not args.no_site,
+            grid=args.grid,
+            platform_height=args.platform_height,
+            max_trunks=args.max_trunks,
+            max_eccentricity=args.max_eccentricity,
+            max_height=args.max_height,
+            max_base_radius=args.max_base_radius,
+            trim=args.trim,
+            include_canopy=not args.no_canopy,
+            include_planes=not args.no_planes,
+            ground_method=args.ground,
+            export_skp=args.skp,
+            contracts_root=args.contracts,
+        )
+    except lio.LioError as exc:
+        print(f"ERROR {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(report, indent=2))
+        return 0
+    q = report.get("quality", {})
+    print(f"LIO {report.get('status')}  session={session.name}  poses={q.get('odom_poses')}  "
+          f"scans={q.get('input_scans')}  tracked={q.get('tracked_scan_ratio')}")
+    print(f"  map   {report.get('outputs', {}).get('work_dir')}/map.pcd  "
+          f"points={q.get('map_points')}  bounds={q.get('map_bounds_m')}")
+    print(f"  traj  {report.get('outputs', {}).get('work_dir')}/trajectory.json  (full quaternion wxyz)")
+    if report.get("derived_session"):
+        print(f"  map session {report['derived_session']['folder']}")
+    if report.get("site"):
+        site = report["site"]
+        print(f"  site  {site['json']}  trees={site['trees']}  ground={site['ground_faces']}  canopy={site['canopy_faces']}")
+    if report.get("site_error"):
+        print(f"  WARN site build failed: {report['site_error']}")
+    if report.get("skp"):
+        print(f"  skp   {report['skp']['path']}")
+    if report.get("skp_error"):
+        print(f"  WARN skp export failed: {report['skp_error']}")
+    for message in q.get("warnings", []):
+        print(f"  WARN {message}")
+    for message in q.get("missing_data", []):
+        print(f"  MISSING {message}")
+    return 0
+
+
 def _cmd_serve(args: argparse.Namespace) -> int:
     from .web import serve_web
 
@@ -913,6 +995,35 @@ def build_parser() -> argparse.ArgumentParser:
     reconstruct.add_argument("--limit", type=int, default=20)
     reconstruct.add_argument("--json", action="store_true")
     reconstruct.set_defaults(func=_cmd_reconstruct)
+
+    lio = subparsers.add_parser(
+        "lio",
+        help="native L2 packet log -> offline Point-LIO map/trajectory + site model",
+    )
+    lio.add_argument("action", choices=("build", "reconstruct"))
+    lio.add_argument("--data-root", type=Path)
+    lio.add_argument("--session", help="session folder name/id or path containing raw/packets.bin")
+    lio.add_argument("--image", default="piscan-lio:noetic")
+    lio.add_argument("--play-rate", type=float, default=0.5)
+    lio.add_argument("--scan-packets", type=int, default=18)
+    lio.add_argument("--range-limit", type=float, default=100.0)
+    lio.add_argument("--drain-seconds", type=float, default=5.0)
+    lio.add_argument("--timeout", type=float)
+    lio.add_argument("--grid", type=float, default=1.0)
+    lio.add_argument("--platform-height", type=float)
+    lio.add_argument("--max-trunks", type=int, default=60)
+    lio.add_argument("--max-eccentricity", type=float, default=2.0)
+    lio.add_argument("--max-height", type=float, default=30.0)
+    lio.add_argument("--max-base-radius", type=float, default=2.0)
+    lio.add_argument("--trim", type=float, default=0.999)
+    lio.add_argument("--no-canopy", action="store_true")
+    lio.add_argument("--no-planes", action="store_true")
+    lio.add_argument("--ground", choices=("csf", "lowest"), default="csf")
+    lio.add_argument("--no-site", action="store_true")
+    lio.add_argument("--skp", action="store_true")
+    lio.add_argument("--contracts", type=Path)
+    lio.add_argument("--json", action="store_true")
+    lio.set_defaults(func=_cmd_lio)
 
     serve = subparsers.add_parser(
         "serve",

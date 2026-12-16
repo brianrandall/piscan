@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import struct
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 MAGIC = b"\x55\xaa\x05\x0a"
 HEADER_SIZE = 12
@@ -191,6 +191,13 @@ class PointCloud:
     layout: int
     range_min: float
     range_max: float
+    #: Relative time of each kept point from the packet timestamp, seconds.
+    times: list[float] = field(default_factory=list)
+    #: Calibration terms carried by the packet (used to compute the points).
+    calibration: dict = field(default_factory=dict)
+    #: Seconds per point step and nominal scan period from the packet.
+    time_increment: float = 0.0
+    scan_period: float = 0.0
 
     def as_dict(self) -> dict:
         return {
@@ -235,6 +242,8 @@ def decode_point_packet(packet: Packet, *, range_limit: float = 100.0) -> PointC
     point_num = _u32(payload, layout.point_num)
     if point_num > MAX_POINTS:
         raise ProtocolError(f"point_num {point_num} exceeds {MAX_POINTS}")
+    scan_period = _f32(payload, layout.scan_period)
+    time_increment = _f32(payload, layout.time_increment)
 
     ranges = struct.unpack_from(f"<{MAX_POINTS}H", payload, layout.ranges)
     intensities = payload[layout.intensities : layout.intensities + MAX_POINTS]
@@ -250,6 +259,7 @@ def decode_point_packet(packet: Packet, *, range_limit: float = 100.0) -> PointC
 
     points: list[tuple[float, float, float]] = []
     kept_intensities: list[int] = []
+    kept_times: list[float] = []
 
     alpha = angle_min + alpha_angle_bias
     theta = start_angle + theta_angle_bias
@@ -283,7 +293,18 @@ def decode_point_packet(packet: Packet, *, range_limit: float = 100.0) -> PointC
             )
         )
         kept_intensities.append(intensities[index])
+        kept_times.append(index * time_increment)
 
+    calibration = {
+        "a_axis_dist": a_axis_dist,
+        "b_axis_dist": b_axis_dist,
+        "theta_angle_bias": theta_angle_bias,
+        "alpha_angle_bias": alpha_angle_bias,
+        "beta_angle": beta_angle,
+        "xi_angle": xi_angle,
+        "range_bias": range_bias,
+        "range_scale": range_scale,
+    }
     return PointCloud(
         timestamp_ns=sec * 1_000_000_000 + nsec,
         points=points,
@@ -293,6 +314,10 @@ def decode_point_packet(packet: Packet, *, range_limit: float = 100.0) -> PointC
         layout=len(payload),
         range_min=range_min,
         range_max=range_max,
+        times=kept_times,
+        calibration=calibration,
+        time_increment=time_increment,
+        scan_period=scan_period,
     )
 
 
