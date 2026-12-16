@@ -1292,6 +1292,16 @@ async function loadInteriorPlan(project) {
   }
 }
 
+function furnitureAxes(forward) {
+  let fx = Array.isArray(forward) ? Number(forward[0]) : NaN;
+  let fy = Array.isArray(forward) ? Number(forward[1]) : NaN;
+  if (!Number.isFinite(fx) || !Number.isFinite(fy) || (fx === 0 && fy === 0)) {
+    return [0, 1];
+  }
+  const length = Math.hypot(fx, fy) || 1;
+  return [fx / length, fy / length];
+}
+
 function renderInteriorPlan() {
   const project = state.detail;
   const scene = state.interiorPlanDoc;
@@ -1514,9 +1524,7 @@ function renderInteriorPlan() {
     const geometry = object.geometry || {};
     const center = geometry.center || [0, 0, 0];
     const size = geometry.size || [0, 0, 0];
-    const forward = Array.isArray(geometry.forward) ? geometry.forward : [0, 1];
-    const fx = Number(forward[0]) || 0;
-    const fy = Number(forward[1]) || 1;
+    const [fx, fy] = furnitureAxes(geometry.forward);
     const nx = fy;
     const ny = -fx;
     const hw = (Number(size[0]) || 0) / 2;
@@ -2715,7 +2723,7 @@ function buildInteriorModel(scene) {
     } else if (object.type === "object") {
       const center = geometry.center || [0, 0, 0];
       const size = geometry.size || [0.5, 0.5, 0.5];
-      const forward = geometry.forward || [0, 1];
+      const [fx, fy] = furnitureAxes(geometry.forward);
       const mesh = new THREE.Mesh(
         new THREE.BoxGeometry(Number(size[0]) || 0.1, Number(size[2]) || 0.1, Number(size[1]) || 0.1),
         new THREE.MeshStandardMaterial({
@@ -2725,7 +2733,7 @@ function buildInteriorModel(scene) {
         }),
       );
       mesh.position.set(Number(center[0]) || 0, Number(center[1]) || 0, Number(center[2]) || 0);
-      mesh.rotation.z = Math.atan2(-Number(forward[0]) || 0, Number(forward[1]) || 1);
+      mesh.rotation.z = Math.atan2(-fx, fy);
       addLayer("Objects", mesh);
     }
   }

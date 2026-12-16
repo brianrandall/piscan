@@ -366,6 +366,14 @@
   Chrome DOM + plan screenshot; walls, openings, furniture bounds, imperial
   dimensions and unverified-measurement warning). `scene`, `transforms`,
   `measurements` validate against contracts.
+- [x] **Fixed/tested — furniture at 45°:** furniture renderer treated a
+  forward component of `0` as missing (`|| 1`), turning every wall-aligned
+  axis-aligned object into a 45° diagonal in both the 2D interior plan and
+  Three.js interior model (all forward vectors came from importer as
+  `[±1, 0]` / `[0, ±1]`). Added `furnitureAxes()` vector fallback/normalization;
+  counters/storage/stove/oven/sink now align with walls in the rendered plan.
+  Remaining two diagonal objects (sofa ~33.7°, one table ~25.9°) are rotated
+  in the raw RoomPlan transforms.
 - [ ] Not built/untested: multi-room/multi-session placement/fusion (only
   first room imported, extras listed unplaced), viewing/using the raw photos
   and depth frames, photo-textured mesh/PLY in the viewer, editable
