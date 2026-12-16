@@ -463,6 +463,31 @@
   registration/stitching and multi-session fusion are future work; a newly
   added session does **not** silently overwrite an existing site fit.
 
+## Site SKP export + honest canopy detection (2026-12-16)
+
+- [x] **Tested:** every site build now writes a matching `.skp` into
+  `projects/<project>/exports/<session>-site<grid>.skp` from the **same
+  `SiteBuild` faces** as `site.json`/`site.glb` (no second refit), records it
+  in `exports/index.json` and sets `site.json.exports.skp`. The Exports card
+  lists it. Auto-build, web refit, `piscan site build` and `piscan lio
+  reconstruct` site output all use this path; missing openSkp degrades to a
+  reported `skp_error` without losing site.json/glb.
+- [x] **Tested — no phantom foliage:** canopy cells now require several
+  returns near their top surface (top-band support), scaled by grid area and
+  scan density, and fitted trunk columns are excluded from canopy evidence.
+  On the bare synthetic single-tree project all three sessions build **0
+  canopy faces** (`max_z: 0.0`, no Canopy layer in GLB or SKP); a dense
+  bushy-crown synthetic blob still builds a welded canopy (124 faces at
+  0.5 m grid; 30 at 1 m). The current project was rebuilt: 1 tree, 0 canopy
+  faces, 245 ground faces, 0 structures, SKP 207 KB.
+- [x] **Tested:** project `exports/site_2026_12_16_13_40--f035cf4d-site100.skp`
+  reopened through openskp with layers `Ground`, `Trunks` (no `Canopy`);
+  `site.glb` geometry names are `Ground`, `Trunks`; the web API and rendered
+  page list the SKP under Exports.
+- [ ] Untested on real foliage: density threshold tuning on a real leafy L2
+  scan (current threshold is evidence-based: dense crown blobs pass, sparse
+  stray returns/trunk columns do not).
+
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate

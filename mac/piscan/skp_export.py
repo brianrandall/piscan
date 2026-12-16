@@ -159,7 +159,6 @@ def export_site(
 
     points = trim_points(load_points(session), quantile=trim)
     ground = fit_ground(points, grid=grid, method=ground_method)
-    model = build_site(points, grid=grid, canopy_min=canopy_min, detect_trunks=False)
     ground_faces = ground.faces()
 
     planes = []
@@ -171,6 +170,7 @@ def export_site(
     measured_trunks: list[list[tuple[float, float, float]]] = []
     inferred_trunks: list[list[tuple[float, float, float]]] = []
     trunk_fits: list[dict] = []
+    trunk_fit_objects = []
     if trunk_regions:
         for cx, cy in trunk_regions:
             fit = fit_trunk(
@@ -189,6 +189,25 @@ def export_site(
             measured_trunks.extend(solid)
             inferred_trunks.extend(inferred)
             trunk_fits.append(fit.as_dict())
+            trunk_fit_objects.append(fit)
+
+    trunk_exclude: list[tuple[float, float, float]] = []
+    for fit in trunk_fit_objects:
+        radii = [fit.radius_at_base] if fit.radius_at_base else []
+        for item in fit.measured:
+            if item.profile:
+                radii.extend(item.profile)
+            elif item.radius is not None:
+                radii.append(item.radius)
+        radius = (max(radii) if radii else 0.25) + 0.25
+        trunk_exclude.append((float(fit.centre[0]), float(fit.centre[1]), float(radius)))
+    model = build_site(
+        points,
+        grid=grid,
+        canopy_min=canopy_min,
+        detect_trunks=False,
+        canopy_exclude=trunk_exclude,
+    )
 
     try:
         from openskp import create
@@ -215,7 +234,9 @@ def export_site(
 
     ground_layer = builder.add_layer("Ground", color=[146, 138, 110])
     canopy_layer = (
-        builder.add_layer("Canopy", color=[96, 170, 96]) if include_canopy else None
+        builder.add_layer("Canopy", color=[96, 170, 96])
+        if include_canopy and model.canopy_faces
+        else None
     )
     trunk_layer = builder.add_layer("Trunks", color=[120, 92, 66])
     structure_layer = (
@@ -469,6 +490,178 @@ def export_session(
         bounds=surface.bounds,
         bytes=len(payload),
         seconds=time.perf_counter() - started,
+    )
+
+
+def _is_planar(points, tolerance: float = 1e-6) -> bool:
+    if len(points) < 4:
+        return True
+    p0, p1, p2 = (np.asarray(p, dtype=float) for p in points[:3])
+    normal = np.cross(p1 - p0, p2 - p0)
+    length = np.linalg.norm(normal)
+    if length < 1e-12:
+        return False
+    normal /= length
+    return all(
+        abs(float(np.dot(np.asarray(p, float) - p0, normal))) <= tolerance
+        for p in points[3:]
+    )
+
+
+def _add_site_faces(builder, faces, material, layer) -> int:
+    """Add polygon faces to openSkp, splitting non-planar terrain quads."""
+
+    skipped = 0
+    for face in faces:
+        if _area(face) < 1e-6:
+            skipped += 1
+            continue
+        if _is_planar(face):
+            builder.add_face(_quad(face), material=material, layer=layer)
+            continue
+        # Terrain quads follow node heights and can be slightly warped;
+        # SketchUp only accepts planar faces, so split those into triangles.
+        for index in range(1, len(face) - 1):
+            builder.add_face(
+                _quad([face[0], face[index], face[index + 1]]),
+                material=material,
+                layer=layer,
+            )
+    return skipped
+
+
+def export_site_build(
+    build,
+    project_dir: str | os.PathLike[str],
+    *,
+    session_name: str,
+    label: str | None = None,
+    out_dir: str | os.PathLike[str] | None = None,
+) -> "SiteExportResult":
+    """Write a site ``.skp`` from the same ``SiteBuild`` used for site.json/glb.
+
+    This is the auto/site-build export path: layers carry exactly the faces
+    built into ``site.glb`` (no second refit), including an empty canopy only
+    when canopy faces actually exist.
+    """
+
+    import time
+
+    started = time.perf_counter()
+    try:
+        from openskp import create
+    except ImportError as exc:  # pragma: no cover - optional dependency
+        raise ExportError(
+            "openskp is not installed (pip install openskp); it is Mac-only"
+        ) from exc
+
+    document = getattr(build, "document", {}) or {}
+    ground = document.get("ground", {}) if isinstance(document.get("ground"), dict) else {}
+    fitting = document.get("fitting", {}) if isinstance(document.get("fitting"), dict) else {}
+    grid = float(ground.get("grid_m") or DEFAULT_GRID)
+    label = label or session_name
+    builder = create()
+
+    ground_faces = list(getattr(build, "ground_faces", []) or [])
+    canopy_faces = list(getattr(build, "canopy_faces", []) or [])
+    trunk_faces = list(getattr(build, "trunk_faces", []) or [])
+    structure_faces = list(getattr(build, "structure_faces", []) or [])
+
+    ground_mat = builder.add_material("ground", [146, 138, 110], 1.0)
+    canopy_mat = (
+        builder.add_material("canopy", [96, 170, 96], 1.0) if canopy_faces else None
+    )
+    trunk_mat = (
+        builder.add_material("trunks", [120, 92, 66], 1.0) if trunk_faces else None
+    )
+    structure_mat = (
+        builder.add_material("structures", [150, 160, 175], 1.0)
+        if structure_faces
+        else None
+    )
+
+    ground_layer = builder.add_layer("Ground", color=[146, 138, 110])
+    canopy_layer = (
+        builder.add_layer("Canopy", color=[96, 170, 96]) if canopy_faces else None
+    )
+    trunk_layer = (
+        builder.add_layer("Trunks", color=[120, 92, 66]) if trunk_faces else None
+    )
+    structure_layer = (
+        builder.add_layer("Structures", color=[150, 160, 175])
+        if structure_faces
+        else None
+    )
+
+    skipped = 0
+    if ground_faces:
+        skipped += _add_site_faces(builder, ground_faces, ground_mat, ground_layer)
+    if canopy_faces and canopy_mat is not None and canopy_layer is not None:
+        skipped += _add_site_faces(builder, canopy_faces, canopy_mat, canopy_layer)
+    if trunk_faces and trunk_mat is not None and trunk_layer is not None:
+        skipped += _add_site_faces(builder, trunk_faces, trunk_mat, trunk_layer)
+    if structure_faces and structure_mat is not None and structure_layer is not None:
+        skipped += _add_site_faces(
+            builder, structure_faces, structure_mat, structure_layer
+        )
+
+    payload = builder.to_bytes()
+    target_dir = (
+        Path(out_dir).expanduser().resolve()
+        if out_dir is not None
+        else Path(project_dir).expanduser().resolve() / layout.EXPORTS_SUBDIR
+    )
+    target_dir.mkdir(parents=True, exist_ok=True)
+    target = target_dir / f"{label}-site{int(round(grid * 100))}.skp"
+    descriptor, temporary = tempfile.mkstemp(prefix=".site-", dir=target_dir)
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+    trees = document.get("trees", []) if isinstance(document.get("trees"), list) else []
+    structures = (
+        document.get("structures", [])
+        if isinstance(document.get("structures"), list)
+        else []
+    )
+    stats = {
+        "grid_m": grid,
+        "canopy_min_m": fitting.get("canopy_min_m", DEFAULT_CANOPY_MIN),
+        "ground_method": ground.get("method"),
+        "ground_interpolated": ground.get("interpolated"),
+        "ground_faces": len(ground_faces),
+        "canopy_faces": len(canopy_faces),
+        "structures": len(structures),
+        "trunks": len(trees),
+        "trunk_faces": len(trunk_faces),
+        "degenerate_faces_skipped": skipped,
+    }
+    _record_export(
+        target_dir,
+        {
+            "session": session_name,
+            "file": target.name,
+            "mode": "site",
+            "stats": stats,
+            "bytes": len(payload),
+            "created_utc": _datetime.datetime.now(_datetime.timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z"),
+            "units": "metres (written as inches)",
+        },
+    )
+    return SiteExportResult(
+        path=target,
+        session=session_name,
+        bytes=len(payload),
+        seconds=time.perf_counter() - started,
+        stats=stats,
     )
 
 

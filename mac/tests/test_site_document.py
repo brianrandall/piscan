@@ -268,9 +268,17 @@ def test_auto_build_site_builds_missing_and_never_overwrites(tmp_path: Path) -> 
     outcome = auto_build_site(project)
     assert outcome["status"] == "built", outcome
     assert outcome["session"] == session.path.name
+    assert outcome["canopy_faces"] == 0
+    assert outcome["skp"] and outcome["skp"].endswith("-site100.skp")
     document = json.loads((project / "site.json").read_text(encoding="utf-8"))
     assert contracts.validate("site_geometry", document) == []
     assert document["sessions"][0]["folder"] == session.path.name
+    assert document["canopy"]["faces"] == 0
+    assert document["exports"]["skp"] == outcome["skp"]
+    skp_file = project / "exports" / outcome["skp"]
+    assert skp_file.is_file() and skp_file.stat().st_size > 0
+    index = json.loads((project / "exports" / "index.json").read_text(encoding="utf-8"))
+    assert any(item["file"] == outcome["skp"] for item in index["exports"])
     site_before = (project / "site.json").read_bytes()
 
     again = auto_build_site(project)
@@ -290,3 +298,43 @@ def test_auto_build_site_skips_interior_projects(tmp_path: Path) -> None:
     assert outcome["status"] == "skipped"
     assert outcome["reason"] == "interior"
     assert not (project / "site.json").exists()
+
+
+def test_sparse_high_returns_do_not_invent_canopy() -> None:
+    from piscan.site import build_site
+
+    rng = np.random.default_rng(31)
+    # Flat ground, one bare trunk, and sparse stray elevated returns.
+    ground = np.column_stack(
+        [rng.uniform(-5, 5, 4000), rng.uniform(-5, 5, 4000), rng.normal(0, 0.01, 4000)]
+    )
+    trunk = []
+    for z in np.arange(0.2, 6.0, 0.1):
+        for angle in np.linspace(0, 2 * math.pi, 24, endpoint=False):
+            trunk.append((0.35 * math.cos(angle), 0.35 * math.sin(angle), float(z)))
+    stray = np.column_stack(
+        [rng.uniform(-5, 5, 120), rng.uniform(-5, 5, 120), rng.uniform(1.2, 2.8, 120)]
+    )
+    model = build_site(
+        np.vstack([ground, np.asarray(trunk), stray]),
+        grid=1.0,
+        detect_trunks=False,
+        canopy_exclude=[(0.0, 0.0, 0.8)],
+    )
+    assert model.canopy_faces == []
+    assert model.canopy_max == 0.0
+
+
+def test_dense_bushy_canopy_is_welded_into_a_blob() -> None:
+    from piscan.site import build_site
+
+    rng = np.random.default_rng(32)
+    ground = np.column_stack(
+        [rng.uniform(-5, 5, 4000), rng.uniform(-5, 5, 4000), rng.normal(0, 0.01, 4000)]
+    )
+    crown = np.column_stack(
+        [rng.normal(0, 1.2, 2000), rng.normal(0, 1.2, 2000), rng.uniform(2, 4, 2000)]
+    )
+    model = build_site(np.vstack([ground, crown]), grid=0.5, detect_trunks=False)
+    assert len(model.canopy_faces) > 0
+    assert model.canopy_max == pytest.approx(4.0, abs=0.2)

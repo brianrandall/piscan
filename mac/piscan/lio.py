@@ -736,7 +736,7 @@ def run_reconstruction(
     scan_type = derived_metadata.get("scan_type") or project_doc.get("scan_type")
     if build_site and scan_type != "interior":
         try:
-            from .site_document import build_site_document, write_site
+            from .site_document import build_site_document, write_site_outputs
 
             build = build_site_document(
                 root,
@@ -757,10 +757,14 @@ def run_reconstruction(
             errors = contracts.validate("site_geometry", build.document, contracts_root)
             if errors:
                 raise LioError("site.json invalid: " + "; ".join(errors[:4]))
-            paths = write_site(build, project_dir)
+            paths = write_site_outputs(
+                build, project_dir, session_name=derived_dir.name
+            )
             report["site"] = {
                 "json": str(paths.get("site")),
                 "glb": str(paths["glb"]) if paths.get("glb") else None,
+                "skp": str(paths["skp"]) if paths.get("skp") else None,
+                "skp_error": paths.get("skp_error"),
                 "ground_faces": build.document["ground"]["faces"],
                 "ground_method": build.document["ground"]["method"],
                 "canopy_faces": build.document["canopy"]["faces"],

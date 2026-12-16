@@ -448,7 +448,7 @@ def build_project_site(project_dir: Path, payload: dict) -> dict:
         SiteError,
         build_site_document,
         select_site_session,
-        write_site,
+        write_site_outputs,
     )
 
     project_doc = _read_json(project_dir / layout.PROJECT_FILE) or {}
@@ -532,8 +532,8 @@ def build_project_site(project_dir: Path, payload: dict) -> dict:
     errors = contracts.validate("site_geometry", build.document)
     if errors:
         raise ValueError("site.json would be invalid: " + "; ".join(errors[:4]))
-    write_site(build, project_dir)
-    return {
+    paths = write_site_outputs(build, project_dir, session_name=session.name)
+    result = {
         "ok": True,
         "session": session.name,
         "params": {
@@ -551,6 +551,11 @@ def build_project_site(project_dir: Path, payload: dict) -> dict:
         },
         "site": _site_summary(project_dir),
     }
+    if paths.get("skp"):
+        result["skp"] = {"file": paths["skp"].name, "bytes": paths["skp"].stat().st_size}
+    if paths.get("skp_error"):
+        result["skp_error"] = paths["skp_error"]
+    return result
 
 
 class PiscanRequestHandler(BaseHTTPRequestHandler):

@@ -542,12 +542,18 @@ def test_site_build_endpoint_refits_with_redwood_params(tmp_path: Path) -> None:
         assert result["site"]["fitting"]["max_eccentricity"] == pytest.approx(2.5)
         assert result["site"]["fitting"]["max_height_m"] == pytest.approx(12.5)
         assert result["site"]["fitting"]["max_base_radius_m"] == pytest.approx(1.5)
+        assert result["skp"]["file"].endswith("-site50.skp")
+        skp_file = project / "exports" / result["skp"]["file"]
+        assert skp_file.is_file() and skp_file.stat().st_size > 0
+        index = json.loads((project / "exports" / "index.json").read_text(encoding="utf-8"))
+        assert any(item["file"] == result["skp"]["file"] for item in index["exports"])
         assert (project / "site.json").is_file()
         document = json.loads((project / "site.json").read_text(encoding="utf-8"))
         assert contracts.validate("site_geometry", document) == []
         assert document["fitting"]["include_canopy"] is False
         assert document["fitting"]["platform_height_m"] is None
         assert document["canopy"]["included"] is False
+        assert document["exports"]["skp"] == result["skp"]["file"]
 
         # A second request reuses the same session and persists the new params;
         # a strict eccentricity filters the circular trunk out.

@@ -67,7 +67,12 @@ For an exterior project the Mac now fills that gap automatically: after
 `piscan site build` when `site.json` is missing, and the web UI does the
 equivalent when you first open an unfitted project. Refitted/observed sites
 are never overwritten automatically. Pick/refit parameters in the Site model
-card or with `--session`; one fit uses one session.
+card or with `--session`; one fit uses one session. Each site build also writes
+the matching `.skp` from the same geometry and lists it under Exports.
+
+Canopy meshes are emitted only where cells have real top-surface support;
+sparse stray high returns and fitted bare-trunk columns do not invent
+foliage. Dense bushy crowns are still welded into a single canopy blob.
 
 ## Exporting the site
 

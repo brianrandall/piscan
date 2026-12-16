@@ -291,7 +291,9 @@ def _cmd_site(args: argparse.Namespace) -> int:
         print("ERROR generated site.json is invalid: " + "; ".join(errors), file=sys.stderr)
         return 1
 
-    paths = write_site(build, directory)
+    from .site_document import write_site_outputs
+
+    paths = write_site_outputs(build, directory, session_name=session.name)
 
     if args.json:
         print(json.dumps({"document": build.document, "paths": {k: str(v) for k, v in paths.items() if v}}, indent=2))
@@ -299,6 +301,10 @@ def _cmd_site(args: argparse.Namespace) -> int:
         print(f"SITE  {paths['site']}")
         if paths.get("glb"):
             print(f"  mesh {paths['glb']}")
+        if paths.get("skp"):
+            print(f"  skp  {paths['skp']}")
+        if paths.get("skp_error"):
+            print(f"  WARN skp export skipped: {paths['skp_error']}", file=sys.stderr)
         stats = build.document
         print(f"  ground {stats['ground']['faces']} faces ({stats['ground']['method']}), "
               f"canopy {stats['canopy']['faces']}, trees {len(stats['trees'])}, "

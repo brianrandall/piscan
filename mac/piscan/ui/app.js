@@ -584,7 +584,7 @@ function renderSiteFitForm(body, project, site) {
       }
       const trees = Number(result.site?.tree_count ?? 0);
       toast(
-        `Site rebuilt: ${trees} tree${trees === 1 ? "" : "s"} from ${result.session?.split("--")[0] || "session"}.`,
+        `Site rebuilt: ${trees} tree${trees === 1 ? "" : "s"} from ${result.session?.split("--")[0] || "session"}${result.skp ? " — SKP updated" : ""}.`,
       );
       await refreshDetailCards();
       if (state.viewMode === "plan") await loadPlan(state.detail);
@@ -621,8 +621,11 @@ async function autoBuildMissingSite(project) {
       throw new Error((result && result.error) || `HTTP ${response.status}`);
     }
     const trees = Number(result.site?.tree_count ?? 0);
+    const skpText = result.skp
+      ? "SKP exported"
+      : `SKP skipped${result.skp_error ? `: ${result.skp_error}` : ""}`;
     toast(
-      `Site model generated: ${trees} tree${trees === 1 ? "" : "s"} — 3D model and 2D plan ready.`,
+      `Site model generated: ${trees} tree${trees === 1 ? "" : "s"} — 3D model, 2D plan and ${skpText}.`,
     );
     if (!state.detail || state.detail.folder !== project.folder) return;
     await refreshDetailCards();

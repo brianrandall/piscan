@@ -172,6 +172,14 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   `export skp`, `export glb`, 2D PDF/DXF, Three.js presentation and PyMuz
   handoff all generated from the same reviewed geometry/model revision;
   exports marked stale after edits.
+- [x] **Site build also exports SKP from the shared geometry:** automatic
+  site build, web refit, `piscan site build` and LIO site output write
+  `exports/<session>-site<grid>.skp` from the same `SiteBuild` faces and
+  record it in `exports/index.json` + `site.json.exports.skp`; Exports card
+  lists it. Canopy detection now requires top-surface support and excludes
+  fitted trunk columns, so sparse noise/bare trunks do not create phantom
+  canopy (dense bushy crowns still weld into a blob). Real-canopy tuning
+  remains a field check.
 - [x] **Auto-generated site models for exterior projects:** `piscan watch`/
   `pull` auto-builds missing `site.json`/`site.glb` after catalog; opening an
   exterior project in the web UI auto-builds it if absent. Session selection

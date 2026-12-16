@@ -213,7 +213,7 @@ def auto_build_site(
             raise SiteError(
                 "generated site.json is invalid: " + "; ".join(errors[:4])
             )
-        write_site(build, project)
+        paths = write_site_outputs(build, project, session_name=session.name)
     except Exception as exc:  # noqa: BLE001 - report processing failure, keep import
         return {
             "status": "failed",
@@ -222,7 +222,7 @@ def auto_build_site(
             "error": str(exc),
         }
     document = build.document
-    return {
+    outcome = {
         "status": "built",
         "project": project.name,
         "session": session.name,
@@ -230,8 +230,47 @@ def auto_build_site(
         "structures": len(document.get("structures", [])),
         "ground_faces": document.get("ground", {}).get("faces", 0),
         "canopy_faces": document.get("canopy", {}).get("faces", 0),
-        "glb": bool(build.paths.get("glb")),
+        "glb": bool(paths.get("glb")),
+        "skp": paths["skp"].name if paths.get("skp") else None,
     }
+    if paths.get("skp_error"):
+        outcome["skp_error"] = paths["skp_error"]
+    return outcome
+
+
+def write_site_outputs(
+    build: SiteBuild,
+    directory: str | os.PathLike[str],
+    *,
+    session_name: str,
+    label: str | None = None,
+) -> dict:
+    """Write site.json/site.glb plus the matching site .skp export.
+
+    The SKP is built from the same faces as the GLB/site.json (no second fit)
+    and recorded in ``exports/index.json``. A missing/broken openSkp does not
+    prevent the site model from being written; the error is reported as
+    ``skp_error`` in the returned paths.
+    """
+
+    target = Path(directory).expanduser().resolve()
+    skp_result = None
+    skp_error = None
+    try:
+        from .skp_export import export_site_build
+
+        skp_result = export_site_build(build, target, session_name=session_name, label=label)
+    except Exception as exc:  # noqa: BLE001 - keep core site outputs
+        skp_error = f"{type(exc).__name__}: {exc}"
+    else:
+        build.document.setdefault("exports", {})["skp"] = skp_result.path.name
+
+    paths = write_site(build, target)
+    if skp_result is not None:
+        paths["skp"] = skp_result.path
+    if skp_error:
+        paths["skp_error"] = skp_error
+    return paths
 
 
 def _read_json(path: Path) -> dict:
@@ -315,7 +354,6 @@ def build_site_document(
 
     points = trim_points(load_points(session), quantile=trim)
     ground: GroundSurface = fit_ground(points, grid=grid, method=ground_method)
-    canopy = build_site(points, grid=grid, canopy_min=canopy_min, detect_trunks=False)
 
     fit_list: list[TrunkFit] = []
     if trunk_regions:
@@ -338,6 +376,25 @@ def build_site_document(
             max_base_radius=max_base_radius,
             limit=max_trunks,
         )
+
+    # Don't let a fitted bare trunk's own returns become a canopy blob.
+    trunk_exclude: list[tuple[float, float, float]] = []
+    for fit in fit_list:
+        radii = [fit.radius_at_base] if fit.radius_at_base else []
+        for item in fit.measured:
+            if item.profile:
+                radii.extend(item.profile)
+            elif item.radius is not None:
+                radii.append(item.radius)
+        radius = (max(radii) if radii else 0.25) + 0.25
+        trunk_exclude.append((float(fit.centre[0]), float(fit.centre[1]), float(radius)))
+    canopy = build_site(
+        points,
+        grid=grid,
+        canopy_min=canopy_min,
+        detect_trunks=False,
+        canopy_exclude=trunk_exclude,
+    )
 
     trunk_faces = []
     for fit in fit_list:

@@ -27,11 +27,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+import math
+
 import numpy as np
 from scipy import ndimage
 
 DEFAULT_GRID = 0.5
 DEFAULT_CANOPY_MIN = 1.0
+#: A canopy cell needs several returns close to its top surface (not one
+#: stray high outlier); the threshold scales with cell area and scan density.
+CANOPY_TOP_BAND_M = 0.5
+CANOPY_MIN_SUPPORT_BASE = 4.0
 TRUNK_RADIUS = 1.4
 TRUNK_MIN_POINTS = 30
 TRUNK_HEIGHT = 6.0
@@ -136,8 +142,15 @@ def build_site(
     trunk_radius: float = TRUNK_RADIUS,
     max_ground_faces: int | None = None,
     detect_trunks: bool = True,
+    canopy_exclude: list[tuple[float, float, float]] | None = None,
 ) -> SiteModel:
-    """DTM/DSM/CHM -> ground mesh, canopy surface and trunks."""
+    """DTM/DSM/CHM -> ground mesh, canopy surface and trunks.
+
+    ``canopy_exclude`` lists ``(x, y, radius)`` columns (fitted trunks) whose
+    returns do not count as canopy evidence. Canopy is only emitted where the
+    cell has enough returns near its top surface: a real crown is welded into
+    a blob, while sparse stray returns do not invent foliage over bare ground.
+    """
 
     xyz = np.asarray(points, dtype=np.float64)
     if len(xyz) == 0:
@@ -155,18 +168,53 @@ def build_site(
     dtm = ndimage.median_filter(dtm, size=3)
     dtm = ndimage.gaussian_filter(dtm, sigma=1.5)
 
-    # Top surface: highest return where we have data.
-    high[~data] = np.nan
-    dsm = _fill(high, ~data)
-    chm = np.clip(dsm - dtm, 0, 60)
-    chm_smooth = ndimage.gaussian_filter(chm, sigma=2.0)
+    canopy_xyz = xyz
+    if canopy_exclude:
+        keep = np.ones(len(xyz), dtype=bool)
+        for cx, cy, radius in canopy_exclude:
+            keep &= (xyz[:, 0] - cx) ** 2 + (xyz[:, 1] - cy) ** 2 > radius * radius
+        canopy_xyz = xyz[keep]
+
+    dsm = np.full(shape, np.nan, dtype=float)
+    canopy_mask = np.zeros(shape, dtype=bool)
+    chm_smooth = np.zeros(shape, dtype=float)
+    if len(canopy_xyz):
+        save_origin = origin
+        c_j = np.floor(canopy_xyz[:, :2] / grid).astype(np.int64) - save_origin.astype(np.int64)
+        c_count = np.zeros(shape, dtype=np.int32)
+        c_high = np.full(shape, -np.inf)
+        np.add.at(c_count, (c_j[:, 0], c_j[:, 1]), 1)
+        np.maximum.at(c_high, (c_j[:, 0], c_j[:, 1]), canopy_xyz[:, 2])
+        valid = c_count > 0
+        high_filled = np.where(valid, c_high, np.nan)
+        dsm = _fill(high_filled, ~valid)
+        dsm = np.where(np.isfinite(dsm), dsm, dtm)
+        chm = np.clip(dsm - dtm, 0, 60)
+        chm_smooth = ndimage.gaussian_filter(chm, sigma=2.0)
+
+        ground_at = dtm[c_j[:, 0], c_j[:, 1]]
+        top_at = c_high[c_j[:, 0], c_j[:, 1]]
+        z = canopy_xyz[:, 2]
+        elevated = z >= ground_at + canopy_min
+        near_top = elevated & (z >= top_at - CANOPY_TOP_BAND_M)
+        support = np.zeros(shape, dtype=np.int32)
+        np.add.at(support, (c_j[near_top, 0], c_j[near_top, 1]), 1)
+
+        data_counts = count[data]
+        median_count = float(np.median(data_counts)) if len(data_counts) else 0.0
+        min_support = max(
+            3,
+            int(math.ceil(CANOPY_MIN_SUPPORT_BASE * (grid / 0.5) ** 2)),
+            int(math.ceil(0.2 * median_count)),
+        )
+        canopy_mask = data & (chm_smooth >= canopy_min) & (support >= min_support)
 
     model = SiteModel(
         grid=grid,
         canopy_min=canopy_min,
         ground_min=float(np.nanmin(dtm)),
         ground_max=float(np.nanmax(dtm)),
-        canopy_max=float(np.nanmax(dsm)),
+        canopy_max=float(np.max(dsm[canopy_mask])) if canopy_mask.any() else 0.0,
         data_coverage=coverage,
     )
 
@@ -174,7 +222,6 @@ def build_site(
     # scan stops instead of growing an invented disc.
     distance = ndimage.distance_transform_edt(~data)
     usable = distance <= 3.0
-    canopy_mask = data & (chm_smooth >= canopy_min)
 
     for i, j in zip(*np.nonzero(usable)):
         model.ground_faces.append(_quad(int(i), int(j), float(dtm[i, j]), origin, grid))
