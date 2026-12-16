@@ -164,6 +164,29 @@ def parse_packet(data: bytes) -> Packet:
     return Packet(packet_type=packet_type, size=packet_size, payload=payload, crc_ok=crc_ok)
 
 
+USER_CMD_RESET_TYPE = 1
+USER_CMD_STANDBY_TYPE = 2  # value 0: start rotation, value 1: standby
+
+
+def _frame(packet_type: int, payload: bytes) -> bytes:
+    size = HEADER_SIZE + len(payload) + TAIL_SIZE
+    header = MAGIC + struct.pack("<II", packet_type, size)
+    crc = zlib.crc32(payload) & 0xFFFFFFFF
+    return header + payload + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
+
+
+def build_user_command(cmd_type: int, cmd_value: int) -> bytes:
+    """Vendor user-control command frame (type 100, 32 bytes, payload CRC)."""
+
+    return _frame(PACKET_USER_CMD, struct.pack("<II", int(cmd_type), int(cmd_value)))
+
+
+def build_work_mode(mode: int) -> bytes:
+    """Work-mode config frame (type 107, 28 bytes, mode masked to 22 bits)."""
+
+    return _frame(PACKET_WORK_MODE, struct.pack("<I", int(mode) & 0x3FFFFF))
+
+
 def parse_packets(data: bytes) -> list[Packet]:
     """Parse one or more complete L2 frames from a single UDP datagram.
 

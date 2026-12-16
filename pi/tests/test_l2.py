@@ -18,6 +18,8 @@ from piscan_pi.l2_protocol import (
     PacketLogWriter,
     ProtocolError,
     PACKET_ACK,
+    build_user_command,
+    build_work_mode,
     decode_imu_packet,
     decode_point_packet,
     parse_packet,
@@ -459,3 +461,12 @@ def test_live_capture_splits_coalesced_datagram_and_wraps_sequences(tmp_path: Pa
 
     decoded = decode_packet_session(root, session, name="Avi Redwood - coalesced decoded")
     assert decoded.frame_count == 4
+
+
+def test_builds_vendor_control_frames() -> None:
+    user = parse_packet(build_user_command(2, 0))
+    assert user.packet_type == 100 and user.size == 32 and user.crc_ok
+    assert user.payload == struct.pack("<II", 2, 0)
+    mode = parse_packet(build_work_mode(0x10))
+    assert mode.packet_type == 107 and mode.size == 28 and mode.crc_ok
+    assert struct.unpack("<I", mode.payload)[0] == 0x10

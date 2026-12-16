@@ -25,6 +25,9 @@ host_port = 6201
 interface = "eth0"
 # Fail a live capture that hears nothing for this many seconds
 idle_timeout = 15.0
+# Seconds to let the L2 spin up after "New scan" wakes it before recording.
+# Unitree guidance is up to a minute for optimal spin/thermal stability.
+warmup_seconds = 60.0
 
 [recording]
 # synthetic|replay|live. `live` reads the L2 over UDP (see [sensor]) and is the

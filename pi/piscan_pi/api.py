@@ -44,6 +44,7 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__
 from .capture import CaptureActive, CaptureError, CaptureManager, SensorUnavailable
+from .l2_control import SensorCommandError, start_sensor, stop_sensor
 from .points import (
     DEFAULT_MAX_POINTS,
     sample_frame,
@@ -91,10 +92,19 @@ class ServerState:
     sensor: dict | None = None
     captures: CaptureManager | None = None
     scan_type: str | None = None
+    warmup_seconds: float = 60.0
 
     def __post_init__(self) -> None:
         if self.captures is None:
             self.captures = CaptureManager(self.data_root)
+        raw = (self.sensor or {}).get("warmup_seconds", self.warmup_seconds)
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = 60.0
+        if not (value >= 0.0) or value != value or value > 3600:
+            value = 60.0
+        self.warmup_seconds = value
 
 
 # --------------------------------------------------------------------------- #
@@ -587,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
                     "default_source": self.state.source,
                     "disk_free_bytes": usage.free,
                     "capture": capture_status.state,
+                    "warmup_seconds": self.state.warmup_seconds,
                 },
             )
             return
@@ -752,13 +763,44 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
         path = urlparse(self.path).path.rstrip("/") or "/"
 
+        if path in ("/sensor/start", "/sensor/standby"):
+            active = self.state.captures.status()  # type: ignore[union-attr]
+            if active.state in ("starting", "recording"):
+                self._error(409, f"a capture is running: {active.folder}")
+                return
+            try:
+                if path.endswith("start"):
+                    ack = start_sensor(self.state.sensor or {})
+                else:
+                    ack = stop_sensor(self.state.sensor or {})
+            except SensorCommandError as exc:
+                self._error(503, str(exc))
+                return
+            self._send(
+                200,
+                {
+                    "ok": True,
+                    "action": "start" if path.endswith("start") else "standby",
+                    "warmup_seconds": self.state.warmup_seconds,
+                    "ack": ack,
+                },
+            )
+            return
+
         if path in ("/captures/stop", "/captures/abort"):
+            active = self.state.captures.status()  # type: ignore[union-attr]
+            was_live = active.source == "live"
             actor = self.state.captures.stop if path.endswith("stop") else self.state.captures.abort  # type: ignore[union-attr]
             try:
                 status = actor()
             except CaptureError as exc:
                 self._error(409, str(exc))
                 return
+            if was_live and (self.state.sensor or {}).get("sensor_ip"):
+                try:
+                    stop_sensor(self.state.sensor or {}, timeout=1.0)
+                except SensorCommandError:
+                    pass
             self._send(200, status.as_dict())
             return
 

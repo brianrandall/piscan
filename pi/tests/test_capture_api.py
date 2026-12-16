@@ -329,3 +329,39 @@ def test_scan_type_is_recorded_and_grouped(server) -> None:
         f"{server}/captures", {"name": "bad", "scan_type": "underground"}
     )
     assert status == 400
+
+
+def test_sensor_start_and_standby_endpoints(server, monkeypatch) -> None:
+    calls: list[tuple[str, object]] = []
+
+    def fake_start(sensor, **kwargs):
+        calls.append(("start", sensor))
+        return {"status": 1}
+
+    def fake_stop(sensor, **kwargs):
+        calls.append(("standby", sensor))
+        return {"status": 1}
+
+    monkeypatch.setattr("piscan_pi.api.start_sensor", fake_start)
+    monkeypatch.setattr("piscan_pi.api.stop_sensor", fake_stop)
+
+    status, payload = post(f"{server}/sensor/start", None)
+    assert status == 200
+    assert payload["action"] == "start"
+    assert payload["warmup_seconds"] == 60.0
+    status, payload = post(f"{server}/sensor/standby", None)
+    assert status == 200
+    assert payload["action"] == "standby"
+    assert [name for name, _ in calls] == ["start", "standby"]
+
+
+def test_sensor_start_failure_reports_503(server, monkeypatch) -> None:
+    from piscan_pi.l2_control import SensorCommandError
+
+    def failing(sensor, **kwargs):
+        raise SensorCommandError("L2 did not acknowledge")
+
+    monkeypatch.setattr("piscan_pi.api.start_sensor", failing)
+    status, payload = post(f"{server}/sensor/start", None)
+    assert status == 503
+    assert "acknowledge" in payload["error"]

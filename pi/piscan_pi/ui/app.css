@@ -669,3 +669,19 @@ label.check input {
   border-color: var(--accent);
   color: #06210d;
 }
+
+
+.warmup-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #5a4823;
+  border-radius: 9px;
+  background: #2a2112;
+  color: #f0c674;
+  font-size: 13px;
+}
+.warmup-box strong { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+.warmup-box span { color: var(--text); font-variant-numeric: tabular-nums; }

@@ -19,6 +19,10 @@ const state = {
   scanType: "exterior", // exterior | interior, for a new project
   capture: null,     // last /captures status
   captureTimer: null,
+  warmupSeconds: 60,
+  warmup: null,      // { deadline, timer } while the L2 spins up
+  pendingScan: null, // capture body waiting for the warmup timer
+  warmupTimer: null,
   frame: null,       // null = whole-session preview, else one revolution
   frameCount: 0,     // frames in the selected session
   posedFrames: 0,
@@ -85,6 +89,8 @@ async function loadHealth() {
   try {
     state.health = await api("/health");
     state.source = state.health.default_source || "synthetic";
+    const warmup = Number(state.health.warmup_seconds);
+    state.warmupSeconds = Number.isFinite(warmup) && warmup >= 0 ? warmup : 60;
     setStatus("ok", `${bytes(state.health.disk_free_bytes)} free`);
     return true;
   } catch (error) {
@@ -906,9 +912,123 @@ function updateAddLabel() {
   }
 }
 
+function stopWarmupTimer() {
+  if (state.warmupTimer) {
+    window.clearInterval(state.warmupTimer);
+    state.warmupTimer = null;
+  }
+}
+
+function resetWarmupUi() {
+  stopWarmupTimer();
+  state.warmup = null;
+  $("warmupBox").hidden = true;
+  $("newNote").hidden = false;
+  $("cancelScan").textContent = "Cancel";
+  $("submitScan").disabled = false;
+}
+
+function updateWarmupText() {
+  if (!state.warmup) return;
+  const remaining = Math.max(0, Math.ceil((state.warmup.deadline - Date.now()) / 1000));
+  state.warmup.remaining = remaining;
+  $("warmupText").textContent =
+    remaining > 0
+      ? `Recording starts in ${remaining}s — leave the scanner still while it reaches speed.`
+      : "Spin-up complete — starting recording…";
+}
+
+async function startCaptureFromScan(body, creatingProject) {
+  const started = await api("/captures", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  if ($("newDialog").open) $("newDialog").close();
+  state.newProject = false;
+
+  if (creatingProject && started.site_id) {
+    // Open the project straight away: it exists the moment its first scan
+    // starts, even though /projects only lists finished sessions.
+    await openProject({
+      site_id: started.site_id,
+      name: started.name,
+      sessions: 0,
+      points: 0,
+      last_utc: new Date().toISOString(),
+    });
+  }
+
+  // Applied last so the header keeps saying "recording".
+  applyCapture(started);
+}
+
+async function cancelWarmup() {
+  const wasWarming = Boolean(state.warmup);
+  state.pendingScan = null;
+  resetWarmupUi();
+  if ($("newDialog").open) $("newDialog").close();
+  if (wasWarming) {
+    try {
+      await api("/sensor/standby", { method: "POST" });
+    } catch {
+      /* best effort: the sensor may already be stopped */
+    }
+  }
+  loadHealth();
+}
+
+function beginWarmup(pending) {
+  state.pendingScan = pending;
+  const seconds = Math.max(0, Number(state.warmupSeconds) || 0);
+  state.warmup = { deadline: Date.now() + seconds * 1000, remaining: Math.ceil(seconds) };
+  $("newError").hidden = true;
+  $("newNote").hidden = true;
+  $("warmupBox").hidden = false;
+  $("cancelScan").textContent = "Cancel spin-up";
+  $("submitScan").disabled = true;
+  updateWarmupText();
+  if (seconds <= 0) {
+    finishWarmup();
+    return;
+  }
+  state.warmupTimer = window.setInterval(() => {
+    if (!state.warmup) return;
+    if (Date.now() >= state.warmup.deadline) finishWarmup();
+    else updateWarmupText();
+  }, 500);
+}
+
+async function finishWarmup() {
+  if (!state.warmup || state.warmup.starting) return;
+  const pending = state.pendingScan;
+  if (!pending) {
+    resetWarmupUi();
+    return;
+  }
+  state.warmup.starting = true;
+  stopWarmupTimer();
+  $("warmupText").textContent = "Spin-up complete — starting recording…";
+  try {
+    await startCaptureFromScan(pending.body, pending.creatingProject);
+    state.pendingScan = null;
+    resetWarmupUi();
+  } catch (error) {
+    state.pendingScan = null;
+    resetWarmupUi();
+    try {
+      await api("/sensor/standby", { method: "POST" });
+    } catch {
+      /* best effort */
+    }
+    $("newError").textContent = error.message;
+    $("newError").hidden = false;
+    loadHealth();
+  }
+}
+
 async function submitScan(event) {
   event.preventDefault();
-  if (state.busy) return;
+  if (state.busy || state.warmup) return;
 
   const name = $("fName").value.trim();
   if (!name) return;
@@ -938,35 +1058,23 @@ async function submitScan(event) {
 
   if (creatingProject) body.scan_type = state.scanType;
 
+  state.busy = true;
   $("submitScan").disabled = true;
   $("newError").hidden = true;
   try {
-    const started = await api("/captures", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-    $("newDialog").close();
-    state.newProject = false;
-
-    if (creatingProject && started.site_id) {
-      // Open the project straight away: it exists the moment its first scan
-      // starts, even though /projects only lists finished sessions.
-      await openProject({
-        site_id: started.site_id,
-        name: started.name,
-        sessions: 0,
-        points: 0,
-        last_utc: new Date().toISOString(),
-      });
+    if (live) {
+      // Wake the sensor first; the countdown delays the actual recorder start.
+      await api("/sensor/start", { method: "POST" });
+      beginWarmup({ body, creatingProject });
+      return;
     }
-
-    // Applied last so the header keeps saying "recording".
-    applyCapture(started);
+    await startCaptureFromScan(body, creatingProject);
   } catch (error) {
     $("newError").textContent = error.message;
     $("newError").hidden = false;
   } finally {
-    $("submitScan").disabled = false;
+    state.busy = false;
+    if (!state.warmup) $("submitScan").disabled = false;
   }
 }
 
@@ -1005,8 +1113,16 @@ async function pollCapture() {
   try {
     const status = await api("/captures");
     const wasRunning = state.capture && state.capture.state === "recording";
+    const wasSource = state.capture && state.capture.source;
     applyCapture(status);
     if (wasRunning && status.state !== "recording") {
+      if (wasSource === "live") {
+        try {
+          await api("/sensor/standby", { method: "POST" });
+        } catch {
+          /* the stop endpoint normally handles this already */
+        }
+      }
       await loadSessions({ quiet: true });
       if (status.folder) await selectSession(status.folder);
       loadHealth();
@@ -1041,7 +1157,16 @@ async function stopCapture(discard) {
 // boot
 // --------------------------------------------------------------------------
 
-$("cancelScan").addEventListener("click", () => $("newDialog").close());
+$("cancelScan").addEventListener("click", () => {
+  if (state.warmup) cancelWarmup();
+  else $("newDialog").close();
+});
+$("newDialog").addEventListener("cancel", (event) => {
+  if (state.warmup) {
+    event.preventDefault();
+    cancelWarmup();
+  }
+});
 $("newForm").addEventListener("submit", submitScan);
 $("viewInfo").addEventListener("dblclick", () => viewer.reset());
 
