@@ -23,6 +23,7 @@ const state = {
   warmup: null,      // { deadline, timer } while the L2 spins up
   pendingScan: null, // capture body waiting for the warmup timer
   warmupTimer: null,
+  autoSelectedLive: null,
   frame: null,       // null = whole-session preview, else one revolution
   frameCount: 0,     // frames in the selected session
   posedFrames: 0,
@@ -179,7 +180,20 @@ async function loadSessions({ quiet = false } = {}) {
     state.sessions = state.project
       ? rows.filter((row) => row.site_id === state.project.site_id)
       : rows;
+    let selectLive = null;
+    if (live && live.state === "recording" && live.folder) {
+      const liveRow = state.sessions.find((row) => row.folder === live.folder);
+      if (liveRow && state.autoSelectedLive !== live.folder && state.selected !== live.folder) {
+        state.autoSelectedLive = live.folder;
+        selectLive = live.folder;
+      }
+    }
     renderSessions();
+    if (selectLive) {
+      await selectSession(selectLive);
+      if (!quiet) await loadHealth();
+      return;
+    }
     if (!quiet) await loadHealth();
   } catch (error) {
     setStatus("bad", error.message.slice(0, 60));
@@ -960,6 +974,9 @@ async function startCaptureFromScan(body, creatingProject) {
 
   // Applied last so the header keeps saying "recording".
   applyCapture(started);
+  // Pick up the new in-progress session row so its raw cloud preview starts
+  // updating automatically while recording.
+  loadSessions({ quiet: true }).catch(() => {});
 }
 
 async function cancelWarmup() {
@@ -1234,10 +1251,22 @@ async function boot() {
   }
 
   setInterval(() => loadSessions({ quiet: true }), 5000);
+  let livePreviewBusy = false;
   setInterval(() => {
     const row = state.sessions.find((item) => item.folder === state.selected);
-    if (row && (row.in_progress || !row.complete_marker) && state.selected && state.frame === null) {
-      loadPoints(state.selected).catch(() => {});
+    if (
+      row &&
+      (row.in_progress || !row.complete_marker) &&
+      state.selected &&
+      state.frame === null &&
+      !livePreviewBusy
+    ) {
+      livePreviewBusy = true;
+      loadPoints(state.selected)
+        .catch(() => {})
+        .finally(() => {
+          livePreviewBusy = false;
+        });
     }
   }, 2500);
 }

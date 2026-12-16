@@ -299,6 +299,13 @@
   no point stream within 65 s, so reverted to factory mode 0; start/standby
   works without power cycling. Bit4 can be revisited after a power-cycle test
   if desired.
+- [x] **Tested (JS syntax + UI tests) / hardware pending:** while a live
+  capture is recording, the Pi UI auto-selects the in-progress session and
+  refreshes its raw point-cloud preview every 2.5 s (guarded against overlap),
+  so points accumulate in the viewer during the scan alongside the recording
+  bar's frames/points/elapsed readout. Label remains honest: in-progress live
+  points are unregistered sensor-frame points stacked at the origin; a live
+  registered map on the Pi still needs native LIO (not built).
 - [ ] **Untested / needs next capture:** real session capture + live pipeline
   (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
   thermal and power-cut behavior. Sensor is left in standby (stopped) for now.
