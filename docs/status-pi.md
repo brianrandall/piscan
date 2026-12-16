@@ -272,16 +272,23 @@
   layout 1020) and IMU (type 104, 80-byte frame) packets. 1.5 s socket check:
   311 point packets / 87 757 kept points + 366 IMU samples, 0 CRC errors;
   IMU values plausible (~10.1 m/s² accel, near-zero gyro/identity quat).
-- [ ] **Newly observed quirk to fix before capture:** real sensor coalesces
-  frames sometimes: 14 of 691 UDP datagrams were 1124 bytes = 80-byte IMU
-  frame + 1044-byte point frame in one datagram; current parser treats one
-  datagram as one packet and flags those 14 malformed. Real IMU frame is 80
-  bytes total (synthetic builder still uses 156; decoder reads payload fine).
-  Need multi-frame datagram splitting in `l2_source`/`l2_protocol` and decode
-  round-trip test.
-- [ ] **Untested / needs next capture:** real session capture + live pipeline,
-  sustained capture, thermal and power-cut behavior. Sensor is left in standby
-  (stopped) for now.
+- [x] **Fixed/tested — coalesced datagrams + real IMU framing:** real sensor
+  sometimes sends an 80-byte IMU frame + 1044-byte point frame in one
+  1124-byte UDP datagram (14/691 observed). `l2_protocol.parse_packets` splits
+  consecutive frames, `l2_source` uses it for live decode and recovery decode,
+  and `packet_to_bag.py` does too; raw packet log still records the original
+  datagram verbatim. Real IMU frames are 80 bytes total (56-byte payload);
+  synthetic builders/tests updated. Point and IMU sequences are independent
+  10-bit counters (wrap 1023→0); per-stream gap tracking implemented. Tests:
+  `pi/tests/test_l2.py` coalesced datagram + wrap cases; container synthetic
+  Point-LIO smoke still passes.
+- [x] **Tested on Pi:** Pi local `pi/config.toml` switched to
+  `recording.source = "live"` / `simulation = false`; `piscan-pi` restarted,
+  `/health` reports `default_source: "live"` and capture idle. (Kitchen scan
+  will record live L2 when the sensor is powered/streaming.)
+- [ ] **Untested / needs next capture:** real session capture + live pipeline
+  (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
+  thermal and power-cut behavior. Sensor is left in standby (stopped) for now.
 - [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
   `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
   back up within ~17 s (preflight services were enabled/active).

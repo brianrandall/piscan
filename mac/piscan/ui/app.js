@@ -695,6 +695,17 @@ function renderSite(project) {
       !hasRegisteredMap &&
       sessions.some((session) => session.point_frame === "sensor");
     if (livePending) {
+      const registration = project.live_registration;
+      if (registration && registration.status === "failed") {
+        body.append(
+          h(
+            "p",
+            "empty",
+            `Live Point-LIO registration failed: ${registration.error || "see the Mac watcher log"}. The raw capture is preserved; retry with piscan lio reconstruct.`,
+          ),
+        );
+        return;
+      }
       const message =
         state.liveRefreshTries > 36
           ? "Live scan received — Point-LIO registration is still running or failed. Check the Mac watcher log, then reload."

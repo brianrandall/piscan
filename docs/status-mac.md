@@ -488,6 +488,29 @@
   scan (current threshold is evidence-based: dense crown blobs pass, sparse
   stray returns/trunk columns do not).
 
+## Live L2 scan workflow readiness (2026-12-16)
+
+- [x] **Implemented/tested (background processing wiring):** when the Mac
+  watcher imports a live sensor-frame session (`frames.point_frame = "sensor"`
+  with `raw/packets.bin`), `auto_build_site` now invokes the pinned offline
+  Point-LIO pipeline (`lio.run_reconstruction`) automatically, producing the
+  derived registered-map session and (for exterior projects) `site.json` /
+  `site.glb` / SKP. Interior live sessions get the registered map/session
+  without an exterior site. A failed report is not retried on every watcher
+  poll; raw capture is kept. Pull/watch logs report `MAP REGISTERED` /
+  `SITE GENERATED` or a warning.
+- [x] **Tested:** live-pending UI state: when a live packet-log project is
+  opened before registration finishes, the Site card shows "registering with
+  Point-LIO…" and refreshes itself; a failed Point-LIO report shows the error
+  instead of an empty model. `project_summary` exposes `live_registration`
+  status from `processed/lio/<session>/report.json`; JS syntax checked.
+- [x] **Tested:** Mac↔Pi capture path unit tests now cover multi-frame UDP
+  datagrams (coalesced IMU+point), raw packet-log verbatim preservation and
+  recovery decode, real 80-byte IMU frames, independent 10-bit point/IMU
+  sequence wrap, and auto-LIO dispatch from `auto_build_site`. Pi local config
+  switched to live capture default. Real L2 session capture/registration is
+  the next hardware test.
+
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate

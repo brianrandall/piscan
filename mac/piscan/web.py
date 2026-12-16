@@ -330,6 +330,22 @@ def project_summary(project_dir: Path) -> dict:
     site = _site_summary(project_dir)
     model = _model_summary(project_dir)
     captures = _capture_entries(project_dir)
+    live_registration = None
+    for directory in session_dirs:
+        report = _read_json(
+            project_dir
+            / layout.PROCESSED_SUBDIR
+            / "lio"
+            / directory.name
+            / "report.json"
+        )
+        if isinstance(report, dict) and report.get("status"):
+            live_registration = {
+                "folder": directory.name,
+                "status": report.get("status"),
+                "error": report.get("error"),
+            }
+            break
     return {
         "folder": project_dir.name,
         "site_id": document.get("site_id"),
@@ -345,6 +361,7 @@ def project_summary(project_dir: Path) -> dict:
         "site": site,
         "model": model,
         "captures": captures,
+        "live_registration": live_registration,
         "counts": {
             "sessions": len(sessions),
             "inbox": len(inbox),
