@@ -322,7 +322,13 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 - [ ] Real L2 sensor connected: UDP decode, IMU/timestamp sync, full-rate
   capture, Point-LIO on real data, field accuracy.
 - [ ] First real HouseCapture bundle in a project inbox + tape-measured room.
-- [ ] Real redwood / bare-trunk scan for trunk validation.
+- [x] First real exterior L2 capture with trees (2026-12-16, stationary
+  single-view front house): imported/registered/site+SKP built; 75,099 map
+  points, 1 trunk fit (0.65 m base, foliage-contaminated above 2 m), 176
+  canopy faces, 6 structure planes; fixed black site 3D rendering (missing
+  GLB normals). [ ] Needs panned/walked multi-view capture and real-foliage
+  trunk/canopy/structure tuning; real redwood / bare-trunk validation still
+  open.
 
 ## Reference
 

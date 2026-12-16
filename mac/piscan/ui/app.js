@@ -2825,6 +2825,9 @@ async function loadModel(project) {
       } else {
         object.material?.dispose?.();
       }
+      if (!object.geometry.getAttribute("normal")) {
+        object.geometry.computeVertexNormals();
+      }
       object.material = modelMaterial(canonical);
       if (!layers.has(canonical)) layers.set(canonical, []);
       layers.get(canonical).push(object);

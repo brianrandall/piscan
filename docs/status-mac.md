@@ -523,9 +523,47 @@
   reopened through openskp with layers `Ground`, `Trunks` (no `Canopy`);
   `site.glb` geometry names are `Ground`, `Trunks`; the web API and rendered
   page list the SKP under Exports.
-- [ ] Untested on real foliage: density threshold tuning on a real leafy L2
-  scan (current threshold is evidence-based: dense crown blobs pass, sparse
-  stray returns/trunk columns do not).
+- [x] First real leafy L2 scan tested (2026-12-16 front house/trees): sparse
+  single-view foliage produced 176 patchy canopy faces and 1 contaminated
+  trunk fit; [ ] density threshold/grid tuning on a panned or walked real
+  leafy scan remains.
+
+## First real exterior live scan — front house + trees (2026-12-16)
+
+- [x] **Tested on hardware:** live Pi capture `front_house_12_16--c0622b9e`
+  (20.7 s, 4,445 point packets, 360,314 points, 5,201 IMU samples, 0 CRC /
+  malformed / gaps) imported as project `front_house_12_16--21a7a248`;
+  watcher auto-ran Point-LIO and auto-built site + SKP. Report: 247 scans,
+  **75,099 registered map points**, 98.38% tracked, path 3.31 m,
+  start/end 0.09 m, 0 missing/failures, 2 minor warnings (1 short scan,
+  3 non-monotonic event timestamps). Trajectory range is only 14 cm and yaw
+  spans 2.3°: this capture was **stationary from one viewpoint**, not panned
+  or walked, so the cloud is single-sided and sparse.
+- [x] **Site result (`site.json`, `site.glb`, 176 KB SKP):** 236 ground faces
+  (CSF, 75% interpolated from sparse ground — patchy checkerboard), 176
+  canopy faces (1 m grid, max z 15.57 m, appears as patchy columns/blobs),
+  **1 tree** `T01` at (-3.7, 9.86) base Ø 0.65 m, measured slices only to
+  z 2.02 m (`radius grows with height… foliage or branches probably
+  included`; slices alternate 0.21–0.80 m radius), 6 structure planes.
+  Structure planes include the front façade (15,443 inliers / 3.5 cm,
+  ~12.5×3.8 m) plus parallel façade layers, two near-parallel tilted roof
+  planes, and a 12 m-tall vertical plane through the tree/trunk row; corner
+  bounds are inflated by distant outlier points (16–19 m rectangles).
+  Canopy footprint spans ~15×8 m but only one trunk fits, so leafy
+  multi-trunk/tree tuning and structure-plane outlier filtering are still
+  needed.
+- [x] **Fixed/tested — site 3D rendering was black:** `site.glb` omits NORMAL
+  attributes; Three.js `MeshStandardMaterial` lit the meshes with zero
+  normals so every site 3D model rendered near-black. `loadModel` now calls
+  `computeVertexNormals()` when normals are absent. Verified in headless
+  Chrome (SwiftShader WebGL) on this project: Ground/Canopy/Trunks now show
+  colours (2D plan renders canopy blob + `T01`; Structures is off by
+  default). No GLB format change.
+- [ ] Untested / next: panned or walked multi-view exterior capture
+  (5–10 s dwell per direction, more than 20 s total) to fill the cloud;
+  multi-tree trunk detection/fitting and canopy smoothing on real foliage;
+  robust structure-plane bounds / rejecting foliage planes; denser ground
+  coverage; visual inspection of the generated SKP outside the Exports list.
 
 ## Live L2 scan workflow readiness (2026-12-16)
 

@@ -324,9 +324,14 @@
   stopped it (RX 0/s). Sensor left quiet in standby; next power-up stays still
   until New scan. Earlier live mode-bit4 write without reboot didn't wake point
   stream; it requires the power cycle and now works.
-- [ ] **Untested / needs next capture:** real session capture + live pipeline
-  (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
-  thermal and power-cut behavior. Sensor is left in standby (stopped) for now.
+- [x] **Tested on hardware — real live capture + Mac pipeline:** real Pi UI
+  captures `kitchen_test_12_16--9a9032e1` (interior) and
+  `front_house_12_16--c0622b9e` (exterior, 20.7 s, 4,445 point packets,
+  360,314 points, 5,201 IMU, 0 CRC/malformed/gaps) synced to the Mac and
+  auto-ran Point-LIO (exterior: 75,099 map points, 98.38% tracked) plus
+  site/site.glb/SKP generation. Capture used CMD START mode after warmup;
+  sensor returned to standby. [ ] Still untested: sustained capture, thermal
+  and power-cut behavior, and a panned/walked exterior capture from the Pi.
 - [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
   `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
   back up within ~17 s (preflight services were enabled/active).
