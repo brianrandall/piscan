@@ -265,11 +265,23 @@
   real calibration/time_increment/scan_period values), then standby stopped
   the stream again (eth0 RX delta 0). No capture session was written in this
   check.
-- [ ] **Untested / needs next capture:** IMU packet presence — the real stream
-  yielded **0 type-104 IMU packets** (only point packets type 102), so check
-  sensor work-mode bit 2 / IMU enable and configure/query work mode before
-  LIO; also real session capture + live pipeline, sustained capture, thermal
-  and power-cut behavior. Sensor is left in standby (stopped) for now.
+- [x] **Tested on hardware — IMU enabled via work mode + power cycle:**
+  initial power-on had point packets only (0 IMU). Sent vendor work-mode
+  command type 107 mode `0` (standard/3D/IMU enabled/Ethernet/auto-start),
+  ACKed OK; after one power cycle the sensor streamed **both** point (type 102,
+  layout 1020) and IMU (type 104, 80-byte frame) packets. 1.5 s socket check:
+  311 point packets / 87 757 kept points + 366 IMU samples, 0 CRC errors;
+  IMU values plausible (~10.1 m/s² accel, near-zero gyro/identity quat).
+- [ ] **Newly observed quirk to fix before capture:** real sensor coalesces
+  frames sometimes: 14 of 691 UDP datagrams were 1124 bytes = 80-byte IMU
+  frame + 1044-byte point frame in one datagram; current parser treats one
+  datagram as one packet and flags those 14 malformed. Real IMU frame is 80
+  bytes total (synthetic builder still uses 156; decoder reads payload fine).
+  Need multi-frame datagram splitting in `l2_source`/`l2_protocol` and decode
+  round-trip test.
+- [ ] **Untested / needs next capture:** real session capture + live pipeline,
+  sustained capture, thermal and power-cut behavior. Sensor is left in standby
+  (stopped) for now.
 - [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
   `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
   back up within ~17 s (preflight services were enabled/active).
