@@ -76,9 +76,11 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
    safely extracted to `processed/<capture_id>/bundle/`, parsed for RoomPlan
    walls/openings/floor/furniture, and written to canonical `model/` files;
    Capture card lists rooms/assets and the 3D model tab renders the room.
-   Still to verify against a **real** iPad export (manifest fields, multi-room
-   bundles, photos/depth display); two-room placement remains later. Generic
-   inbox adapters for L2 interior and other point-cloud/mesh exports remain
+   **Real single-room iPad export tested (2026-12-16):** `house-project/1`/
+   `house-capture/5` kitchen bundle imported to model/scene.json (3 walls, 4
+   openings, 13 objects, 14.59 m²) and rendered in 3D/2D; nested session
+   layout + manifest detection fixed. Still untested: multi-room bundles,
+   photos/depth display, generic inbox adapters for L2 interior and other point-cloud/mesh exports remain
    — 3D Model Anything is one source, not the definition of interiors.
 4. **Phase 04 · Companion viewer workspaces (slice 1 done, expand next).**
    Project browser + Three.js viewer with layer controls, provenance and

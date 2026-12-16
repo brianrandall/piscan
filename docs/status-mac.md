@@ -338,8 +338,39 @@
   geometry method/confidence and unverified measurement warning; verified in
   headless Chrome (13'-1 1/2" x 9'-10 1/8" room, 8'-2 7/16" walls, door/window
   widths, 129.2 ft²). 156 Mac / 139 Pi tests pass.
-- [ ] Untested/not built: real HouseCapture export, multi-room placement,
-  photo/depth asset viewing, editable corrections/provenance editing.
+- [x] Tested on a real single-room HouseCapture export (2026-12-16); [ ] not built:
+  multi-room placement, photo/depth asset viewing, editable corrections/provenance editing.
+
+## Real HouseCapture import — 3D Model Anything kitchen bundle (2026-12-16)
+
+- [x] **Tested on a real iPad export:** user dropped
+  `kitchen.zip` (108,953,748 bytes, 1,272 members, `house-project/1` wrapper
+  with `house.json`, session manifest `house-capture/5`, room-0).
+  `scan_inbox` now prefers the session `manifest.json` over `house.json`
+  (detects `house-capture` v5). Importer fixes: unwrap the top-level project
+  folder when it contains `house.json`/`sessions`/`zones`; discover RoomPlan
+  JSON under `sessions/<name>/rooms/room-N.json` with the session manifest for
+  room name; nested asset counting (`photos.json`/`frames.json` may be JSON
+  arrays); regression test with a real-style nested zip fixture.
+- [x] **Imported result (`cap_8ff47c569003`, model_revision 1):**
+  **Kitchen** room, 3 walls (lengths 4.778 m / 6.501 m / 2.244 m, heights
+  2.49 / 3.09 / 1.95 m), 4 openings (door 0.821×1.968 m; windows
+  0.608×1.075 m and 2.510×1.192 m; opening 0.591×1.900 m), floor polygon
+  area **14.5908 m² (157.1 ft²)**, 13 RoomPlan objects (storage/cabinet,
+  table, chairs, sink, stove, oven, sofa; low/medium confidence), 19
+  measurements (all `unverified` pending field check). Assets preserved:
+  58 photos, 400 depth frames, one 8.0 MB `room-0.ply` mesh, 3 USDZ packages,
+  1,272 files extracted under `processed/cap_8ff47c569003/bundle/`.
+- [x] **Tested:** `/api/projects/kitchen_test_12_16--3d6b67d9/model` and UI
+  `3D model` / interior `2D plan` render the real imported room (headless
+  Chrome DOM + plan screenshot; walls, openings, furniture bounds, imperial
+  dimensions and unverified-measurement warning). `scene`, `transforms`,
+  `measurements` validate against contracts.
+- [ ] Not built/untested: multi-room/multi-session placement/fusion (only
+  first room imported, extras listed unplaced), viewing/using the raw photos
+  and depth frames, photo-textured mesh/PLY in the viewer, editable
+  corrections/provenance history, and field tape verification of RoomPlan
+  dimensions. RoomPlan object boxes are approximate and some overlap.
 
 ## Inbox ingestion (2026-12-15)
 

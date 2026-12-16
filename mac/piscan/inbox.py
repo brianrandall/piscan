@@ -197,6 +197,7 @@ def _inspect_directory(path: Path) -> tuple[dict | None, str | None]:
     names: list[str] = []
     manifest: object | None = None
     raw_text = ""
+    candidates: list[tuple[int, int, str, Path]] = []
     for child in sorted(path.rglob("*")):
         if not child.is_file():
             continue
@@ -204,13 +205,17 @@ def _inspect_directory(path: Path) -> tuple[dict | None, str | None]:
         if any(part.startswith(".") for part in relative.split("/")):
             continue
         names.append(relative)
-        if child.name in ("manifest.json", "metadata.json", "house.json") and manifest is None:
-            try:
-                raw = child.read_bytes()[:2_000_000]
-            except OSError:
-                continue
-            raw_text = raw.decode("utf-8", errors="replace")
-            manifest = _read_manifest_bytes(raw)
+        if child.name in ("manifest.json", "metadata.json", "house.json"):
+            rank = 0 if child.name == "manifest.json" else (1 if child.name == "metadata.json" else 2)
+            candidates.append((rank, relative.count("/"), relative, child))
+    for _rank, _depth, _relative, child in sorted(candidates):
+        try:
+            raw = child.read_bytes()[:2_000_000]
+        except OSError:
+            continue
+        raw_text = raw.decode("utf-8", errors="replace")
+        manifest = _read_manifest_bytes(raw)
+        break
     if not names:
         return None, "empty directory"
     return _detect_from_manifest(names, manifest, raw_text=raw_text), None
@@ -243,14 +248,14 @@ def _inspect_zip(path: Path) -> tuple[dict | None, str | None]:
     manifest: object | None = None
     raw_text = ""
     manifest_info = None
-    for info in sorted(infos, key=lambda item: (item.filename.count("/"), item.filename)):
-        if info.filename.rsplit("/", 1)[-1] in (
-            "manifest.json",
-            "metadata.json",
-            "house.json",
-        ):
-            manifest_info = info
-            break
+    named = []
+    for info in infos:
+        name = info.filename.rsplit("/", 1)[-1]
+        if name in ("manifest.json", "metadata.json", "house.json"):
+            rank = 0 if name == "manifest.json" else (1 if name == "metadata.json" else 2)
+            named.append((rank, info.filename.count("/"), info.filename, info))
+    if named:
+        manifest_info = sorted(named)[0][3]
     if manifest_info is not None:
         try:
             with zipfile.ZipFile(path) as archive:

@@ -10,7 +10,7 @@ from piscan.housecapture import HouseCaptureError, import_capture
 from piscan.inbox import list_captures, list_inbox, scan_inbox
 from piscan import housecapture
 
-from house_fixture import make_house_zip, room_payload
+from house_fixture import make_house_project_zip, make_house_zip, room_payload
 
 
 def make_project(tmp_path: Path) -> Path:
@@ -190,3 +190,35 @@ def test_refuses_second_capture_without_registration(tmp_path: Path) -> None:
     )
     assert scene["model_revision"] == 1
     assert (project / layout.RAW_SUBDIR / second["capture_id"] / "second.zip").is_file()
+
+
+def test_real_style_nested_house_project_bundle(tmp_path: Path) -> None:
+    import json
+
+    project = make_project(tmp_path)
+    data = make_house_project_zip()
+    entry = register_zip(project, data)
+    assert entry["detected_format"] == "house-capture"
+    assert entry["detected_version"] == "5"
+
+    result = import_capture(project, entry["capture_id"])
+    assert result["status"] == "ready"
+    room = result["rooms"][0]
+    assert room["name"] == "Kitchen"
+    assert room["wall_count"] == 4
+    assert room["opening_count"] == 2
+    assert room["object_count"] == 1
+    assert room["source_file"].endswith("rooms/room-0.json")
+    assert result["assets"]["photos"] == 2
+    assert result["assets"]["depth_frames"] == 1
+    assert result["assets"]["roomplan_json"] == [
+        "sessions/2026-12-16 14.07.31/rooms/room-0.json"
+    ]
+    assert result["assets"]["manifest"] is True
+    bundle = project / layout.PROCESSED_SUBDIR / entry["capture_id"] / "bundle"
+    assert (bundle / "house.json").is_file()
+    assert not (bundle / "2026-12-16 14.07.31").exists()  # wrapper unwrapped
+    scene = json.loads((project / layout.MODEL_SUBDIR / "scene.json").read_text(encoding="utf-8"))
+    assert contracts.validate("scene", scene) == []
+    assert scene["rooms"][0]["name"] == "Kitchen"
+    assert len(scene["objects"]) == 1 + 4 + 2 + 1

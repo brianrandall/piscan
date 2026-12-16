@@ -145,3 +145,55 @@ def make_house_zip(*, room_index: int = 0, room: dict | None = None, format_stri
         archive.writestr("depth/frames.json", "[]")
         archive.writestr("mesh/room-0.ply", "ply\nformat ascii 1.0\n")
     return buffer.getvalue()
+
+
+def make_house_project_zip(*, room_name: str = "Kitchen") -> bytes:
+    """Real 3D Model Anything house-project layout: one zip wrapping a
+    house.json + per-session folder with manifest/rooms/photos/depth/mesh."""
+
+    session = "2026-12-16 14.07.31"
+    base = f"{session}"
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(
+            f"{base}/house.json",
+            json.dumps(
+                {
+                    "format": "house-project/1",
+                    "name": "kitchen",
+                    "rooms": [
+                        {"id": "room-uuid", "name": room_name, "active": {"session": session, "index": 0}}
+                    ],
+                    "sessions": [{"id": session, "rooms": [0]}],
+                }
+            ),
+        )
+        archive.writestr(
+            f"{base}/sessions/{session}/manifest.json",
+            json.dumps(
+                {
+                    "format": "house-capture/5",
+                    "session": session,
+                    "rooms": [{"index": 0, "name": room_name, "file": "rooms/room-0.json"}],
+                    "photoCount": 2,
+                    "depthFrameCount": 1,
+                }
+            ),
+        )
+        archive.writestr(
+            f"{base}/sessions/{session}/rooms/room-0.json",
+            json.dumps(room_payload()),
+        )
+        archive.writestr(
+            f"{base}/sessions/{session}/photos/photos.json",
+            json.dumps([{"file": "photos/0000.jpg"}, {"file": "photos/0001.jpg"}]),
+        )
+        archive.writestr(
+            f"{base}/sessions/{session}/depth/frames.json",
+            json.dumps([{"file": "depth/0000.f16z"}]),
+        )
+        archive.writestr(
+            f"{base}/sessions/{session}/mesh/room-0.ply",
+            "ply\nformat ascii 1.0\n",
+        )
+    return buffer.getvalue()

@@ -192,10 +192,16 @@ def _extract_source_to_processed(project_dir: Path, entry: dict) -> Path:
         if (
             len(children) == 1
             and children[0].is_dir()
-            and (
-                (children[0] / "manifest.json").is_file()
-                or (children[0] / "rooms").is_dir()
-                or (children[0] / "structure.json").is_file()
+            and any(
+                (children[0] / marker).exists()
+                for marker in (
+                    "manifest.json",
+                    "rooms",
+                    "structure.json",
+                    "house.json",
+                    "sessions",
+                    "zones",
+                )
             )
         ):
             bundle_source = children[0]
@@ -216,6 +222,56 @@ def _extract_source_to_processed(project_dir: Path, entry: dict) -> Path:
 # ---------------------------------------------------------------------------
 # bundle parsing
 # ---------------------------------------------------------------------------
+
+
+_ROOM_JSON = re.compile(r"^room-(\d+)\.json$", re.IGNORECASE)
+
+
+def _room_sources(bundle_root: Path) -> list[tuple[int, Path, dict]]:
+    """Find RoomPlan room JSON files in flat or house-project bundles.
+
+    Returns ``(room_index, path, session_manifest)`` sorted by session folder
+    then index. Real 3D Model Anything house-project zips nest each session
+    under ``sessions/<name>/`` with its own ``manifest.json`` and ``rooms/``;
+    older single-session bundles keep them at the bundle root.
+    """
+
+    sources: list[tuple[int, Path, dict]] = []
+    root_manifest = _read_json(bundle_root / "manifest.json") or {}
+    rooms_dir = bundle_root / "rooms"
+    if rooms_dir.is_dir():
+        for child in sorted(rooms_dir.iterdir(), key=lambda item: item.name):
+            match = _ROOM_JSON.match(child.name)
+            if match and child.is_file():
+                sources.append((int(match.group(1)), child, root_manifest))
+
+    sessions_dir = bundle_root / "sessions"
+    if sessions_dir.is_dir():
+        for session_dir in sorted(sessions_dir.iterdir(), key=lambda item: item.name):
+            if not session_dir.is_dir() or session_dir.name.startswith("."):
+                continue
+            session_manifest = _read_json(session_dir / "manifest.json") or {}
+            nested_rooms = session_dir / "rooms"
+            if nested_rooms.is_dir():
+                for child in sorted(nested_rooms.iterdir(), key=lambda item: item.name):
+                    match = _ROOM_JSON.match(child.name)
+                    if match and child.is_file():
+                        sources.append((int(match.group(1)), child, session_manifest))
+
+    if not sources:
+        for candidate in (bundle_root / "structure.json",):
+            if candidate.is_file():
+                sources.append((0, candidate, root_manifest))
+        if sessions_dir.is_dir():
+            for session_dir in sorted(sessions_dir.iterdir(), key=lambda item: item.name):
+                candidate = session_dir / "structure.json"
+                if session_dir.is_dir() and candidate.is_file():
+                    manifest = _read_json(session_dir / "manifest.json") or {}
+                    sources.append((0, candidate, manifest))
+        # Ignore synthesize structure.json if no actual room files.
+        sources = [item for item in sources if item[1].name != "structure.json" or item[1].is_file()]
+    sources.sort(key=lambda item: (item[1].parent.as_posix(), item[0]))
+    return sources
 
 
 def _room_name(manifest: dict, index: int) -> str:
@@ -722,8 +778,19 @@ def _asset_summary(bundle_root: Path) -> dict:
     files = [path for path in bundle_root.rglob("*") if path.is_file()]
     relative = [path.relative_to(bundle_root).as_posix() for path in files]
 
-    def json_count(relative_name: str) -> int | None:
-        document = _read_json(bundle_root / relative_name)
+    def find_json(suffix: str) -> object | None:
+        target = suffix.lower()
+        for name in relative:
+            low = name.lower()
+            if low == target or low.endswith("/" + target):
+                try:
+                    return json.loads((bundle_root / name).read_text(encoding="utf-8"))
+                except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+                    return None
+        return None
+
+    def json_count(suffix: str) -> int | None:
+        document = find_json(suffix)
         return len(document) if isinstance(document, list) else None
 
     photos = json_count("photos/photos.json")
@@ -731,24 +798,29 @@ def _asset_summary(bundle_root: Path) -> dict:
         photos = sum(
             1
             for name in relative
-            if name.lower().startswith("photos/")
+            if (
+                name.lower().startswith("photos/")
+                or "/photos/" in name.lower()
+            )
             and Path(name).suffix.lower() in (".jpg", ".jpeg", ".png")
         )
     depth = json_count("depth/frames.json")
     if depth is None:
         depth = sum(1 for name in relative if name.lower().endswith(".f16z"))
+    roomplan_json = [
+        name
+        for name in relative
+        if re.search(r"(^|/)rooms/room-\d+\.json$", name.lower())
+    ]
     return {
         "files": len(files),
         "photos": photos,
         "depth_frames": depth,
         "meshes": [name for name in relative if name.lower().endswith((".ply", ".obj"))],
-        "roomplan_json": [
-            name
-            for name in relative
-            if re.match(r"^rooms/room-\d+\.json$", name.lower())
-        ],
-        "manifest": (bundle_root / "manifest.json").is_file(),
-        "structure": (bundle_root / "structure.json").is_file(),
+        "roomplan_json": roomplan_json,
+        "usdz": [name for name in relative if name.lower().endswith(".usdz")],
+        "manifest": any(name.lower().endswith("manifest.json") for name in relative),
+        "structure": any(name.lower().endswith("structure.json") for name in relative),
     }
 
 
@@ -804,40 +876,41 @@ def import_capture(
 
     try:
         bundle_root = _extract_source_to_processed(directory, entry)
-        manifest = _read_json(bundle_root / "manifest.json") or {}
-        declared_format = manifest.get("format")
-        if isinstance(declared_format, str) and declared_format and not declared_format.lower().startswith(SUPPORTED_FORMAT):
-            raise HouseCaptureError(
-                f"unsupported bundle format {declared_format!r}; expected {SUPPORTED_FORMAT}/N"
-            )
-        room_files = []
-        rooms_dir = bundle_root / "rooms"
-        if rooms_dir.is_dir():
-            for child in sorted(rooms_dir.iterdir(), key=lambda item: item.name):
-                match = re.match(r"^room-(\d+)\.json$", child.name)
-                if match and child.is_file():
-                    room_files.append((int(match.group(1)), child))
-        room_files.sort(key=lambda item: item[0])
-        if not room_files:
-            structure = bundle_root / "structure.json"
-            if structure.is_file():
-                room_files = [(0, structure)]
-        if not room_files:
+        discovered = _room_sources(bundle_root)
+        if not discovered:
             raise HouseCaptureError(
                 "no RoomPlan room JSON found (rooms/room-N.json or structure.json)"
             )
-        room_index, room_path = room_files[0]
+        room_index, room_path, manifest = discovered[0]
+        root_manifest = _read_json(bundle_root / "manifest.json") or {}
+        declared_format = manifest.get("format") or root_manifest.get("format")
+        if isinstance(declared_format, str) and declared_format and declared_format.lower().startswith("house-project/"):
+            pass  # outer house-projects wrapper; room format is judged by session manifest
+        elif isinstance(declared_format, str) and declared_format and not declared_format.lower().startswith(SUPPORTED_FORMAT):
+            raise HouseCaptureError(
+                f"unsupported bundle format {declared_format!r}; expected {SUPPORTED_FORMAT}/N"
+            )
         unplaced_rooms = [
-            child.relative_to(bundle_root).as_posix() for _idx, child in room_files[1:]
+            child.relative_to(bundle_root).as_posix() for _idx, child, _m in discovered[1:]
         ]
         payload = _read_json(room_path)
         if payload is None:
             raise HouseCaptureError(f"unreadable RoomPlan JSON: {room_path.name}")
+        room_name = _room_name(manifest, room_index)
+        if room_name.startswith("Room ") and manifest is not root_manifest:
+            house = _read_json(bundle_root / "house.json") or {}
+            house_rooms = house.get("rooms") if isinstance(house.get("rooms"), list) else []
+            for item in house_rooms:
+                if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"].strip():
+                    active = item.get("active") if isinstance(item.get("active"), dict) else {}
+                    if item.get("id") or active:
+                        room_name = item["name"].strip()
+                        break
         parsed = _parse_room(
             payload,
             capture_id=capture_id,
             room_index=room_index,
-            room_name=_room_name(manifest, room_index),
+            room_name=room_name,
             source_file=room_path.relative_to(bundle_root).as_posix(),
         )
 
