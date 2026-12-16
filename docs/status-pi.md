@@ -317,6 +317,13 @@
   in-progress session, so the raw cloud preview actually appears; reload the
   browser to get the updated JS. Tests added for abort socket release, API
   standby on abort, staging-base selection.
+- [x] **Tested on hardware — power-on CMD START mode:** after setting work
+  mode `0x10` (bit4 power-on waits for start command) and power-cycling, the
+  L2 came up **quiet** (`eth0` RX delta 0/s). `POST /sensor/start` ACKed and
+  the first point packet arrived at **22.5 s** (IMU too); `POST /sensor/standby`
+  stopped it (RX 0/s). Sensor left quiet in standby; next power-up stays still
+  until New scan. Earlier live mode-bit4 write without reboot didn't wake point
+  stream; it requires the power cycle and now works.
 - [ ] **Untested / needs next capture:** real session capture + live pipeline
   (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
   thermal and power-cut behavior. Sensor is left in standby (stopped) for now.
