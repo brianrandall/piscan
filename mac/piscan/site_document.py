@@ -78,6 +78,162 @@ def _project_of(session: Path) -> Path | None:
     return candidate if (candidate / layout.PROJECT_FILE).is_file() else None
 
 
+def project_sessions(project_dir: str | os.PathLike[str]) -> list[Path]:
+    """Completed/linked session folders inside a project, sorted by name."""
+
+    project = Path(project_dir)
+    scans_dir = project / layout.SCANS_SUBDIR
+    if not scans_dir.is_dir():
+        return []
+    return sorted(
+        (
+            entry
+            for entry in scans_dir.iterdir()
+            if entry.is_dir()
+            and not entry.name.startswith(".")
+            and (entry / "metadata.json").is_file()
+        ),
+        key=lambda item: item.name,
+    )
+
+
+def select_site_session(
+    project_dir: str | os.PathLike[str],
+    *,
+    requested: str | None = None,
+) -> Path:
+    """Pick the session a project site fit should use, deterministically.
+
+    Order: an explicitly requested folder, the session already recorded in
+    ``site.json`` (so refits keep the same source), the project's anchor
+    session, then the largest raw payload. The anchor-first rule means a
+    project created from a first scan stays anchored there when extra sessions
+    are added later.
+    """
+
+    project = Path(project_dir)
+    sessions = project_sessions(project)
+    if not sessions:
+        raise SiteError("project has no sessions to fit")
+
+    if requested is not None:
+        needle = str(requested).strip()
+        for session in sessions:
+            if session.name == needle:
+                return session
+        for session in sessions:
+            metadata = _metadata(session)
+            if metadata.get("session_id") == needle:
+                return session
+        raise SiteError(f"session not found in project: {requested}")
+
+    existing = _read_json(project / SITE_FILE)
+    if isinstance(existing, dict):
+        rows = existing.get("sessions")
+        if isinstance(rows, list):
+            for item in rows:
+                if not isinstance(item, dict):
+                    continue
+                folder = item.get("folder")
+                if isinstance(folder, str):
+                    for session in sessions:
+                        if session.name == folder:
+                            return session
+
+    project_doc = _read_json(project / layout.PROJECT_FILE) or {}
+    anchor = project_doc.get("anchor_session_id")
+    if isinstance(anchor, str) and anchor:
+        for session in sessions:
+            if _metadata(session).get("session_id") == anchor and (
+                (session / "raw" / "frames.bin").is_file()
+            ):
+                return session
+
+    def raw_bytes(directory: Path) -> int:
+        for relative in ("raw/frames.bin", "raw/packets.bin"):
+            candidate = directory / relative
+            if candidate.is_file():
+                return candidate.stat().st_size
+        return 0
+
+    return max(sessions, key=lambda session: (raw_bytes(session), session.name))
+
+
+def auto_build_site(
+    project_dir: str | os.PathLike[str],
+    *,
+    contracts_root: str | os.PathLike[str] | None = None,
+    **build_kwargs,
+) -> dict:
+    """Build `site.json`/`site.glb` for an exterior project if it has none yet.
+
+    Automatic processing never overwrites an existing site model (including
+    user-tuned fitting settings). Returns a small status dictionary rather than
+    raising for expected skips so the watcher can report them without failing
+    the import.
+    """
+
+    project = Path(project_dir)
+    if (project / SITE_FILE).is_file():
+        return {"status": "skipped", "reason": "site_exists", "project": project.name}
+    project_doc = _read_json(project / layout.PROJECT_FILE)
+    if not isinstance(project_doc, dict):
+        return {"status": "skipped", "reason": "no_project", "project": project.name}
+    if project_doc.get("scan_type") == "interior":
+        return {"status": "skipped", "reason": "interior", "project": project.name}
+    try:
+        session = select_site_session(project)
+    except SiteError as exc:
+        return {"status": "skipped", "reason": str(exc), "project": project.name}
+    scan_type = project_doc.get("scan_type") or _metadata(session).get("scan_type")
+    if scan_type == "interior":
+        return {"status": "skipped", "reason": "interior", "project": project.name}
+    if scan_type != "exterior":
+        return {
+            "status": "skipped",
+            "reason": "scan_type unset",
+            "project": project.name,
+        }
+    if not (session / "raw" / "frames.bin").is_file():
+        return {
+            "status": "skipped",
+            "reason": "no decoded frames.bin",
+            "project": project.name,
+            "session": session.name,
+        }
+
+    from . import contracts
+
+    try:
+        build = build_site_document(
+            project.parent.parent, session, **build_kwargs
+        )
+        errors = contracts.validate("site_geometry", build.document, contracts_root)
+        if errors:
+            raise SiteError(
+                "generated site.json is invalid: " + "; ".join(errors[:4])
+            )
+        write_site(build, project)
+    except Exception as exc:  # noqa: BLE001 - report processing failure, keep import
+        return {
+            "status": "failed",
+            "project": project.name,
+            "session": session.name,
+            "error": str(exc),
+        }
+    document = build.document
+    return {
+        "status": "built",
+        "project": project.name,
+        "session": session.name,
+        "trees": len(document.get("trees", [])),
+        "structures": len(document.get("structures", [])),
+        "ground_faces": document.get("ground", {}).get("faces", 0),
+        "canopy_faces": document.get("canopy", {}).get("faces", 0),
+        "glb": bool(build.paths.get("glb")),
+    }
+
+
 def _read_json(path: Path) -> dict:
     try:
         document = json.loads(path.read_text(encoding="utf-8"))

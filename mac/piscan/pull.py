@@ -49,6 +49,7 @@ class PullResult:
     errors: list[str] = field(default_factory=list)
     catalog: list[CatalogResult] = field(default_factory=list)
     catalog_error: str | None = None
+    site_builds: list[dict] = field(default_factory=list)
     dry_run: bool = False
 
     @property
@@ -326,6 +327,19 @@ def pull_completed(
         except (ValueError, OSError, RuntimeError) as exc:
             result.catalog_error = str(exc)
 
+    if not dry_run and catalog and result.catalog_error is None:
+        from . import layout
+        from .site_document import auto_build_site
+
+        for project_dir in sorted(
+            layout.iter_project_dirs(root), key=lambda item: item.name
+        ):
+            outcome = auto_build_site(
+                project_dir, contracts_root=contracts_root
+            )
+            if outcome.get("status") in ("built", "failed"):
+                result.site_builds.append(outcome)
+
     return result
 
 
@@ -367,6 +381,7 @@ def watch_completed(
                     "quarantined": [folder for folder, _ in result.quarantined],
                     "errors": result.errors,
                     "catalog_error": result.catalog_error,
+                    "site_builds": result.site_builds,
                 }
             )
             delay = interval

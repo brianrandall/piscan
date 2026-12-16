@@ -58,6 +58,17 @@ band, but on a leafy park it is suggestive rather than reliable: pointing
 `--region` at a tree is the dependable path, and that is what the UI will ask
 for. Automation comes after the fits are proven.
 
+## Automatic generation (workflow)
+
+Importing a session into the Mac project does **not** make geometry by itself:
+`project.json` catalogs membership, and `site.json`/`site.glb` are derived.
+For an exterior project the Mac now fills that gap automatically: after
+`piscan watch`/`pull` catalogs an import it runs the same fit as
+`piscan site build` when `site.json` is missing, and the web UI does the
+equivalent when you first open an unfitted project. Refitted/observed sites
+are never overwritten automatically. Pick/refit parameters in the Site model
+card or with `--session`; one fit uses one session.
+
 ## Exporting the site
 
 ```

@@ -301,3 +301,31 @@ def test_watch_cli_rejects_a_bad_interval(capsys) -> None:
 
     assert code == 2
     assert "interval" in capsys.readouterr().err
+
+
+def test_pull_runs_site_auto_build_after_import(tmp_path, data_root, session_dir, monkeypatch) -> None:
+    built: list[str] = []
+
+    def fake_auto_build(project_dir, *, contracts_root=None):
+        built.append(project_dir.name)
+        return {
+            "status": "built",
+            "project": project_dir.name,
+            "session": "fake",
+            "trees": 1,
+            "ground_faces": 10,
+        }
+
+    monkeypatch.setattr("piscan.site_document.auto_build_site", fake_auto_build)
+    result = pull_completed(
+        data_root=data_root,
+        host="piscan",
+        remote_root="/mnt/piscan-data",
+        lister=lambda: [remote_row(session_dir.name, None)],
+        importer=lambda **kwargs: import_session(
+            data_root=kwargs["data_root"], session=session_dir
+        ),
+    )
+    assert result.ok
+    assert len(built) == 1
+    assert result.site_builds[0]["status"] == "built"

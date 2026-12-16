@@ -234,15 +234,13 @@ def _cmd_site(args: argparse.Namespace) -> int:
         if len(matches) != 1:
             print(f"ERROR project {args.project!r} not found or ambiguous", file=sys.stderr)
             return 2
-        sessions = [
-            session
-            for session in layout.iter_sessions(root)
-            if session.parent.parent == matches[0]
-        ]
-        if not sessions:
-            print("ERROR project has no imported scans", file=sys.stderr)
+        from .site_document import select_site_session
+
+        try:
+            session = select_site_session(matches[0])
+        except SiteError as exc:
+            print(f"ERROR {exc}", file=sys.stderr)
             return 1
-        session = max(sessions, key=lambda p: p.stat().st_size)
         directory = matches[0]
     elif args.session:
         session = Path(args.session).expanduser()
@@ -724,6 +722,7 @@ def _pull_payload(result) -> dict:
             for catalog in result.catalog
         ],
         "catalog_error": result.catalog_error,
+        "site_builds": result.site_builds,
     }
 
 
@@ -769,6 +768,17 @@ def _cmd_pull(args: argparse.Namespace) -> int:
             )
     if result.catalog_error:
         print(f"ERROR catalog: {result.catalog_error}")
+    for built in result.site_builds:
+        if built.get("status") == "built":
+            print(
+                f"SITE GENERATED  {built['project']}  session={built['session']}  "
+                f"trees={built.get('trees')}  ground_faces={built.get('ground_faces')}"
+            )
+        else:
+            print(
+                f"WARN site auto-build failed for {built.get('project')}: "
+                f"{built.get('error')}"
+            )
 
     if result.present:
         print(f"UNCHANGED {len(result.present)} session(s) already on the Mac")
@@ -807,6 +817,11 @@ def _watch_reporter(*, as_json: bool):
             details.append(f"errors: {'; '.join(event['errors'])}")
         if event["catalog_error"]:
             details.append(f"catalog error: {event['catalog_error']}")
+        for built in event.get("site_builds", []):
+            if built.get("status") == "built":
+                details.append(f"site built {built.get('project')}")
+            else:
+                details.append(f"site build failed {built.get('project')}")
         if not event["imported"] and not event["would_import"]:
             details.append("nothing new")
         print(f"{clock}  ok           {'  '.join(details)}", flush=True)

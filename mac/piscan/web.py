@@ -444,53 +444,29 @@ def build_project_site(project_dir: Path, payload: dict) -> dict:
     if unknown:
         raise ValueError("unknown parameter(s): " + ", ".join(unknown))
 
+    from .site_document import (
+        SiteError,
+        build_site_document,
+        select_site_session,
+        write_site,
+    )
+
     project_doc = _read_json(project_dir / layout.PROJECT_FILE) or {}
     scan_type = project_doc.get("scan_type")
     if scan_type == "interior":
         raise ValueError("interior projects do not use exterior site fitting")
 
     requested = payload.get("session")
-    if requested is not None:
-        if not isinstance(requested, str) or not requested.strip():
-            raise ValueError("session must be a non-empty folder name")
-        session = find_session(project_dir, requested.strip())
-        if session is None:
-            raise ValueError(f"session not found: {requested}")
-    else:
-        scans_dir = project_dir / layout.SCANS_SUBDIR
-        candidates = (
-            sorted(
-                (
-                    entry
-                    for entry in scans_dir.iterdir()
-                    if entry.is_dir()
-                    and not entry.name.startswith(".")
-                    and (entry / "metadata.json").is_file()
-                ),
-                key=lambda item: item.name,
-            )
-            if scans_dir.is_dir()
-            else []
+    if requested is not None and (
+        not isinstance(requested, str) or not requested.strip()
+    ):
+        raise ValueError("session must be a non-empty folder name")
+    try:
+        session = select_site_session(
+            project_dir, requested=requested.strip() if isinstance(requested, str) else None
         )
-        if not candidates:
-            raise ValueError("project has no sessions to fit")
-        session = None
-        existing = _read_json(project_dir / "site.json") or {}
-        for item in existing.get("sessions", []) if isinstance(existing.get("sessions"), list) else []:
-            if isinstance(item, dict) and isinstance(item.get("folder"), str):
-                match = find_session(project_dir, item["folder"])
-                if match is not None:
-                    session = match
-                    break
-        if session is None:
-            def raw_bytes(directory: Path) -> int:
-                for relative in ("raw/frames.bin", "raw/packets.bin"):
-                    raw = directory / relative
-                    if raw.is_file():
-                        return raw.stat().st_size
-                return 0
-
-            session = max(candidates, key=lambda item: (raw_bytes(item), item.name))
+    except SiteError as exc:
+        raise ValueError(str(exc)) from exc
 
     session_meta = _read_json(session / "metadata.json") or {}
     if scan_type is None:
@@ -533,7 +509,6 @@ def build_project_site(project_dir: Path, payload: dict) -> dict:
         raise ValueError("ground_method must be 'csf' or 'lowest'")
 
     from . import contracts
-    from .site_document import SiteError, build_site_document, write_site
 
     try:
         build = build_site_document(

@@ -5,6 +5,11 @@ refits anything.**
 
 Written by `piscan site build` into the project folder, beside `project.json`
 (which is the catalog: membership and revision). `site.json` is the geometry.
+For exterior projects, a missing site is also generated automatically after
+Mac import/catalog (`piscan watch`/`pull`) and when first opened in the web
+app; an existing file is never overwritten. One fit uses one session (existing
+site session → project anchor → largest raw payload); combining multiple
+stationary captures is future registration work.
 
 ```bash
 piscan site build --data-root ~/Dropbox/PROJECTS/piScan/app --project <slug> --platform-height 3

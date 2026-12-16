@@ -24,6 +24,8 @@ const state = {
   pointRequest: 0,
   section: { datum: "project", z: null, treeA: null, treeB: null },
   sectionProject: null,
+  siteAutoTried: new Set(),
+  siteAutoErrors: new Map(),
 };
 
 // ---------------------------------------------------------------------------
@@ -361,6 +363,7 @@ function renderSessions(project) {
 
 function renderSiteFitForm(body, project, site) {
   if (project.scan_type === "interior") return;
+  if (project.model && project.model.scene) return;
   if (!site && !(project.sessions || []).length) return;
   const fitting = (site && site.fitting) || {};
   const defaults = {
@@ -597,6 +600,43 @@ function renderSiteFitForm(body, project, site) {
   body.append(section);
 }
 
+async function autoBuildMissingSite(project) {
+  try {
+    const response = await fetch(
+      `/api/projects/${encodeURIComponent(project.folder)}/site/build`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      },
+    );
+    const text = await response.text();
+    let result = null;
+    try {
+      result = text ? JSON.parse(text) : null;
+    } catch {
+      result = { error: text.slice(0, 200) };
+    }
+    if (!response.ok) {
+      throw new Error((result && result.error) || `HTTP ${response.status}`);
+    }
+    const trees = Number(result.site?.tree_count ?? 0);
+    toast(
+      `Site model generated: ${trees} tree${trees === 1 ? "" : "s"} — 3D model and 2D plan ready.`,
+    );
+    if (!state.detail || state.detail.folder !== project.folder) return;
+    await refreshDetailCards();
+    if (state.viewMode === "plan") await loadPlan(state.detail);
+    else if (state.viewMode === "model") await loadModel(state.detail);
+  } catch (error) {
+    state.siteAutoErrors.set(project.folder, error.message);
+    toast(`automatic site build failed: ${error.message}`);
+    if (state.detail && state.detail.folder === project.folder) {
+      renderSite(state.detail);
+    }
+  }
+}
+
 function renderSite(project) {
   const body = $("siteBody");
   clear(body);
@@ -604,13 +644,33 @@ function renderSite(project) {
   const badgeNode = $("siteBadge");
   if (!site) {
     badgeNode.textContent = "none";
+    const interiorModel = project.model && project.model.scene;
+    const canAutoBuild =
+      !interiorModel &&
+      project.scan_type !== "interior" &&
+      (project.sessions || []).length > 0;
+    if (canAutoBuild) {
+      const autoError = state.siteAutoErrors.get(project.folder);
+      const message = autoError
+        ? `No site.json yet. Automatic site build failed: ${autoError}. Retry with the fitting controls below.`
+        : "No site.json yet. Generating 3D model and 2D plan from the capture…";
+      body.append(h("p", "empty", message));
+      renderSiteFitForm(body, project, null);
+      if (!autoError && !state.siteAutoTried.has(project.folder)) {
+        state.siteAutoTried.add(project.folder);
+        autoBuildMissingSite(project);
+      }
+      return;
+    }
     let message;
-    if (project.model && project.model.scene) {
+    if (interiorModel) {
       message =
         "Interior project — canonical geometry lives in model/scene.json; see Captures and the 3D model tab.";
     } else if (project.scan_type === "interior") {
       message =
         "Interior scan without a canonical model yet. L2 interior plane/wall reconstruction is not built; HouseCapture bundles import into model/scene.json. The point-cloud tab still shows the recorded session.";
+    } else if (!(project.sessions || []).length) {
+      message = "No site.json yet. This project has no imported scans to fit.";
     } else {
       message =
         "No site.json yet. Set redwood fitting parameters below to build the exterior site model.";

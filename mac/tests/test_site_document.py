@@ -171,3 +171,122 @@ def test_the_mesh_is_welded_not_a_pile_of_quads(tmp_path: Path) -> None:
     # A welded sheet has far fewer vertices than triangle corners; the bug
     # produced exactly three per triangle.
     assert len(ground.vertices) < len(ground.faces) * 2
+
+
+def test_select_site_session_is_deterministic_and_anchor_first(tmp_path: Path) -> None:
+    from piscan.site_document import SiteError, select_site_session
+
+    project = tmp_path / "projects" / "demo--11223344"
+    scans = project / "scans"
+    scans.mkdir(parents=True)
+    ids = {}
+    for name, session_id, size in (
+        ("s1_scan--11111111", "11111111-1111-4111-8111-111111111111", 100),
+        ("s2_scan--22222222", "22222222-2222-4222-8222-222222222222", 500),
+        ("s3_scan--33333333", "33333333-3333-4333-8333-333333333333", 50),
+    ):
+        folder = scans / name
+        (folder / "raw").mkdir(parents=True)
+        (folder / "raw" / "frames.bin").write_bytes(b"x" * size)
+        (folder / "metadata.json").write_text(
+            json.dumps({"session_id": session_id, "name": name}), encoding="utf-8"
+        )
+        ids[name] = session_id
+    (project / "project.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "site_id": "11223344-2222-4222-8222-222222222222",
+                "site_name": "Demo",
+                "anchor_session_id": ids["s2_scan--22222222"],
+                "scan_type": "exterior",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert select_site_session(project).name == "s2_scan--22222222"  # anchor before size
+    assert select_site_session(project, requested="s1_scan--11111111").name == "s1_scan--11111111"
+    assert (
+        select_site_session(project, requested=ids["s3_scan--33333333"]).name
+        == "s3_scan--33333333"
+    )
+
+    (project / "site.json").write_text(
+        json.dumps({"sessions": [{"folder": "s3_scan--33333333"}]}), encoding="utf-8"
+    )
+    assert select_site_session(project).name == "s3_scan--33333333"  # refit keeps source
+
+    (project / "project.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "site_id": "11223344-2222-4222-8222-222222222222",
+                "site_name": "Demo",
+                "anchor_session_id": "99999999-9999-4999-8999-999999999999",
+            }
+        ),
+        encoding="utf-8",
+    )
+    (project / "site.json").write_text(
+        json.dumps({"sessions": [{"folder": "missing"}]}), encoding="utf-8"
+    )
+    assert select_site_session(project).name == "s2_scan--22222222"  # largest raw fallback
+
+    with pytest.raises(SiteError, match="session not found"):
+        select_site_session(project, requested="nope")
+
+
+def test_auto_build_site_builds_missing_and_never_overwrites(tmp_path: Path) -> None:
+    from piscan.catalog import build_catalogs
+    from piscan.site_document import auto_build_site
+
+    root = tmp_path / "data"
+    project = root / "projects" / "auto_site--11223344"
+    project.mkdir(parents=True)
+    rng = np.random.default_rng(11)
+    ground = [
+        (float(rng.uniform(-4, 4)), float(rng.uniform(-4, 4)), float(rng.normal(0, 0.01)))
+        for _ in range(700)
+    ]
+    trunk = []
+    for z in np.arange(0.2, 2.5, 0.1):
+        for angle in np.linspace(0, 2 * math.pi, 24, endpoint=False):
+            trunk.append((0.2 * math.cos(angle), 0.2 * math.sin(angle), float(z)))
+    session = record_session(
+        project,
+        [Frame(timestamp_ns=0, points=tuple(ground + trunk), pose=None, imu=None)],
+        name="Auto Site",
+        source="replay",
+        scan_type="exterior",
+        site_id="11223344-2222-4222-8222-222222222222",
+    )
+    catalog = build_catalogs(root)[0]
+    assert catalog.project_dir == project
+    assert not (project / "site.json").exists()
+
+    outcome = auto_build_site(project)
+    assert outcome["status"] == "built", outcome
+    assert outcome["session"] == session.path.name
+    document = json.loads((project / "site.json").read_text(encoding="utf-8"))
+    assert contracts.validate("site_geometry", document) == []
+    assert document["sessions"][0]["folder"] == session.path.name
+    site_before = (project / "site.json").read_bytes()
+
+    again = auto_build_site(project)
+    assert again == {"status": "skipped", "reason": "site_exists", "project": project.name}
+    assert (project / "site.json").read_bytes() == site_before
+
+
+def test_auto_build_site_skips_interior_projects(tmp_path: Path) -> None:
+    from piscan.site_document import auto_build_site
+
+    project = tmp_path / "projects" / "room--11223344"
+    project.mkdir(parents=True)
+    (project / "project.json").write_text(
+        json.dumps({"scan_type": "interior"}), encoding="utf-8"
+    )
+    outcome = auto_build_site(project)
+    assert outcome["status"] == "skipped"
+    assert outcome["reason"] == "interior"
+    assert not (project / "site.json").exists()

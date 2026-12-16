@@ -434,6 +434,35 @@
 - [ ] Untested: manual clicking in a real browser session after a refit, and
   real redwood scan tuning through the UI (needs physical L2 data).
 
+## Auto-generated site model + workflow (2026-12-16)
+
+- [x] **Tested:** importing a new exterior session now auto-generates the
+  missing `site.json`/`site.glb` on the Mac: `piscan watch`/`pull` runs
+  `auto_build_site` after cataloging (all exterior project dirs, missing site
+  only), and the web app lazily triggers `POST /site/build` when a project
+  with sessions and no site is opened. Existing `site.json` is never
+  overwritten (so user-refit parameters are kept); interior/unset projects,
+  projects without `raw/frames.bin`, and projects without sessions are
+  skipped. Outcomes appear in pull/watch JSON and logs.
+- [x] **Tested:** deterministic session selection now prefers an explicit
+  request, then the session recorded in existing `site.json`, then the
+  project's `anchor_session_id` (first scan), then the largest raw payload.
+  CLI `site build --project`, the HTTP endpoint, and auto-build all share
+  `select_site_session`; the old tie on directory `st_size` is gone.
+- [x] **Tested:** on the 3-session synthetic project
+  (`site_2026_12_16_13_40--1ea2e428`), auto anchor selection built 1 tree
+  (`T01` at origin, base Ø 0.682 m, 29 measured slices, measured top 5.79 m),
+  0 structures, 245 ground faces and 218 canopy faces; the 3D model tab loads
+  `site.glb` and the 2D plan renders `T01`. A fresh temp copy with no
+  `site.json` auto-built from the browser (POST 200) and rendered `T01` in the
+  plan; headless Chrome verified both.
+- [ ] Not built / deliberate limit: one site fit uses **one session**. If a
+  project has several captures (e.g. the two 40-frame and one 400-frame
+  synthetic sessions), only the selected/anchor session feeds `site.json`;
+  other sessions remain available as separate captures. Multi-station scan
+  registration/stitching and multi-session fusion are future work; a newly
+  added session does **not** silently overwrite an existing site fit.
+
 ## Next commands (planned)
 ```bash
 source ~/.venvs/piscan-mac/bin/activate
