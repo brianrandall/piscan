@@ -172,6 +172,13 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   `export skp`, `export glb`, 2D PDF/DXF, Three.js presentation and PyMuz
   handoff all generated from the same reviewed geometry/model revision;
   exports marked stale after edits.
+- [x] **Redwood fitting controls in the web app:** the Site model card posts
+  `POST /api/projects/<folder>/site/build` to refit `site.json`/`site.glb`
+  with max trunks, max eccentricity, max height, max base radius, ground grid,
+  platform height, canopy min, trim quantile, canopy/structure toggles and
+  ground method. Length inputs accept/display imperial feet-inches to 1/16"
+  (API stays metric); `site.json.fitting` records the parameters; validated
+  schema and HTTP tests plus headless-Chrome form render.
 - [x] **Imperial display in the web app:** every visible length/coordinate is
   shown as feet-inches rounded to the nearest 1/16" (formatFraction reduces
   fractions; negatives signed), including site tree table, plan labels,

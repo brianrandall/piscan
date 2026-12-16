@@ -329,3 +329,20 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 #planSvg .furniture-box { fill: rgba(177, 140, 255, 0.25); stroke: #b18cff; stroke-width: 1.2; }
 #planSvg .dim-text { fill: #f0f4fa; font-size: 10.5px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
 #planSvg .obj-label { fill: #e3d4ff; font-size: 10px; font-family: var(--mono); paint-order: stroke; stroke: #0d121a; stroke-width: 3px; stroke-linejoin: round; }
+
+/* site fitting form */
+.site-fit-section { background: #0f141d; }
+.site-fields {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px 10px;
+}
+.site-field { display: flex; flex-direction: column; gap: 3px; color: var(--muted); font-size: 11px; min-width: 0; }
+.site-field input, .site-field select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line);
+  border-radius: 6px; padding: 4px 7px; font-size: 12px; width: 100%; min-width: 0;
+}
+.site-field input.mono { font-family: var(--mono); }
+.site-field small { color: var(--muted); font-size: 10px; }
+.site-checks { display: flex; flex-direction: column; gap: 4px; justify-content: center; padding-top: 12px; }
+.site-form-actions { display: flex; align-items: center; gap: 10px; margin-top: 9px; flex-wrap: wrap; }
+.site-fit-status.error { color: var(--bad); }

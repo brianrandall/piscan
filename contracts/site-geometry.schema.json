@@ -162,6 +162,70 @@
         }
       }
     },
+    "fitting": {
+      "type": "object",
+      "description": "Parameters used for this fit; lets the web UI reproduce/refine a build.",
+      "additionalProperties": false,
+      "required": [
+        "max_trunks",
+        "max_eccentricity",
+        "max_height_m",
+        "max_base_radius_m",
+        "trim",
+        "platform_height_m",
+        "include_canopy",
+        "include_planes",
+        "ground_method",
+        "canopy_min_m"
+      ],
+      "properties": {
+        "max_trunks": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_eccentricity": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_height_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "max_base_radius_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "trim": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
+        "platform_height_m": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "include_canopy": {
+          "type": "boolean"
+        },
+        "include_planes": {
+          "type": "boolean"
+        },
+        "ground_method": {
+          "type": "string",
+          "enum": [
+            "csf",
+            "lowest"
+          ]
+        },
+        "canopy_min_m": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        }
+      }
+    },
     "trees": {
       "type": "array",
       "items": {

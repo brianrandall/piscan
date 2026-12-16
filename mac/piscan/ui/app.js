@@ -359,6 +359,244 @@ function renderSessions(project) {
   }
 }
 
+function renderSiteFitForm(body, project, site) {
+  if (project.scan_type === "interior") return;
+  if (!site && !(project.sessions || []).length) return;
+  const fitting = (site && site.fitting) || {};
+  const defaults = {
+    maxTrunks: Number.isFinite(Number(fitting.max_trunks))
+      ? Number(fitting.max_trunks)
+      : 60,
+    maxEccentricity: Number.isFinite(Number(fitting.max_eccentricity))
+      ? Number(fitting.max_eccentricity)
+      : 2.0,
+    maxHeight: Number.isFinite(Number(fitting.max_height_m))
+      ? Number(fitting.max_height_m)
+      : 30.0,
+    maxBaseRadius: Number.isFinite(Number(fitting.max_base_radius_m))
+      ? Number(fitting.max_base_radius_m)
+      : 2.0,
+    grid: Number.isFinite(Number(site?.ground?.grid_m))
+      ? Number(site.ground.grid_m)
+      : 1.0,
+    trim: Number.isFinite(Number(fitting.trim))
+      ? Number(fitting.trim)
+      : 0.999,
+    platformHeight:
+      site && Number.isFinite(Number(fitting.platform_height_m))
+        ? Number(fitting.platform_height_m)
+        : null,
+    canopyMin: Number.isFinite(Number(fitting.canopy_min_m))
+      ? Number(fitting.canopy_min_m)
+      : 1.0,
+    includeCanopy:
+      typeof fitting.include_canopy === "boolean"
+        ? fitting.include_canopy
+        : true,
+    includePlanes:
+      typeof fitting.include_planes === "boolean"
+        ? fitting.include_planes
+        : true,
+    groundMethod:
+      fitting.ground_method === "lowest" ? "lowest" : "csf",
+  };
+
+  const section = h("div", "site-section site-fit-section");
+  section.append(h("h4", "", "Redwood fitting & site build"));
+
+  const form = h("form", "site-form");
+  form.noValidate = true;
+  const grid = h("div", "site-fields");
+
+  const addField = (labelText, input, options = {}) => {
+    const label = h("label", "site-field");
+    label.append(h("span", "", labelText), input);
+    if (options.hint) label.append(h("small", "", options.hint));
+    grid.append(label);
+    return input;
+  };
+  const numberInput = (value, attrs = {}) => {
+    const input = document.createElement("input");
+    input.type = "number";
+    input.value = String(value);
+    if (attrs.min !== undefined) input.min = String(attrs.min);
+    if (attrs.max !== undefined) input.max = String(attrs.max);
+    if (attrs.step !== undefined) input.step = String(attrs.step);
+    return input;
+  };
+  const imperialInput = (metres, placeholder = "") => {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "mono";
+    input.value = Number.isFinite(metres) ? imperial(metres) : "";
+    input.placeholder = placeholder;
+    return input;
+  };
+  const checkbox = (checked) => {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = Boolean(checked);
+    return input;
+  };
+
+  const maxTrunks = addField(
+    "Max trunks",
+    numberInput(defaults.maxTrunks, { min: 1, max: 500, step: 1 }),
+  );
+  const maxEccentricity = addField(
+    "Max eccentricity",
+    numberInput(defaults.maxEccentricity, { min: 0.05, max: 50, step: 0.05 }),
+    { hint: "Rejects foliage/partial candidates" },
+  );
+  const maxHeight = addField(
+    "Max height (ft-in)",
+    imperialInput(defaults.maxHeight),
+  );
+  const maxBaseRadius = addField(
+    "Max base radius (ft-in)",
+    imperialInput(defaults.maxBaseRadius),
+  );
+  const fitGrid = addField(
+    "Ground grid cell (ft-in)",
+    imperialInput(defaults.grid),
+  );
+  const platformHeight = addField(
+    "Platform height (ft-in)",
+    imperialInput(defaults.platformHeight, "not set (measured only)"),
+    { hint: "Empty: measured slices only" },
+  );
+  const canopyMin = addField(
+    "Canopy min height (ft-in)",
+    imperialInput(defaults.canopyMin),
+  );
+  const trim = addField(
+    "Trim quantile",
+    numberInput(defaults.trim, { min: 0.5, max: 1, step: 0.001 }),
+  );
+
+  const groundMethod = document.createElement("select");
+  for (const value of ["csf", "lowest"]) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value === "csf" ? "CSF" : "lowest";
+    groundMethod.append(option);
+  }
+  groundMethod.value = defaults.groundMethod;
+  addField("Ground method", groundMethod);
+
+  const includeCanopy = checkbox(defaults.includeCanopy);
+  const includePlanes = checkbox(defaults.includePlanes);
+  const checks = h("div", "site-checks");
+  const canopyLabel = h("label", "check-inline");
+  canopyLabel.append(includeCanopy, document.createTextNode("Include canopy"));
+  const planesLabel = h("label", "check-inline");
+  planesLabel.append(includePlanes, document.createTextNode("Include structures/planes"));
+  checks.append(canopyLabel, planesLabel);
+  grid.append(checks);
+  form.append(grid);
+
+  const actions = h("div", "site-form-actions");
+  const button = h("button", "primary", site ? "Refit site" : "Build site");
+  button.type = "submit";
+  const status = h("span", "meta site-fit-status", "");
+  actions.append(button, status);
+  form.append(actions);
+
+  const distanceLabel = { csf: "CSF", lowest: "lowest" };
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    status.classList.remove("error");
+    const fail = (message) => {
+      status.textContent = message;
+      status.classList.add("error");
+      toast(message);
+    };
+    const parseLength = (input, name, { allowEmpty = false } = {}) => {
+      const text = input.value.trim();
+      if (!text) {
+        if (allowEmpty) return null;
+        throw new Error(`${name} is required`);
+      }
+      const value = parseImperial(text);
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new Error(`${name} must be a positive feet-inches value`);
+      }
+      return value;
+    };
+    let payload;
+    try {
+      const trunks = Number(maxTrunks.value);
+      if (!Number.isInteger(trunks) || trunks < 1 || trunks > 500) {
+        throw new Error("Max trunks must be an integer between 1 and 500");
+      }
+      const eccentricity = Number(maxEccentricity.value);
+      if (!Number.isFinite(eccentricity) || eccentricity <= 0 || eccentricity > 50) {
+        throw new Error("Max eccentricity must be between 0 and 50");
+      }
+      const trimValue = Number(trim.value);
+      if (!Number.isFinite(trimValue) || trimValue <= 0 || trimValue > 1) {
+        throw new Error("Trim quantile must be between 0 and 1");
+      }
+      payload = {
+        max_trunks: trunks,
+        max_eccentricity: eccentricity,
+        max_height: parseLength(maxHeight, "Max height"),
+        max_base_radius: parseLength(maxBaseRadius, "Max base radius"),
+        grid: parseLength(fitGrid, "Ground grid cell"),
+        platform_height: parseLength(platformHeight, "Platform height", {
+          allowEmpty: true,
+        }),
+        canopy_min: parseLength(canopyMin, "Canopy min height"),
+        trim: trimValue,
+        include_canopy: includeCanopy.checked,
+        include_planes: includePlanes.checked,
+        ground_method: groundMethod.value,
+      };
+    } catch (error) {
+      fail(error.message);
+      return;
+    }
+    button.disabled = true;
+    const originalLabel = button.textContent;
+    button.textContent = "Fitting…";
+    status.textContent = `building with ${distanceLabel[payload.ground_method]} ground…`;
+    try {
+      const response = await fetch(
+        `/api/projects/${encodeURIComponent(project.folder)}/site/build`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const text = await response.text();
+      let result = null;
+      try {
+        result = text ? JSON.parse(text) : null;
+      } catch {
+        result = { error: text.slice(0, 200) };
+      }
+      if (!response.ok) {
+        throw new Error((result && result.error) || `HTTP ${response.status}`);
+      }
+      const trees = Number(result.site?.tree_count ?? 0);
+      toast(
+        `Site rebuilt: ${trees} tree${trees === 1 ? "" : "s"} from ${result.session?.split("--")[0] || "session"}.`,
+      );
+      await refreshDetailCards();
+      if (state.viewMode === "plan") await loadPlan(state.detail);
+      else if (state.viewMode === "model") await loadModel(state.detail);
+    } catch (error) {
+      fail(`site build failed: ${error.message}`);
+      button.disabled = false;
+      button.textContent = originalLabel;
+    }
+  });
+
+  section.append(form);
+  body.append(section);
+}
+
 function renderSite(project) {
   const body = $("siteBody");
   clear(body);
@@ -375,9 +613,10 @@ function renderSite(project) {
         "Interior scan without a canonical model yet. L2 interior plane/wall reconstruction is not built; HouseCapture bundles import into model/scene.json. The point-cloud tab still shows the recorded session.";
     } else {
       message =
-        "No site.json yet. Run `piscan site build` for an exterior project.";
+        "No site.json yet. Set redwood fitting parameters below to build the exterior site model.";
     }
     body.append(h("p", "empty", message));
+    renderSiteFitForm(body, project, null);
     return;
   }
   if (site.error) {
@@ -477,6 +716,7 @@ function renderSite(project) {
     treeSection.append(table);
   }
   body.append(treeSection);
+  renderSiteFitForm(body, project, site);
 
   const note = h("p", "note");
   note.append(

@@ -24,6 +24,7 @@ geometry, one named mesh per layer: Ground, Canopy, Trunks, Structures.
 | `structures[]` | plane normal/offset, inliers, residual, four corners |
 | `canopy` | included or not, resolution, faces, max z |
 | `sessions[]` | which capture this came from |
+| `fitting` | parameters used for this fit (`max_trunks`, `max_eccentricity`, `max_height_m`, `max_base_radius_m`, `trim`, `platform_height_m`, `include_canopy`, `include_planes`, `ground_method`, `canopy_min_m`); lets the web UI reproduce/refine a build |
 | `exports` | the `.glb`, and the `.skp` when one was written |
 
 The key design rule: **a tool with no knowledge of us can rebuild the solids.**

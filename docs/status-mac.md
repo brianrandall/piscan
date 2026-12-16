@@ -411,7 +411,28 @@
   walk. Mechanical validation used the synthetic fixture only; no claim is
   made yet for real L2 data.
 - [ ] Not started: native Pi 5 LIO benchmark, live registered map, contract v2
-  quaternion motion compensation, web UI redwood-parameter controls.
+  quaternion motion compensation.
+
+## Web UI redwood fitting controls (2026-12-16)
+
+- [x] **Tested (HTTP + headless Chrome render):** Site model card on the Mac
+  web app now includes "Redwood fitting & site build": max trunks, max
+  eccentricity, max height / max base radius / ground grid / platform height /
+  canopy min in imperial feet-inches (1/16" rounding), trim quantile,
+  canopy/structure toggles and ground method. Submit calls
+  `POST /api/projects/<folder>/site/build`; backend validates metric values,
+  selects the session deterministically (existing site's session, else largest
+  raw payload), rebuilds via `site_document.build_site_document`, validates
+  against `contracts/site-geometry.schema.json`, writes `site.json`/`site.glb`
+  atomically and returns the refreshed site summary.
+- [x] **Tested:** new `site.json.fitting` block records the parameters used
+  (schema updated additively; old site.json files without it remain valid) and
+  the web app pre-fills controls from it. HTTP tests cover refit persistence,
+  tree detection change with `max_eccentricity`, invalid values/unknown keys
+  and interior-project rejection; existing server restarted on port 5199 and
+  form verified in rendered DOM.
+- [ ] Untested: manual clicking in a real browser session after a refit, and
+  real redwood scan tuning through the UI (needs physical L2 data).
 
 ## Next commands (planned)
 ```bash

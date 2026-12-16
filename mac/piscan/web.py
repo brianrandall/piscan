@@ -18,6 +18,8 @@ Routes::
     GET /api/projects/<folder>/measurements  canonical measurements.json
     GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
                                           PSCNPTS1 binary point sample
+    POST /api/projects/<folder>/site/build
+                                          refit site.json/glb with given parameters
     POST /api/projects/<folder>/exports/section
                                           save a chosen trunk section export JSON
     POST /api/projects/<folder>/captures/<capture_id>/import
@@ -31,6 +33,7 @@ from __future__ import annotations
 
 import datetime as _datetime
 import json
+import math
 import os
 import re
 import struct
@@ -286,6 +289,9 @@ def _site_summary(project_dir: Path) -> dict | None:
         "trees": tree_rows,
         "structure_count": len(structures),
         "glb": glb,
+        "fitting": document.get("fitting")
+        if isinstance(document.get("fitting"), dict)
+        else None,
     }
 
 
@@ -383,6 +389,193 @@ class PiscanHTTPServer(ThreadingHTTPServer):
         self.data_root = Path(data_root).expanduser().resolve()
         self.quiet = quiet
         super().__init__(address, PiscanRequestHandler)
+
+
+def _site_number(
+    value,
+    name: str,
+    *,
+    minimum: float | None = None,
+    exclusive_minimum: float | None = None,
+    maximum: float | None = None,
+    integer: bool = False,
+) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{name} must be a number")
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"{name} must be finite")
+    if integer:
+        if not number.is_integer():
+            raise ValueError(f"{name} must be an integer")
+        number = int(number)
+    if minimum is not None and number < minimum:
+        raise ValueError(f"{name} must be >= {minimum:g}")
+    if exclusive_minimum is not None and number <= exclusive_minimum:
+        raise ValueError(f"{name} must be > {exclusive_minimum:g}")
+    if maximum is not None and number > maximum:
+        raise ValueError(f"{name} must be <= {maximum:g}")
+    return number
+
+
+_SITE_BUILD_KEYS = {
+    "session",
+    "max_trunks",
+    "max_eccentricity",
+    "max_height",
+    "max_base_radius",
+    "grid",
+    "platform_height",
+    "include_canopy",
+    "include_planes",
+    "ground_method",
+    "trim",
+    "canopy_min",
+}
+
+
+def build_project_site(project_dir: Path, payload: dict) -> dict:
+    """Refit site.json/site.glb for a project with validated metric params."""
+
+    project_dir = Path(project_dir)
+    if not isinstance(payload, dict):
+        raise ValueError("request body must be a JSON object")
+    unknown = sorted(set(payload) - _SITE_BUILD_KEYS)
+    if unknown:
+        raise ValueError("unknown parameter(s): " + ", ".join(unknown))
+
+    project_doc = _read_json(project_dir / layout.PROJECT_FILE) or {}
+    scan_type = project_doc.get("scan_type")
+    if scan_type == "interior":
+        raise ValueError("interior projects do not use exterior site fitting")
+
+    requested = payload.get("session")
+    if requested is not None:
+        if not isinstance(requested, str) or not requested.strip():
+            raise ValueError("session must be a non-empty folder name")
+        session = find_session(project_dir, requested.strip())
+        if session is None:
+            raise ValueError(f"session not found: {requested}")
+    else:
+        scans_dir = project_dir / layout.SCANS_SUBDIR
+        candidates = (
+            sorted(
+                (
+                    entry
+                    for entry in scans_dir.iterdir()
+                    if entry.is_dir()
+                    and not entry.name.startswith(".")
+                    and (entry / "metadata.json").is_file()
+                ),
+                key=lambda item: item.name,
+            )
+            if scans_dir.is_dir()
+            else []
+        )
+        if not candidates:
+            raise ValueError("project has no sessions to fit")
+        session = None
+        existing = _read_json(project_dir / "site.json") or {}
+        for item in existing.get("sessions", []) if isinstance(existing.get("sessions"), list) else []:
+            if isinstance(item, dict) and isinstance(item.get("folder"), str):
+                match = find_session(project_dir, item["folder"])
+                if match is not None:
+                    session = match
+                    break
+        if session is None:
+            def raw_bytes(directory: Path) -> int:
+                for relative in ("raw/frames.bin", "raw/packets.bin"):
+                    raw = directory / relative
+                    if raw.is_file():
+                        return raw.stat().st_size
+                return 0
+
+            session = max(candidates, key=lambda item: (raw_bytes(item), item.name))
+
+    session_meta = _read_json(session / "metadata.json") or {}
+    if scan_type is None:
+        scan_type = session_meta.get("scan_type")
+    if scan_type == "interior":
+        raise ValueError("interior projects do not use exterior site fitting")
+
+    get = payload.get
+    max_trunks = _site_number(get("max_trunks", 60), "max_trunks", minimum=1, maximum=500, integer=True)
+    max_eccentricity = _site_number(
+        get("max_eccentricity", 2.0), "max_eccentricity",
+        exclusive_minimum=0.0, maximum=50.0,
+    )
+    max_height = _site_number(
+        get("max_height", 30.0), "max_height",
+        exclusive_minimum=0.0, maximum=200.0,
+    )
+    max_base_radius = _site_number(
+        get("max_base_radius", 2.0), "max_base_radius",
+        exclusive_minimum=0.0, maximum=50.0,
+    )
+    grid = _site_number(get("grid", 1.0), "grid", exclusive_minimum=0.0, maximum=20.0)
+    trim = _site_number(get("trim", 0.999), "trim", exclusive_minimum=0.0, maximum=1.0)
+    canopy_min = _site_number(
+        get("canopy_min", 1.0), "canopy_min", exclusive_minimum=0.0, maximum=50.0,
+    )
+    platform_value = get("platform_height")
+    platform_height = None
+    if platform_value is not None:
+        platform_height = _site_number(
+            platform_value, "platform_height", minimum=0.0, maximum=200.0
+        )
+    include_canopy = get("include_canopy", True)
+    include_planes = get("include_planes", True)
+    for name, value in (("include_canopy", include_canopy), ("include_planes", include_planes)):
+        if not isinstance(value, bool):
+            raise ValueError(f"{name} must be true or false")
+    ground_method = get("ground_method", "csf")
+    if ground_method not in ("csf", "lowest"):
+        raise ValueError("ground_method must be 'csf' or 'lowest'")
+
+    from . import contracts
+    from .site_document import SiteError, build_site_document, write_site
+
+    try:
+        build = build_site_document(
+            project_dir.parent.parent,
+            session,
+            grid=grid,
+            canopy_min=canopy_min,
+            platform_height=platform_height,
+            include_canopy=include_canopy,
+            include_planes=include_planes,
+            ground_method=ground_method,
+            auto_trunks=True,
+            max_trunks=int(max_trunks),
+            max_eccentricity=max_eccentricity,
+            max_height=max_height,
+            max_base_radius=max_base_radius,
+            trim=trim,
+        )
+    except SiteError as exc:
+        raise ValueError(str(exc)) from exc
+    errors = contracts.validate("site_geometry", build.document)
+    if errors:
+        raise ValueError("site.json would be invalid: " + "; ".join(errors[:4]))
+    write_site(build, project_dir)
+    return {
+        "ok": True,
+        "session": session.name,
+        "params": {
+            "max_trunks": int(max_trunks),
+            "max_eccentricity": max_eccentricity,
+            "max_height": max_height,
+            "max_base_radius": max_base_radius,
+            "grid": grid,
+            "trim": trim,
+            "platform_height": platform_height,
+            "canopy_min": canopy_min,
+            "include_canopy": include_canopy,
+            "include_planes": include_planes,
+            "ground_method": ground_method,
+        },
+        "site": _site_summary(project_dir),
+    }
 
 
 class PiscanRequestHandler(BaseHTTPRequestHandler):
@@ -654,6 +847,20 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
             len(parts) == 5
             and parts[0] == "api"
             and parts[1] == "projects"
+            and parts[3] == "site"
+            and parts[4] == "build"
+        ):
+            project_dir = find_project(self.data_root, parts[2])
+            if project_dir is None:
+                self._error(404, f"project not found: {parts[2]}")
+                return
+            self._post_site_build(project_dir)
+            return
+
+        if (
+            len(parts) == 5
+            and parts[0] == "api"
+            and parts[1] == "projects"
             and parts[3] == "exports"
             and parts[4] == "section"
         ):
@@ -737,6 +944,36 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
             return
 
         self._error(404, "not found")
+
+    _MAX_SITE_REQUEST_BYTES = 100_000
+
+    def _post_site_build(self, project_dir: Path) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._error(400, "invalid Content-Length")
+            return
+        if length <= 0:
+            self._error(400, "empty request body")
+            return
+        if length > self._MAX_SITE_REQUEST_BYTES:
+            self._error(413, "site build request is too large")
+            return
+        raw = self.rfile.read(length)
+        try:
+            payload = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self._error(400, f"invalid JSON: {exc}")
+            return
+        try:
+            result = build_project_site(project_dir, payload)
+        except ValueError as exc:
+            self._error(400, str(exc))
+            return
+        except Exception as exc:  # noqa: BLE001 - report fitting failure
+            self._error(500, f"site fit failed: {exc}")
+            return
+        self._send_json(200, result)
 
     def _post_section_export(self, project_dir: Path) -> None:
         try:

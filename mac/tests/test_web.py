@@ -455,3 +455,150 @@ def test_capture_import_and_model_endpoints(live_server) -> None:
     with pytest.raises(HTTPError) as error:
         OPENER.open(missing, timeout=5)
     assert error.value.code == 404
+
+
+def _make_fit_project(tmp_path: Path):
+    import math
+    import sys
+
+    import numpy as np
+
+    from piscan import contracts
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pi"))
+    from piscan_pi.recorder import record_session  # noqa: E402
+    from piscan_pi.simulator import Frame  # noqa: E402
+
+    root = tmp_path / "data"
+    project = root / "projects" / "fit_demo--11223344"
+    project.mkdir(parents=True)
+    rng = np.random.default_rng(7)
+    ground = np.column_stack(
+        [rng.uniform(-6, 6, 2500), rng.uniform(-6, 6, 2500), rng.normal(0, 0.01, 2500)]
+    )
+    trunk_rows = []
+    for z in np.arange(0.2, 4.0, 0.1):
+        for angle in np.linspace(0, 2 * math.pi, 40, endpoint=False):
+            trunk_rows.append(
+                (
+                    1.0 + 0.25 * math.cos(angle) + rng.normal(0, 0.004),
+                    2.0 + 0.25 * math.sin(angle) + rng.normal(0, 0.004),
+                    z,
+                )
+            )
+    wall = np.column_stack(
+        [
+            np.full(800, 4.0) + rng.normal(0, 0.01, 800),
+            rng.uniform(-4, 4, 800),
+            rng.uniform(0.4, 3.0, 800),
+        ]
+    )
+    points = np.vstack([ground, np.asarray(trunk_rows), wall])
+    record_session(
+        project,
+        [Frame(timestamp_ns=0, points=tuple(map(tuple, points)), pose=None, imu=None)],
+        name="Fit Demo",
+        source="replay",
+        scan_type="exterior",
+        site_id="11223344-2222-4222-8222-222222222222",
+    )
+    result = build_catalogs(root)[0]
+    project = result.project_dir
+    assert project.name.startswith("fit_demo--")
+    return root, project, contracts
+
+
+def test_site_build_endpoint_refits_with_redwood_params(tmp_path: Path) -> None:
+    root, project, contracts = _make_fit_project(tmp_path)
+    server = create_server(root, port=0, quiet=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        endpoint = f"{url}/api/projects/{project.name}/site/build"
+
+        status, result = _post_json(
+            endpoint,
+            {
+                "max_trunks": 12,
+                "max_eccentricity": 2.5,
+                "max_height": 12.5,
+                "max_base_radius": 1.5,
+                "grid": 0.5,
+                "trim": 0.999,
+                "platform_height": None,
+                "include_canopy": False,
+                "include_planes": False,
+                "ground_method": "lowest",
+            },
+        )
+        assert status == 200
+        assert result["ok"] is True
+        assert result["session"].startswith("fit_demo--")
+        assert result["site"]["tree_count"] == 1
+        assert result["site"]["ground"]["method"] == "lowest"
+        assert result["site"]["ground"]["grid_m"] == pytest.approx(0.5)
+        assert result["site"]["fitting"]["max_trunks"] == 12
+        assert result["site"]["fitting"]["max_eccentricity"] == pytest.approx(2.5)
+        assert result["site"]["fitting"]["max_height_m"] == pytest.approx(12.5)
+        assert result["site"]["fitting"]["max_base_radius_m"] == pytest.approx(1.5)
+        assert (project / "site.json").is_file()
+        document = json.loads((project / "site.json").read_text(encoding="utf-8"))
+        assert contracts.validate("site_geometry", document) == []
+        assert document["fitting"]["include_canopy"] is False
+        assert document["fitting"]["platform_height_m"] is None
+        assert document["canopy"]["included"] is False
+
+        # A second request reuses the same session and persists the new params;
+        # a strict eccentricity filters the circular trunk out.
+        status, filtered = _post_json(
+            endpoint,
+            {
+                "max_trunks": 60,
+                "max_eccentricity": 0.5,
+                "max_height": 30.0,
+                "max_base_radius": 2.0,
+                "grid": 1.0,
+                "trim": 0.999,
+                "include_canopy": True,
+                "include_planes": False,
+                "ground_method": "lowest",
+            },
+        )
+        assert status == 200
+        assert filtered["site"]["tree_count"] == 0
+        assert filtered["site"]["fitting"]["max_eccentricity"] == pytest.approx(0.5)
+
+        with pytest.raises(HTTPError) as error:
+            _post_json(endpoint, {"max_trunks": 0})
+        assert error.value.code == 400
+        assert "max_trunks" in json.loads(error.value.read())["error"]
+
+        with pytest.raises(HTTPError) as error:
+            _post_json(endpoint, {"bogus": 1})
+        assert error.value.code == 400
+        assert "unknown parameter" in json.loads(error.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_site_build_endpoint_rejects_interior_projects(tmp_path: Path) -> None:
+    root, project, _ = _make_fit_project(tmp_path)
+    project_doc = json.loads((project / "project.json").read_text(encoding="utf-8"))
+    project_doc["scan_type"] = "interior"
+    (project / "project.json").write_text(json.dumps(project_doc), encoding="utf-8")
+    server = create_server(root, port=0, quiet=True)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        with pytest.raises(HTTPError) as error:
+            _post_json(f"{url}/api/projects/{project.name}/site/build", {})
+        assert error.value.code == 400
+        assert "interior" in json.loads(error.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
