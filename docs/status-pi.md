@@ -257,12 +257,19 @@
   CRC over the **payload only**, not header+payload. `l2_protocol.parse_packet`
   and the synthetic packet builders were corrected (commit `3b37c51`);
   `pi/tests/test_l2.py` + `mac/tests/test_lio.py` pass.
-- [ ] **Untested / needs next capture:** full real point-packet field decode
-  (layout/calibration/time_increment/scan_period), real IMU packet presence
-  (no type-104 frames seen during the short raw Ethernet sniff, only type-102
-  and ACK — check sensor work-mode bit 2 / IMU enable), real capture session
-  + live map pipeline, sustained capture/thermal/power. Sensor was left in
-  standby (stopped) for now.
+- [x] **Tested on hardware — real point decode + stop (power-cycle run):**
+  after power-cycling the L2 it auto-started streaming; a 1.5 s UDP receive/decode
+  test got **324 point packets, 91 412 kept points, 0 CRC errors, 0 malformed,
+  0 sequence gaps**, monotonic native timestamps (`timestamp_ns` hardware
+  relative clock, not Unix epoch), payload layout 1020 (300 points/packet,
+  real calibration/time_increment/scan_period values), then standby stopped
+  the stream again (eth0 RX delta 0). No capture session was written in this
+  check.
+- [ ] **Untested / needs next capture:** IMU packet presence — the real stream
+  yielded **0 type-104 IMU packets** (only point packets type 102), so check
+  sensor work-mode bit 2 / IMU enable and configure/query work mode before
+  LIO; also real session capture + live pipeline, sustained capture, thermal
+  and power-cut behavior. Sensor is left in standby (stopped) for now.
 - [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
   `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
   back up within ~17 s (preflight services were enabled/active).
