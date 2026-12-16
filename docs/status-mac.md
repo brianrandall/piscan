@@ -539,19 +539,35 @@
   3 non-monotonic event timestamps). Trajectory range is only 14 cm and yaw
   spans 2.3°: this capture was **stationary from one viewpoint**, not panned
   or walked, so the cloud is single-sided and sparse.
-- [x] **Site result (`site.json`, `site.glb`, 176 KB SKP):** 236 ground faces
-  (CSF, 75% interpolated from sparse ground — patchy checkerboard), 176
-  canopy faces (1 m grid, max z 15.57 m, appears as patchy columns/blobs),
-  **1 tree** `T01` at (-3.7, 9.86) base Ø 0.65 m, measured slices only to
-  z 2.02 m (`radius grows with height… foliage or branches probably
-  included`; slices alternate 0.21–0.80 m radius), 6 structure planes.
-  Structure planes include the front façade (15,443 inliers / 3.5 cm,
-  ~12.5×3.8 m) plus parallel façade layers, two near-parallel tilted roof
-  planes, and a 12 m-tall vertical plane through the tree/trunk row; corner
-  bounds are inflated by distant outlier points (16–19 m rectangles).
-  Canopy footprint spans ~15×8 m but only one trunk fits, so leafy
-  multi-trunk/tree tuning and structure-plane outlier filtering are still
-  needed.
+- [x] **Fixed/tested — 5 foreground trees now fitted (was 1):** the first
+  build found only 1 trunk because `find_trunks` passed
+  `region_radius = max(1.5, max_base_radius + 1.0)` = **3 m** to
+  `fit_trunk`. In a row of redwoods that box held several stems, diluting
+  each slice's inlier ratio and letting RANSAC latch onto neighbours. It now
+  tries tight radii ascending (1.0 … `max_base_radius + 0.5`) and takes the
+  first passing fit; it also rejects low wide blobs shorter than their own
+  diameter (a 2.25 m-wide, 1.5 m-tall blob near the house was a false T01)
+  and dedupes final fit centres within 0.8 m. Rebuilt site now has **5
+  trees** matching the photo:
+  `T01 (-1.10, 9.08)` base Ø 1.043 m / top 8.94 m;
+  `T02 (2.49, 8.55)` Ø 0.864 / 12.09 m;
+  `T03 (-4.51, 9.83)` Ø 0.567 / 6.42 m;
+  `T04 (4.36, 9.12)` Ø 0.631 / 8.27 m;
+  `T05 (1.50, 11.25)` Ø 0.463 / 6.23 m.
+  Some profiles still warn foliage/branches are included (T03/T04/T05);
+  trust base diameters, not upper taper. Regression tests cover 4 closely
+  spaced trunks with between-stem clutter (old 3 m box fails, new finds all
+  4) and a wide low blob rejected. Verified Mac 2D plan lists 5 trunk
+  sections and 3D shows 5 trunks.
+- [x] **Site result (`site.json`, `site.glb`, 1.06 MB SKP):** 236 ground
+  faces (CSF, 75% interpolated from sparse ground — patchy checkerboard),
+  155 canopy faces (1 m grid, max z 15.57 m, still patchy columns/blobs),
+  5 fitted trunks (5,989 trunk faces in SKP), 6 structure planes. Structure
+  planes include the front façade (15,443 inliers / 3.5 cm, ~12.5×3.8 m)
+  plus parallel façade layers, two near-parallel tilted roof planes, and a
+  12 m-tall vertical plane through the tree/trunk row; corner bounds are
+  inflated by distant outlier points (16–19 m rectangles). Canopy smoothing
+  and structure-plane outlier filtering are still needed.
 - [x] **Fixed/tested — site 3D rendering was black:** `site.glb` omits NORMAL
   attributes; Three.js `MeshStandardMaterial` lit the meshes with zero
   normals so every site 3D model rendered near-black. `loadModel` now calls
@@ -561,9 +577,10 @@
   default). No GLB format change.
 - [ ] Untested / next: panned or walked multi-view exterior capture
   (5–10 s dwell per direction, more than 20 s total) to fill the cloud;
-  multi-tree trunk detection/fitting and canopy smoothing on real foliage;
-  robust structure-plane bounds / rejecting foliage planes; denser ground
-  coverage; visual inspection of the generated SKP outside the Exports list.
+  canopy smoothing on real foliage; robust structure-plane bounds /
+  rejecting foliage planes; denser ground coverage; visual inspection of
+  the generated SKP outside the Exports list; verifying trunk diameters on
+  the real redwoods with a tape.
 
 ## Live L2 scan workflow readiness (2026-12-16)
 

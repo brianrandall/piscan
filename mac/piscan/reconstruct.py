@@ -544,6 +544,17 @@ def find_trunks(
 
     fits: list[TrunkFit] = []
     centres: list[tuple[float, float]] = []
+    fitted_centres: list[tuple[float, float]] = []
+    # A trunk fit used to look at everything within max_base_radius + 1 m
+    # (3 m by default). In a row of redwoods that box holds several stems;
+    # each slice's inlier ratio is diluted and the circle latches onto a
+    # neighbour. Start with a tight box and widen only if a tight fit fails
+    # (a genuinely large buttress needs the wider box).
+    radii = [
+        radius
+        for radius in (1.0, 1.2, 1.4, 1.6, 2.0, 2.5, 3.0)
+        if radius <= max(DEFAULT_REGION_RADIUS, max_base_radius + 0.5)
+    ]
     for i, j in sorted(zip(*np.nonzero(peaks)), key=lambda p: -smooth[p]):
         cx = (origin[0] + i + 0.5) * cell
         cy = (origin[1] + j + 0.5) * cell
@@ -560,29 +571,43 @@ def find_trunks(
         if spread > max_spread:
             continue
 
-        fit = fit_trunk(
-            xyz,
-            (float(near[:, 0].mean()), float(near[:, 1].mean())),
-            region_radius=max(DEFAULT_REGION_RADIUS, max_base_radius + 1.0),
-            ground_z=ground.z_at(cx, cy),
-            max_height=max_height,
-            max_radius=max_radius,
-            platform_height=platform_height,
-        )
-        if fit is None or not fit.fitted:
+        accepted: TrunkFit | None = None
+        for radius in radii:
+            fit = fit_trunk(
+                xyz,
+                (float(near[:, 0].mean()), float(near[:, 1].mean())),
+                region_radius=radius,
+                ground_z=ground.z_at(cx, cy),
+                max_height=max_height,
+                max_radius=max_radius,
+                platform_height=platform_height,
+            )
+            if fit is None or not fit.fitted:
+                continue
+            if fit.measured_span < min_span:
+                continue
+            base_radius = fit.radius_at_base or 0.0
+            if base_radius > max_base_radius:
+                continue
+            # A low wide blob (shrub, rock, planter) can look circular in a
+            # slice; a stem is at least measured taller than its own diameter.
+            if fit.measured_span < max(min_span, 2.0 * base_radius):
+                continue
+            if np.mean([item.coverage for item in fit.measured]) < min_coverage:
+                continue
+            if max_eccentricity is not None and any(
+                (item.eccentricity or 0.0) > max_eccentricity for item in fit.measured
+            ):
+                continue
+            accepted = fit
+            break
+        if accepted is None:
             continue
-        if fit.measured_span < min_span:
-            continue
-        if (fit.radius_at_base or 0.0) > max_base_radius:
-            continue
-        if np.mean([item.coverage for item in fit.measured]) < min_coverage:
-            continue
-        if max_eccentricity is not None and any(
-            (item.eccentricity or 0.0) > max_eccentricity for item in fit.measured
-        ):
+        if any(math.hypot(accepted.centre[0] - a, accepted.centre[1] - b) < 0.8 for a, b in fitted_centres):
             continue
         centres.append((cx, cy))
-        fits.append(fit)
+        fitted_centres.append(accepted.centre)
+        fits.append(accepted)
         if len(fits) >= limit:
             break
 

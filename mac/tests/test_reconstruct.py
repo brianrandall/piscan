@@ -5,7 +5,14 @@ import math
 import numpy as np
 import pytest
 
-from piscan.reconstruct import fit_ground, fit_planes, fit_trunk, trunk_solid
+from piscan.reconstruct import (
+    GroundSurface,
+    find_trunks,
+    fit_ground,
+    fit_planes,
+    fit_trunk,
+    trunk_solid,
+)
 
 
 def cylinder(
@@ -289,3 +296,83 @@ def test_platform_above_the_last_measured_slice_is_inferred() -> None:
     assert fit.measured_top == pytest.approx(3.0, abs=0.05)
     assert fit.platform_measured is False
     assert fit.radius_at_platform is not None
+
+
+def test_closely_spaced_trunks_in_a_row_are_each_fitted() -> None:
+    """Adjacent redwoods must not be swallowed by the neighbour's 3 m box."""
+
+    rng = np.random.default_rng(11)
+    centres = [(-3.6, 0.0), (-1.2, 0.0), (1.2, 0.0), (3.6, 0.0)]
+    angles = np.linspace(0, 2 * math.pi, 40, endpoint=False)
+    rows = []
+    for cx, cy in centres:
+        for z in np.arange(0.25, 6.0, 0.15):
+            radius = 0.36 - 0.008 * z
+            for angle in angles:
+                rows.append(
+                    (
+                        cx + radius * math.cos(angle) + rng.normal(0, 0.004),
+                        cy + radius * math.sin(angle) + rng.normal(0, 0.004),
+                        z + rng.normal(0, 0.004),
+                    )
+                )
+    # Foliage/branch clutter between the stems.
+    rows.extend(
+        zip(
+            rng.uniform(-5, 5, 2500),
+            rng.uniform(-0.9, 0.9, 2500),
+            rng.uniform(0.6, 2.4, 2500),
+        )
+    )
+    points = np.asarray(rows)
+    ground = GroundSurface(
+        grid=1.0,
+        heights=np.zeros((20, 20)),
+        origin=(-10, -10),
+        covered=np.ones((20, 20), dtype=bool),
+        z_min=0.0,
+        z_max=0.0,
+    )
+
+    fits = find_trunks(
+        points,
+        ground,
+        max_base_radius=2.0,
+        max_height=10.0,
+        max_eccentricity=2.0,
+    )
+
+    assert len(fits) == len(centres)
+    for cx, cy in centres:
+        nearest = min(fits, key=lambda fit: math.hypot(fit.centre[0] - cx, fit.centre[1] - cy))
+        assert math.hypot(nearest.centre[0] - cx, nearest.centre[1] - cy) < 0.15
+        assert nearest.radius_at_base == pytest.approx(0.35, abs=0.06)
+
+
+def test_a_wide_low_blob_is_not_a_trunk() -> None:
+    """A planters/rocks/bush: circular in plan but shorter than it is wide."""
+
+    rng = np.random.default_rng(3)
+    angles = np.linspace(0, 2 * math.pi, 80, endpoint=False)
+    rows = []
+    for z in np.arange(0.2, 1.5, 0.1):
+        radius = 1.1 - 0.05 * (z - 0.2)
+        for angle in angles:
+            rows.append(
+                (
+                    radius * math.cos(angle) + rng.normal(0, 0.004),
+                    radius * math.sin(angle) + rng.normal(0, 0.004),
+                    z + rng.normal(0, 0.004),
+                )
+            )
+    points = np.asarray(rows)
+    ground = GroundSurface(
+        grid=1.0,
+        heights=np.zeros((20, 20)),
+        origin=(-10, -10),
+        covered=np.ones((20, 20), dtype=bool),
+        z_min=0.0,
+        z_max=0.0,
+    )
+
+    assert find_trunks(points, ground, max_base_radius=2.0, max_height=10.0) == []

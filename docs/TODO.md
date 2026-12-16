@@ -324,11 +324,13 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 - [ ] First real HouseCapture bundle in a project inbox + tape-measured room.
 - [x] First real exterior L2 capture with trees (2026-12-16, stationary
   single-view front house): imported/registered/site+SKP built; 75,099 map
-  points, 1 trunk fit (0.65 m base, foliage-contaminated above 2 m), 176
-  canopy faces, 6 structure planes; fixed black site 3D rendering (missing
-  GLB normals). [ ] Needs panned/walked multi-view capture and real-foliage
-  trunk/canopy/structure tuning; real redwood / bare-trunk validation still
-  open.
+  points; fixed black site 3D rendering (missing GLB normals). Initial
+  trunk fit found only 1 of 5 foreground redwoods because the 3 m fit box
+  swallowed neighbours; tight-radius adaptive fit + wide-blob rejection now
+  finds all 5 trunks (base Ø 0.46–1.04 m, measured tops 6.2–12.1 m), 155
+  canopy faces, 236 ground faces, 6 structure planes. [ ] Needs
+  panned/walked multi-view capture, canopy smoothing, structure-plane
+  outlier filtering and field tape check; real bare-trunk validation open.
 
 ## Reference
 
