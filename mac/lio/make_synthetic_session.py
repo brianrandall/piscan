@@ -101,11 +101,11 @@ def _point_packet(seq: int, sec: int, nsec: int, alpha: float, theta0: float, sx
 
 
 def _imu_packet(seq: int, sec: int, nsec: int) -> bytes:
-    payload = bytearray(132)
-    struct.pack_into("<III", payload, 0, seq, 132, 0)
+    payload = bytearray(56)
+    struct.pack_into("<III", payload, 0, seq, 56, 0)
     struct.pack_into("<II", payload, 8, sec, nsec)
     struct.pack_into("<10f", payload, 16, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.81)
-    header = MAGIC + struct.pack("<II", PACKET_IMU, 132 + 24)
+    header = MAGIC + struct.pack("<II", PACKET_IMU, 56 + 24)
     crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
 
@@ -128,7 +128,10 @@ def build_session(data_root: Path, folder: Path, project_folder: str = "synth_ro
     packets_path = session / "raw" / "packets.bin"
     side = _Side(packets_path)
     writer = PacketLogWriter(side)
-    seq = 1
+    # Real L2 firmware has independent 10-bit (wrap at 1024) sequence counters
+    # for point and IMU frames.
+    point_seq = 1
+    imu_seq = 1
     imu_index = 0
     for scan in range(SCANS):
         t_scan = scan / SCAN_HZ
@@ -136,8 +139,8 @@ def build_session(data_root: Path, folder: Path, project_folder: str = "synth_ro
             ns = int(round((imu_index / IMU_HZ) * 1e9))
             sec = T0_SEC + ns // 1_000_000_000
             nsec = ns % 1_000_000_000
-            writer.add(_imu_packet(seq, sec, nsec), 1_700_000_000_000_000_000 + ns)
-            seq += 1
+            writer.add(_imu_packet(imu_seq, sec, nsec), 1_700_000_000_000_000_000 + ns)
+            imu_seq = (imu_seq + 1) % 1024
             imu_index += 1
         sx = _sensor_x(t_scan)
         for ring in range(18):
@@ -147,16 +150,16 @@ def build_session(data_root: Path, folder: Path, project_folder: str = "synth_ro
             sec = T0_SEC + ns // 1_000_000_000
             nsec = ns % 1_000_000_000
             writer.add(
-                _point_packet(seq, sec, nsec, alpha, theta0, sx),
+                _point_packet(point_seq, sec, nsec, alpha, theta0, sx),
                 1_700_000_000_000_000_000 + ns,
             )
-            seq += 1
+            point_seq = (point_seq + 1) % 1024
     for _ in range(20):
         ns = int(round((imu_index / IMU_HZ) * 1e9))
         sec = T0_SEC + ns // 1_000_000_000
         nsec = ns % 1_000_000_000
-        writer.add(_imu_packet(seq, sec, nsec), 1_700_000_000_000_000_000 + ns)
-        seq += 1
+        writer.add(_imu_packet(imu_seq, sec, nsec), 1_700_000_000_000_000_000 + ns)
+        imu_seq = (imu_seq + 1) % 1024
         imu_index += 1
     side.close()
 

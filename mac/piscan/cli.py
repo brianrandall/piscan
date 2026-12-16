@@ -775,14 +775,19 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     if result.catalog_error:
         print(f"ERROR catalog: {result.catalog_error}")
     for built in result.site_builds:
-        if built.get("status") == "built":
+        if built.get("status") == "built" and built.get("map_only"):
+            print(
+                f"MAP REGISTERED  {built['project']}  source={built.get('source_session')}  "
+                f"map_session={built.get('session')}"
+            )
+        elif built.get("status") == "built":
             print(
                 f"SITE GENERATED  {built['project']}  session={built['session']}  "
                 f"trees={built.get('trees')}  ground_faces={built.get('ground_faces')}"
             )
         else:
             print(
-                f"WARN site auto-build failed for {built.get('project')}: "
+                f"WARN auto-processing failed for {built.get('project')}: "
                 f"{built.get('error')}"
             )
 
@@ -824,10 +829,12 @@ def _watch_reporter(*, as_json: bool):
         if event["catalog_error"]:
             details.append(f"catalog error: {event['catalog_error']}")
         for built in event.get("site_builds", []):
-            if built.get("status") == "built":
+            if built.get("status") == "built" and built.get("map_only"):
+                details.append(f"map registered {built.get('project')}")
+            elif built.get("status") == "built":
                 details.append(f"site built {built.get('project')}")
             else:
-                details.append(f"site build failed {built.get('project')}")
+                details.append(f"auto-processing failed {built.get('project')}")
         if not event["imported"] and not event["would_import"]:
             details.append("nothing new")
         print(f"{clock}  ok           {'  '.join(details)}", flush=True)

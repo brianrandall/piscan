@@ -40,7 +40,7 @@ from piscan_pi.l2_protocol import (  # noqa: E402
     ProtocolError,
     decode_imu_packet,
     decode_point_packet,
-    parse_packet,
+    parse_packets,
     read_packet_log,
 )
 
@@ -130,9 +130,10 @@ def convert(packets: Path, output: Path, report_path: Path, *, scan_packets: int
         "source_bytes": packets.stat().st_size,
         "source_sha256": _sha256(packets),
         "packets": {
-            "total": 0, "point": 0, "imu": 0, "other": 0,
+            "datagrams": 0, "total": 0, "point": 0, "imu": 0, "other": 0,
             "malformed": 0, "crc_errors": 0,
-            "sequence_gaps": 0, "first_seq": None, "last_seq": None,
+            "sequence_gaps": 0, "point_gaps": 0, "imu_gaps": 0,
+            "first_seq": None, "last_seq": None,
             "truncated_log": False,
         },
         "scans": {
@@ -170,7 +171,39 @@ def convert(packets: Path, output: Path, report_path: Path, *, scan_packets: int
 
     valid_point_packets = 0
     valid_imu_packets = 0
-    last_seq: int | None = None
+    seq_state: dict[str, int | None] = {"point": None, "imu": None}
+
+    def note_seq(kind: str, seq: int) -> None:
+        last = seq_state[kind]
+        if last is None:
+            seq_state[kind] = seq
+            if packet_stats["first_seq"] is None:
+                packet_stats["first_seq"] = seq
+            if kind == "point":
+                packet_stats["last_seq"] = seq
+            return
+        if seq == last:
+            return
+        if seq > last:
+            delta = seq - last
+        elif last < 1024 and seq < 1024:
+            delta = (seq - last) % 1024
+        else:
+            seq_state[kind] = seq
+            return
+        if delta > 512 and last < 1024 and seq < 1024:
+            seq_state[kind] = seq
+            return
+        if delta > 1:
+            missing = delta - 1
+            packet_stats["sequence_gaps"] += missing
+            if kind == "point":
+                packet_stats["point_gaps"] += missing
+            elif kind == "imu":
+                packet_stats["imu_gaps"] += missing
+        seq_state[kind] = seq
+        if kind == "point":
+            packet_stats["last_seq"] = seq
     first_any_ns: int | None = None
     last_any_ns: int | None = None
     non_monotonic_events = 0
@@ -247,14 +280,21 @@ def convert(packets: Path, output: Path, report_path: Path, *, scan_packets: int
 
         try:
             entries = read_packet_log(packets, tolerant=True)
-            for received_ns, datagram in entries:
-                packet_stats["total"] += 1
-                packet_stats["bytes"] = packet_stats.get("bytes", 0) + len(datagram)
-                try:
-                    packet = parse_packet(datagram)
-                except ProtocolError:
-                    packet_stats["malformed"] += 1
-                    continue
+
+            def iter_packets():
+                for received_ns, datagram in entries:
+                    packet_stats["datagrams"] += 1
+                    packet_stats["bytes"] = packet_stats.get("bytes", 0) + len(datagram)
+                    try:
+                        frames = parse_packets(datagram)
+                    except ProtocolError:
+                        packet_stats["malformed"] += 1
+                        continue
+                    for packet in frames:
+                        packet_stats["total"] += 1
+                        yield received_ns, packet
+
+            for received_ns, packet in iter_packets():
                 if not packet.crc_ok:
                     packet_stats["crc_errors"] += 1
                     continue
@@ -271,13 +311,7 @@ def convert(packets: Path, output: Path, report_path: Path, *, scan_packets: int
                     if sample.timestamp_ns <= 0:
                         ts_stats["zero_timestamp_packets"] += 1
                         note_missing("IMU packet with missing/zero native timestamp")
-                    if last_seq is not None and seq > last_seq + 1:
-                        packet_stats["sequence_gaps"] += seq - last_seq - 1
-                    if last_seq is None or seq > last_seq:
-                        last_seq = seq
-                        packet_stats["last_seq"] = seq
-                    if packet_stats["first_seq"] is None:
-                        packet_stats["first_seq"] = seq
+                    note_seq("imu", seq)
                     if sample.timestamp_ns > 0:
                         if first_any_ns is None:
                             first_any_ns = sample.timestamp_ns
@@ -302,13 +336,7 @@ def convert(packets: Path, output: Path, report_path: Path, *, scan_packets: int
                 packet_stats["point"] += 1
                 valid_point_packets += 1
                 seq = cloud.seq
-                if last_seq is not None and seq > last_seq + 1:
-                    packet_stats["sequence_gaps"] += seq - last_seq - 1
-                if last_seq is None or seq > last_seq:
-                    last_seq = seq
-                    packet_stats["last_seq"] = seq
-                if packet_stats["first_seq"] is None:
-                    packet_stats["first_seq"] = seq
+                note_seq("point", seq)
                 if cloud.timestamp_ns <= 0:
                     ts_stats["zero_timestamp_packets"] += 1
                     note_missing("point packet with missing/zero native timestamp")

@@ -338,3 +338,63 @@ def test_dense_bushy_canopy_is_welded_into_a_blob() -> None:
     model = build_site(np.vstack([ground, crown]), grid=0.5, detect_trunks=False)
     assert len(model.canopy_faces) > 0
     assert model.canopy_max == pytest.approx(4.0, abs=0.2)
+
+
+def test_auto_build_site_registers_live_sensor_session_with_point_lio(tmp_path: Path, monkeypatch) -> None:
+    from piscan.catalog import build_catalogs
+    from piscan.site_document import auto_build_site
+
+    root = tmp_path / "data"
+    project = root / "projects" / "live_bench--11223344"
+    project.mkdir(parents=True)
+    session = record_session(
+        project,
+        [Frame(timestamp_ns=1_000, points=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), pose=None, imu=None)],
+        name="Live Bench",
+        source="live",
+        point_frame="sensor",
+        scan_type="exterior",
+        site_id="11223344-2222-4222-8222-222222222222",
+    )
+    # A live capture carries raw/packets.bin; Point-LIO consumes that log.
+    (session.path / "raw" / "packets.bin").write_bytes(b"PISCANPK" + b"\x01\x00\x00\x00")
+    catalog = build_catalogs(root)[0]
+    assert catalog.project_dir == project
+
+    calls = []
+
+    def fake_run(data_root, session_dir, **kwargs):
+        calls.append((Path(session_dir).name, kwargs))
+        return {
+            "status": "ok",
+            "derived_session": {"folder": "live_bench_live_point_lio_registered--abc"},
+            "site": {
+                "trees": 1,
+                "structures": 0,
+                "ground_faces": 12,
+                "canopy_faces": 0,
+                "glb": "/tmp/site.glb",
+                "skp": "/tmp/live_bench-site100.skp",
+            },
+        }
+
+    monkeypatch.setattr("piscan.lio.run_reconstruction", fake_run)
+    outcome = auto_build_site(project)
+    assert outcome["status"] == "built"
+    assert outcome["map"] is True
+    assert outcome["map_only"] is False
+    assert outcome["session"] == "live_bench_live_point_lio_registered--abc"
+    assert outcome["source_session"] == session.path.name
+    assert outcome["skp"] == "live_bench-site100.skp"
+    assert calls and calls[0][0] == session.path.name
+    assert calls[0][1]["build_site"] is True
+
+    # A previous failed Point-LIO run is not retried on every watcher poll.
+    work = project / "processed" / "lio" / session.path.name
+    work.mkdir(parents=True)
+    (work / "report.json").write_text(json.dumps({"status": "failed"}), encoding="utf-8")
+    calls.clear()
+    again = auto_build_site(project)
+    assert again["status"] == "skipped"
+    assert again["reason"] == "previous_point_lio_failure"
+    assert calls == []

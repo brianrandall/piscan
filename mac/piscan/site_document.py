@@ -159,6 +159,110 @@ def select_site_session(
     return max(sessions, key=lambda session: (raw_bytes(session), session.name))
 
 
+def _is_sensor_frame_live_session(session: Path) -> bool:
+    """True when a session is a live L2 capture still in the sensor frame."""
+
+    metadata = _metadata(session)
+    frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+    if frames.get("point_frame") != "sensor":
+        return False
+    return (session / "raw" / "packets.bin").is_file()
+
+
+def _linked_registered_session(project: Path, source_session: Path) -> Path | None:
+    source_id = _metadata(source_session).get("session_id")
+    if not isinstance(source_id, str) or not source_id:
+        return None
+    for candidate in project_sessions(project):
+        if candidate == source_session:
+            continue
+        metadata = _metadata(candidate)
+        frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+        linked = metadata.get("linked_session_ids")
+        registered_by = str(frames.get("registered_by") or "")
+        if (
+            isinstance(linked, list)
+            and source_id in linked
+            and "Point-LIO" in registered_by
+            and metadata.get("status") == "complete"
+        ):
+            return candidate
+    return None
+
+
+def _auto_register_live(
+    project: Path,
+    session: Path,
+    *,
+    contracts_root: str | os.PathLike[str] | None,
+    build_kwargs: dict,
+) -> dict:
+    """Run the offline Point-LIO pipeline for an unposed live packet-log session."""
+
+    existing = _linked_registered_session(project, session)
+    if existing is not None:
+        return {
+            "status": "skipped",
+            "reason": "registered_map_exists",
+            "project": project.name,
+            "session": existing.name,
+        }
+
+    report_path = project / layout.PROCESSED_SUBDIR / "lio" / session.name / "report.json"
+    previous = _read_json(report_path)
+    if isinstance(previous, dict) and previous.get("status") == "failed":
+        return {
+            "status": "skipped",
+            "reason": "previous_point_lio_failure",
+            "project": project.name,
+            "session": session.name,
+        }
+
+    from . import lio
+
+    allowed = {
+        "grid", "platform_height", "max_trunks", "max_eccentricity",
+        "max_height", "max_base_radius", "trim", "include_canopy",
+        "include_planes", "ground_method",
+    }
+    kwargs = {key: value for key, value in build_kwargs.items() if key in allowed}
+    try:
+        report = lio.run_reconstruction(
+            project.parent.parent,
+            session,
+            build_site=True,
+            contracts_root=contracts_root,
+            **kwargs,
+        )
+    except Exception as exc:  # noqa: BLE001 - report failure, keep imported raw data
+        return {
+            "status": "failed",
+            "project": project.name,
+            "session": session.name,
+            "map": True,
+            "error": str(exc),
+        }
+    site = report.get("site") if isinstance(report.get("site"), dict) else {}
+    derived = report.get("derived_session") if isinstance(report.get("derived_session"), dict) else {}
+    outcome = {
+        "status": "built",
+        "project": project.name,
+        "session": derived.get("folder") or session.name,
+        "source_session": session.name,
+        "map": True,
+        "map_only": not bool(site),
+        "trees": site.get("trees", 0),
+        "structures": site.get("structures", 0),
+        "ground_faces": site.get("ground_faces", 0),
+        "canopy_faces": site.get("canopy_faces", 0),
+        "glb": bool(site.get("glb")),
+        "skp": Path(site["skp"]).name if site.get("skp") else None,
+    }
+    if report.get("status") == "warn":
+        outcome["warning"] = report.get("site_error") or report.get("skp_error")
+    return outcome
+
+
 def auto_build_site(
     project_dir: str | os.PathLike[str],
     *,
@@ -179,7 +283,20 @@ def auto_build_site(
     project_doc = _read_json(project / layout.PROJECT_FILE)
     if not isinstance(project_doc, dict):
         return {"status": "skipped", "reason": "no_project", "project": project.name}
-    if project_doc.get("scan_type") == "interior":
+    scan_type = project_doc.get("scan_type")
+    if scan_type == "interior":
+        sessions = project_sessions(project)
+        if not sessions:
+            return {"status": "skipped", "reason": "interior", "project": project.name}
+        try:
+            interior_session = select_site_session(project)
+        except SiteError as exc:
+            return {"status": "skipped", "reason": str(exc), "project": project.name}
+        if _is_sensor_frame_live_session(interior_session):
+            return _auto_register_live(
+                project, interior_session,
+                contracts_root=contracts_root, build_kwargs=build_kwargs,
+            )
         return {"status": "skipped", "reason": "interior", "project": project.name}
     try:
         session = select_site_session(project)
@@ -187,6 +304,11 @@ def auto_build_site(
         return {"status": "skipped", "reason": str(exc), "project": project.name}
     scan_type = project_doc.get("scan_type") or _metadata(session).get("scan_type")
     if scan_type == "interior":
+        if _is_sensor_frame_live_session(session):
+            return _auto_register_live(
+                project, session,
+                contracts_root=contracts_root, build_kwargs=build_kwargs,
+            )
         return {"status": "skipped", "reason": "interior", "project": project.name}
     if scan_type != "exterior":
         return {
@@ -194,6 +316,11 @@ def auto_build_site(
             "reason": "scan_type unset",
             "project": project.name,
         }
+    if _is_sensor_frame_live_session(session):
+        return _auto_register_live(
+            project, session,
+            contracts_root=contracts_root, build_kwargs=build_kwargs,
+        )
     if not (session / "raw" / "frames.bin").is_file():
         return {
             "status": "skipped",

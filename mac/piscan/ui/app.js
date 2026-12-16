@@ -26,6 +26,9 @@ const state = {
   sectionProject: null,
   siteAutoTried: new Set(),
   siteAutoErrors: new Map(),
+  liveRefreshFolder: null,
+  liveRefreshTimer: null,
+  liveRefreshTries: 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -243,6 +246,12 @@ async function openProject(folder) {
   state.interiorPlanDoc = null;
   state.interiorMeasurements = null;
   state.modelFolder = null;
+  if (state.liveRefreshTimer) {
+    clearTimeout(state.liveRefreshTimer);
+    state.liveRefreshTimer = null;
+  }
+  state.liveRefreshFolder = null;
+  state.liveRefreshTries = 0;
   $("welcome").hidden = true;
   $("projectView").hidden = false;
   try {
@@ -600,6 +609,37 @@ function renderSiteFitForm(body, project, site) {
   body.append(section);
 }
 
+function scheduleLiveRefresh(project) {
+  if (state.liveRefreshFolder !== project.folder) {
+    if (state.liveRefreshTimer) clearTimeout(state.liveRefreshTimer);
+    state.liveRefreshTimer = null;
+    state.liveRefreshFolder = project.folder;
+    state.liveRefreshTries = 0;
+  }
+  state.liveRefreshTries += 1;
+  if (state.liveRefreshTimer || state.liveRefreshTries > 36) return;
+  state.liveRefreshTimer = window.setTimeout(async () => {
+    state.liveRefreshTimer = null;
+    if (!state.detail || state.detail.folder !== project.folder) return;
+    try {
+      const updated = await api(
+        `/api/projects/${encodeURIComponent(project.folder)}`,
+      );
+      if (!state.detail || state.detail.folder !== project.folder) return;
+      state.detail = updated;
+      renderProject(updated);
+      if (state.viewMode === "plan") {
+        if (updated.site) await loadPlan(updated);
+        else if (updated.model && updated.model.scene) await loadInteriorPlan(updated);
+      } else if (state.viewMode === "model" && (updated.site || updated.model?.scene)) {
+        await loadModel(updated);
+      }
+    } catch {
+      // keep polling while the page stays open
+    }
+  }, 4000);
+}
+
 async function autoBuildMissingSite(project) {
   try {
     const response = await fetch(
@@ -648,10 +688,25 @@ function renderSite(project) {
   if (!site) {
     badgeNode.textContent = "none";
     const interiorModel = project.model && project.model.scene;
+    const sessions = project.sessions || [];
+    const hasRegisteredMap = sessions.some((session) => session.map_source);
+    const livePending =
+      !interiorModel &&
+      !hasRegisteredMap &&
+      sessions.some((session) => session.point_frame === "sensor");
+    if (livePending) {
+      const message =
+        state.liveRefreshTries > 36
+          ? "Live scan received — Point-LIO registration is still running or failed. Check the Mac watcher log, then reload."
+          : "Live scan received — registering the map with Point-LIO on the Mac… this view refreshes when it finishes.";
+      body.append(h("p", "empty", message));
+      scheduleLiveRefresh(project);
+      return;
+    }
     const canAutoBuild =
       !interiorModel &&
       project.scan_type !== "interior" &&
-      (project.sessions || []).length > 0;
+      sessions.length > 0;
     if (canAutoBuild) {
       const autoError = state.siteAutoErrors.get(project.folder);
       const message = autoError

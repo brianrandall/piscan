@@ -17,7 +17,9 @@ loud :class:`ProtocolError`, not a guess.
 
 The transform is a direct port of the vendor's function, including its
 calibration terms, so a point here should land where the vendor's SDK puts it.
-Nothing in this module has been checked against a physical L2 yet.
+Tested against real L2 point/IMU/ACK frames (2026-12-16); the sensor can also
+coalesce two complete frames into one UDP datagram, handled by
+:func:`parse_packets`.
 """
 
 from __future__ import annotations
@@ -160,6 +162,46 @@ def parse_packet(data: bytes) -> Packet:
     # payload-only CRC matches the tail; including the header fails.
     crc_ok = zlib.crc32(payload) & 0xFFFFFFFF == crc32
     return Packet(packet_type=packet_type, size=packet_size, payload=payload, crc_ok=crc_ok)
+
+
+def parse_packets(data: bytes) -> list[Packet]:
+    """Parse one or more complete L2 frames from a single UDP datagram.
+
+    The L2 firmware normally sends one frame per datagram, but sometimes
+    coalesces two frames (observed: 80-byte IMU + 1044-byte point = 1124
+    bytes). Header ``packet_size`` gives each frame boundary; every frame is
+    validated with :func:`parse_packet`.
+    """
+
+    if not data:
+        raise ProtocolError("empty datagram")
+    packets: list[Packet] = []
+    offset = 0
+    total = len(data)
+    while offset < total:
+        remaining = total - offset
+        if remaining < HEADER_SIZE + TAIL_SIZE:
+            raise ProtocolError(
+                f"truncated L2 frame at offset {offset}: {remaining} byte(s) left"
+            )
+        magic, _packet_type, packet_size = _HEADER.unpack_from(data, offset)
+        if magic != MAGIC:
+            raise ProtocolError(
+                f"bad magic at offset {offset}: {magic.hex()}"
+            )
+        if packet_size < HEADER_SIZE + TAIL_SIZE:
+            raise ProtocolError(
+                f"packet_size {packet_size} at offset {offset} is smaller than header+tail"
+            )
+        end = offset + packet_size
+        if end > total:
+            raise ProtocolError(
+                f"packet_size {packet_size} at offset {offset} exceeds the "
+                f"{total} byte datagram"
+            )
+        packets.append(parse_packet(data[offset:end]))
+        offset = end
+    return packets
 
 
 def _f32(payload: bytes, offset: int) -> float:
@@ -338,7 +380,8 @@ def decode_imu_packet(packet: Packet) -> ImuSample:
         raise ProtocolError(f"not an IMU packet: type {packet.packet_type}")
 
     payload = packet.payload
-    if len(payload) < 6 + 4 * 10:  # seq, stamp, payload_size, quaternion, gyro, accel
+    # DataInfo (16) + quaternion (16) + gyro (12) + accel (12) = 56 bytes.
+    if len(payload) < 16 + 4 * 10:
         raise ProtocolError(f"IMU payload too short: {len(payload)} bytes")
 
     seq = _u32(payload, 0)

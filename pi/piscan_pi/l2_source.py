@@ -35,7 +35,7 @@ from .l2_protocol import (
     ProtocolError,
     decode_imu_packet,
     decode_point_packet,
-    parse_packet,
+    parse_packets,
     read_packet_log,
 )
 from .recorder import Recorder
@@ -59,6 +59,7 @@ class SensorTimeout(RuntimeError):
 
 @dataclass
 class LiveStats:
+    datagrams: int = 0
     packets: int = 0
     point_packets: int = 0
     imu_packets: int = 0
@@ -67,13 +68,58 @@ class LiveStats:
     crc_errors: int = 0
     malformed: int = 0
     gaps: int = 0
+    point_gaps: int = 0
+    imu_gaps: int = 0
     first_seq: int | None = None
     last_seq: int | None = None
     last_packet_at: float | None = None
     last_point_at: float | None = None
+    #: Per stream (point/imu) last sequence; real hardware has independent
+    #: 10-bit sequence counters on point (type 102) and IMU (type 104) frames.
+    _seq_state: dict = field(default_factory=dict, repr=False)
+
+    def note_seq(self, seq: int, kind: str) -> None:
+        state = self._seq_state.setdefault(kind, {"first": None, "last": None})
+        if state["first"] is None:
+            state["first"] = seq
+            state["last"] = seq
+            if kind == "point" or self.first_seq is None:
+                self.first_seq = seq
+                self.last_seq = seq
+            return
+        last = state["last"]
+        if seq == last:
+            return
+        if seq > last:
+            delta = seq - last
+        elif last < 1024 and seq < 1024:
+            # The real L2 point sequence wraps modulo 1024 (1023 -> 0).
+            delta = (seq - last) % 1024
+        else:
+            # A restart/reset/new stream: start a fresh sequence, not a gap.
+            state["first"] = seq
+            state["last"] = seq
+            return
+        if delta > 512 and last < 1024 and seq < 1024:
+            # Backwards reset, not a wrap.
+            state["first"] = seq
+            state["last"] = seq
+            return
+        if delta > 1:
+            missing = delta - 1
+            if kind == "point":
+                self.point_gaps += missing
+            elif kind == "imu":
+                self.imu_gaps += missing
+            self.gaps += missing
+        state["last"] = seq
+        if kind == "point":
+            self.first_seq = state["first"]
+            self.last_seq = seq
 
     def as_dict(self) -> dict:
         return {
+            "datagrams": self.datagrams,
             "packets": self.packets,
             "point_packets": self.point_packets,
             "imu_packets": self.imu_packets,
@@ -82,6 +128,8 @@ class LiveStats:
             "crc_errors": self.crc_errors,
             "malformed": self.malformed,
             "gaps": self.gaps,
+            "point_gaps": self.point_gaps,
+            "imu_gaps": self.imu_gaps,
             "first_seq": self.first_seq,
             "last_seq": self.last_seq,
         }
@@ -192,8 +240,7 @@ class L2Source:
                 last_seen = time.monotonic()
                 self._accept(datagram, received_ns)
 
-                frame = self._decode(datagram, received_ns)
-                if frame is not None:
+                for frame in self._decode(datagram, received_ns):
                     yield frame
         finally:
             self.close()
@@ -203,83 +250,70 @@ class L2Source:
             self._log.add(datagram, received_ns)
 
         stats = self.stats
-        stats.packets += 1
+        stats.datagrams += 1
         stats.bytes += len(datagram)
         stats.last_packet_at = time.monotonic()
 
-    def _decode(self, datagram: bytes, received_ns: int) -> Frame | None:
+    def _decode(self, datagram: bytes, received_ns: int) -> list[Frame]:
         stats = self.stats
         try:
-            packet = parse_packet(datagram)
+            packets = parse_packets(datagram)
         except ProtocolError:
             stats.malformed += 1
-            return None
+            return []
 
-        if not packet.crc_ok:
-            # Keep the bytes (they are already logged) but never trust them.
-            stats.crc_errors += 1
-            return None
+        frames: list[Frame] = []
+        for packet in packets:
+            stats.packets += 1
+            if not packet.crc_ok:
+                # Keep the bytes (they are already logged) but never trust them.
+                stats.crc_errors += 1
+                continue
 
-        if packet.packet_type == PACKET_IMU:
-            stats.imu_packets += 1
+            if packet.packet_type == PACKET_IMU:
+                stats.imu_packets += 1
+                try:
+                    self._last_imu = decode_imu_packet(packet)
+                    stats.note_seq(self._last_imu.seq, "imu")
+                except ProtocolError:
+                    stats.malformed += 1
+                continue
+
+            if packet.packet_type == PACKET_POINT_2D:
+                stats.other_packets += 1
+                continue  # 3D mode is the supported capture mode
+
+            if packet.packet_type != PACKET_POINT:
+                stats.other_packets += 1
+                continue
+
             try:
-                self._last_imu = decode_imu_packet(packet)
-                self._note_seq(self._last_imu.seq)
+                cloud = decode_point_packet(packet)
             except ProtocolError:
                 stats.malformed += 1
-            return None
+                continue
 
-        if packet.packet_type == PACKET_POINT_2D:
-            stats.other_packets += 1
-            return None  # 3D mode is the supported capture mode
+            stats.point_packets += 1
+            stats.last_point_at = time.monotonic()
+            stats.note_seq(cloud.seq, "point")
 
-        if packet.packet_type != PACKET_POINT:
-            stats.other_packets += 1
-            return None
+            imu = None
+            if self.attach_imu and self._last_imu is not None:
+                if abs(cloud.timestamp_ns - self._last_imu.timestamp_ns) <= IMU_FRESH_NS:
+                    imu = {
+                        "accel": list(self._last_imu.linear_acceleration),
+                        "gyro": list(self._last_imu.angular_velocity),
+                    }
 
-        try:
-            cloud = decode_point_packet(packet)
-        except ProtocolError:
-            stats.malformed += 1
-            return None
-
-        stats.point_packets += 1
-        stats.last_point_at = time.monotonic()
-        self._note_seq(cloud.seq)
-
-        imu = None
-        if self.attach_imu and self._last_imu is not None:
-            if abs(cloud.timestamp_ns - self._last_imu.timestamp_ns) <= IMU_FRESH_NS:
-                imu = {
-                    "accel": list(self._last_imu.linear_acceleration),
-                    "gyro": list(self._last_imu.angular_velocity),
-                }
-
-        return Frame(
-            timestamp_ns=cloud.timestamp_ns,
-            points=tuple(cloud.points),
-            pose=None,
-            imu=imu,
-        )
-
-    def _note_seq(self, seq: int) -> None:
-        """Track the packet sequence across *all* packet types.
-
-        ``DataInfo.seq`` is documented as one consecutively increasing counter
-        for the packet stream, so point and IMU packets share it. Counting only
-        point packets would invent a gap every time an IMU sample interleaved.
-        """
-
-        stats = self.stats
-        if stats.first_seq is None:
-            stats.first_seq = seq
-            stats.last_seq = seq
-            return
-        last = stats.last_seq or seq
-        if seq > last + 1:
-            stats.gaps += seq - last - 1
-        if seq > last:
-            stats.last_seq = seq
+            frames.append(
+                Frame(
+                    timestamp_ns=cloud.timestamp_ns,
+                    points=tuple(cloud.points),
+                    pose=None,
+                    imu=imu,
+                )
+            )
+        return frames
 
     def describe(self) -> dict:
         return {"kind": "live", "bind": self.bind, "port": self.port, **self.stats.as_dict()}
@@ -301,30 +335,45 @@ def iter_decoded_frames(
 
     tally = stats if stats is not None else LiveStats()
 
+    last_imu: ImuSample | None = None
     for _received_ns, datagram in read_packet_log(path, tolerant=True):
-        tally.packets += 1
+        tally.datagrams += 1
         tally.bytes += len(datagram)
         try:
-            packet = parse_packet(datagram)
+            packets = parse_packets(datagram)
         except ProtocolError:
             tally.malformed += 1
             continue
-        if not packet.crc_ok:
-            tally.crc_errors += 1
-            continue
-        if packet.packet_type != PACKET_POINT:
+        for packet in packets:
+            tally.packets += 1
+            if not packet.crc_ok:
+                tally.crc_errors += 1
+                continue
             if packet.packet_type == PACKET_IMU:
                 tally.imu_packets += 1
-            else:
+                try:
+                    last_imu = decode_imu_packet(packet)
+                    tally.note_seq(last_imu.seq, "imu")
+                except ProtocolError:
+                    tally.malformed += 1
+                continue
+            if packet.packet_type != PACKET_POINT:
                 tally.other_packets += 1
-            continue
-        try:
-            cloud = decode_point_packet(packet, range_limit=range_limit)
-        except ProtocolError:
-            tally.malformed += 1
-            continue
-        tally.point_packets += 1
-        yield Frame(timestamp_ns=cloud.timestamp_ns, points=tuple(cloud.points))
+                continue
+            try:
+                cloud = decode_point_packet(packet, range_limit=range_limit)
+            except ProtocolError:
+                tally.malformed += 1
+                continue
+            tally.point_packets += 1
+            tally.note_seq(cloud.seq, "point")
+            imu = None
+            if last_imu is not None and abs(cloud.timestamp_ns - last_imu.timestamp_ns) <= IMU_FRESH_NS:
+                imu = {
+                    "accel": list(last_imu.linear_acceleration),
+                    "gyro": list(last_imu.angular_velocity),
+                }
+            yield Frame(timestamp_ns=cloud.timestamp_ns, points=tuple(cloud.points), imu=imu)
 
 
 def packet_log_path(session_dir) -> Path:

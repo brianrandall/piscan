@@ -17,9 +17,11 @@ from piscan_pi.l2_protocol import (
     PACKET_POINT,
     PacketLogWriter,
     ProtocolError,
+    PACKET_ACK,
     decode_imu_packet,
     decode_point_packet,
     parse_packet,
+    parse_packets,
     read_packet_log,
 )
 from piscan_pi.recorder import iter_raw_frames
@@ -92,11 +94,12 @@ def build_point_packet(
 
 
 def build_imu_packet(*, seq: int = 2, sec: int = 1700000000, nsec: int = 500000000) -> bytes:
-    payload = bytearray(132)
-    struct.pack_into("<III", payload, 0, seq, 132, 0)
+    # Real L2 IMU frames: 56-byte payload + 24 header/tail = 80 bytes total.
+    payload = bytearray(56)
+    struct.pack_into("<III", payload, 0, seq, 56, 0)
     struct.pack_into("<II", payload, 8, sec, nsec)
     struct.pack_into("<10f", payload, 16, 0.0, 0.0, 0.0, 1.0, 0.01, -0.02, 0.03, 0.1, 0.2, 9.81)
-    size = 12 + 132 + 12
+    size = 12 + 56 + 12
     header = b"\x55\xaa\x05\x0a" + struct.pack("<II", PACKET_IMU, size)
     crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
@@ -174,10 +177,26 @@ def test_unknown_payload_size_is_a_loud_error() -> None:
 
 
 def test_decodes_an_imu_packet() -> None:
-    imu = decode_imu_packet(parse_packet(build_imu_packet()))
+    raw = build_imu_packet()
+    assert len(raw) == 80  # real L2 IMU frame size
+    imu = decode_imu_packet(parse_packet(raw))
     assert imu.quaternion == (0.0, 0.0, 0.0, 1.0)
     assert imu.linear_acceleration[2] == pytest.approx(9.81, abs=1e-4)
     assert imu.timestamp_ns == 1700000000 * 1_000_000_000 + 500_000_000
+
+
+def test_parses_coalesced_frames_in_one_udp_datagram() -> None:
+    # Real firmware occasionally sends an 80-byte IMU frame and a 1044-byte
+    # point frame in a single 1124-byte datagram.
+    imu = build_imu_packet(seq=9)
+    point = build_point_packet(seq=10)
+    datagram = imu + point
+    assert len(datagram) == 1124
+    packets = parse_packets(datagram)
+    assert [packet.packet_type for packet in packets] == [PACKET_IMU, PACKET_POINT]
+    assert all(packet.crc_ok for packet in packets)
+    with pytest.raises(ProtocolError, match="exceeds"):
+        parse_packets(datagram[:-5])
 
 
 # --------------------------------------------------------------------------- #
@@ -248,7 +267,7 @@ def test_live_capture_records_packets_and_frames(tmp_path: Path) -> None:
         out.sendto(build_imu_packet(seq=2, nsec=250_000_000), ("127.0.0.1", port))
         for seq in (2, 3):
             out.sendto(
-                build_point_packet(seq=seq + 1, nsec=seq * 100_000_000),
+                build_point_packet(seq=seq, nsec=seq * 100_000_000),
                 ("127.0.0.1", port),
             )
         wait_for(lambda: manager.status().frames >= 3)
@@ -391,3 +410,52 @@ def test_a_recorded_packet_log_can_be_re_decoded(tmp_path: Path) -> None:
         frame["timestamp_ns"] for frame in rebuilt
     ]
     assert [frame["points"] for frame in original] == [frame["points"] for frame in rebuilt]
+
+
+def test_live_capture_splits_coalesced_datagram_and_wraps_sequences(tmp_path: Path) -> None:
+    root = data_root(tmp_path)
+    manager = CaptureManager(root)
+    started = manager.start(
+        name="Avi Redwood - coalesced",
+        source="live",
+        realtime=False,
+        sensor={"host_ip": "127.0.0.1", "host_port": 0, "idle_timeout": 10},
+    )
+    port = started.source_details["sensor_udp"]["port"]
+    out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        # Point and IMU have independent sequences; point wraps at 1024.
+        out.sendto(build_point_packet(seq=1022, nsec=100_000_000), ("127.0.0.1", port))
+        out.sendto(build_imu_packet(seq=500, nsec=120_000_000), ("127.0.0.1", port))
+        # One coalesced 1124-byte datagram: IMU then point.
+        out.sendto(
+            build_imu_packet(seq=501, nsec=250_000_000)
+            + build_point_packet(seq=1023, nsec=250_000_000),
+            ("127.0.0.1", port),
+        )
+        out.sendto(build_point_packet(seq=0, nsec=300_000_000), ("127.0.0.1", port))
+        out.sendto(build_point_packet(seq=1, nsec=350_000_000), ("127.0.0.1", port))
+        wait_for(lambda: manager.status().frames >= 4)
+    finally:
+        out.close()
+    status = manager.stop()
+    session = Path(status.promoted)
+    import json
+
+    metadata = json.loads((session / "metadata.json").read_text(encoding="utf-8"))
+    live = metadata["frames"]["live"]
+    assert live["datagrams"] == 5
+    assert live["packets"] == 6
+    assert live["point_packets"] == 4
+    assert live["imu_packets"] == 2
+    assert live["malformed"] == 0
+    assert live["crc_errors"] == 0
+    assert metadata["packet_gaps"] == 0
+    records = list(read_packet_log(session / "raw" / "packets.bin"))
+    assert len(records) == 5
+    assert len(records[2][1]) == 1124  # coalesced datagram logged verbatim
+    # Recovery decode splits the coalesced datagram too.
+    from piscan_pi.l2_source import decode_packet_session
+
+    decoded = decode_packet_session(root, session, name="Avi Redwood - coalesced decoded")
+    assert decoded.frame_count == 4
