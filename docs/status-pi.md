@@ -286,6 +286,19 @@
   `recording.source = "live"` / `simulation = false`; `piscan-pi` restarted,
   `/health` reports `default_source: "live"` and capture idle. (Kitchen scan
   will record live L2 when the sensor is powered/streaming.)
+- [x] **Tested on hardware — UI spin-up + warmup countdown:** `piscan-pi` UI
+  New scan/New project now calls `POST /sensor/start` before recording, shows a
+  countdown (`sensor.warmup_seconds`, default **60 s**, from `/health`), then
+  starts capture automatically. Stop & Save/Discard and failed captures send
+  `POST /sensor/standby`; Pi config `source=live`, `warmup_seconds=60`,
+  `piscan-pi` restarted.
+  Verified via API/socket on the real L2: start command from standby ACKed and
+  first point packet arrived at **24.7 s** (IMU immediate), then standby
+  stopped the stream (`eth0` RX delta 0). Tried setting work-mode bit4
+  (mode 16 / "wait for start command without rotation") live: start ACKed but
+  no point stream within 65 s, so reverted to factory mode 0; start/standby
+  works without power cycling. Bit4 can be revisited after a power-cycle test
+  if desired.
 - [ ] **Untested / needs next capture:** real session capture + live pipeline
   (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
   thermal and power-cut behavior. Sensor is left in standby (stopped) for now.
