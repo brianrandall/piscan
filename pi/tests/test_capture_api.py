@@ -365,3 +365,53 @@ def test_sensor_start_failure_reports_503(server, monkeypatch) -> None:
     status, payload = post(f"{server}/sensor/start", None)
     assert status == 503
     assert "acknowledge" in payload["error"]
+
+
+def test_abort_live_capture_sends_sensor_standby(data_root, monkeypatch) -> None:
+    import socket
+
+    from piscan_pi.api import make_server
+
+    calls = []
+
+    def fake_stop(sensor, **kwargs):
+        calls.append(sensor)
+        return {"status": 1}
+
+    monkeypatch.setattr("piscan_pi.api.stop_sensor", fake_stop)
+    httpd = make_server(
+        data_root,
+        port=0,
+        sensor={
+            "host_ip": "127.0.0.1",
+            "host_port": 0,
+            "sensor_ip": "127.0.0.1",
+            "sensor_port": 6101,
+            "idle_timeout": 30,
+        },
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    host, port = httpd.server_address[0], httpd.server_address[1]
+    url = f"http://{host}:{port}"
+    try:
+        status, started = post(f"{url}/captures", {"name": "abort live", "source": "live"})
+        assert status == 202
+        udp_port = started["source_details"]["sensor_udp"]["port"]
+        # Give the capture thread a moment to bind/record.
+        time.sleep(0.1)
+        status, payload = post(f"{url}/captures/abort", None)
+        assert status == 200
+        assert payload["state"] == "aborted"
+        assert len(calls) == 1
+        # Sensor data socket must be free immediately after abort.
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("127.0.0.1", udp_port))
+        finally:
+            probe.close()
+    finally:
+        httpd.capture_manager.shutdown()
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)

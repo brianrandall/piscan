@@ -306,6 +306,17 @@
   bar's frames/points/elapsed readout. Label remains honest: in-progress live
   points are unregistered sensor-frame points stacked at the origin; a live
   registered map on the Pi still needs native LIO (not built).
+- [x] **Fixed/tested after first live Discard:** aborting a live capture left the
+  L2 spinning because `Recorder.abort()` closed the packet-log sidecar before
+  `L2Source.close()` tried to flush it (`ValueError: flush of closed file`), so
+  the generator's `finally` never closed the UDP socket and `stop_sensor` could
+  not bind port 6201. Discard now closes the source hook first, packet-log close
+  is idempotent, socket close is exception-safe, and `POST /captures/abort`
+  sends sensor standby after releasing the port. Pi UI also now matches the
+  staging folder suffix (`<folder>.<pid>.<hex>`) when mapping/selecting the live
+  in-progress session, so the raw cloud preview actually appears; reload the
+  browser to get the updated JS. Tests added for abort socket release, API
+  standby on abort, staging-base selection.
 - [ ] **Untested / needs next capture:** real session capture + live pipeline
   (auto Point-LIO on Mac) once a real scan is recorded, sustained capture,
   thermal and power-cut behavior. Sensor is left in standby (stopped) for now.

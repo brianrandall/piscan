@@ -660,7 +660,7 @@ class Recorder:
         for sidecar in self._sidecars.values():
             try:
                 sidecar.close()
-            except OSError:
+            except (OSError, ValueError):
                 pass
         # Best-effort recovery note; raw files remain even if this write fails
         # (e.g. a genuinely full filesystem).

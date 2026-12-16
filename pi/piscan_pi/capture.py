@@ -355,9 +355,16 @@ class _RunningCapture:
 
     def _finish(self, status: str) -> None:
         if self.discard.is_set():
+            # Close the source first: a live capture holds the UDP socket and
+            # the command API needs it free right after Discard to send standby.
+            if self.source.close_hook is not None:
+                try:
+                    self.source.close_hook()
+                except Exception:  # noqa: BLE001 - abort must still discard
+                    pass
             try:
                 self.recorder.abort()
-            except OSError:
+            except (OSError, ValueError):
                 pass
             with self.lock:
                 self.state = "aborted"
@@ -368,7 +375,7 @@ class _RunningCapture:
         if self.source.close_hook is not None:
             try:
                 self.source.close_hook()
-            except OSError as exc:
+            except Exception as exc:  # noqa: BLE001 - report, keep saving frames
                 with self.lock:
                     self.error = f"{type(exc).__name__}: {exc}"
 

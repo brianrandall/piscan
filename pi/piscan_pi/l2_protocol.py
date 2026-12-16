@@ -461,11 +461,13 @@ class PacketLogWriter:
         self.count += 1
 
     def close(self) -> None:
-        self.handle.flush()
-        import os as _os
-
-        _os.fsync(self.handle.fileno())
-        self.handle.close()
+        handle = self.handle
+        close = getattr(handle, "close", None)
+        if close is not None:
+            try:
+                close()
+            except (OSError, ValueError):
+                pass
 
 
 def read_packet_log(path, *, tolerant: bool = False):

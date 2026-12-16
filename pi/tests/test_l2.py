@@ -470,3 +470,32 @@ def test_builds_vendor_control_frames() -> None:
     mode = parse_packet(build_work_mode(0x10))
     assert mode.packet_type == 107 and mode.size == 28 and mode.crc_ok
     assert struct.unpack("<I", mode.payload)[0] == 0x10
+
+
+def test_abort_live_capture_releases_the_udp_socket(tmp_path: Path) -> None:
+    """Discard must close the listener so standby can bind and stop the L2."""
+
+    root = data_root(tmp_path)
+    manager = CaptureManager(root)
+    started = manager.start(
+        name="Avi Redwood - abort socket",
+        source="live",
+        realtime=False,
+        sensor={"host_ip": "127.0.0.1", "host_port": 0, "idle_timeout": 10},
+    )
+    port = started.source_details["sensor_udp"]["port"]
+    out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        out.sendto(build_point_packet(seq=1, nsec=100_000_000), ("127.0.0.1", port))
+        wait_for(lambda: manager.status().frames >= 1)
+    finally:
+        out.close()
+    aborted = manager.abort()
+    assert aborted.state == "aborted"
+    # Immediately bindable by the sensor command socket (no leaked socket).
+    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        probe.bind(("127.0.0.1", port))
+    finally:
+        probe.close()
+    assert not (root / "scans").exists() or list((root / "scans").iterdir()) == []

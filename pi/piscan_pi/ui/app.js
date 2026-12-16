@@ -159,6 +159,10 @@ function renderSessions() {
   }
 }
 
+function stagingBase(folder) {
+  return String(folder || "").replace(/\.\d+\.[0-9a-f]{8}$/, "");
+}
+
 async function loadSessions({ quiet = false } = {}) {
   if (state.busy && !quiet) return;
   try {
@@ -170,7 +174,7 @@ async function loadSessions({ quiet = false } = {}) {
     const live = state.capture;
     if (live && live.state === "recording") {
       rows = rows.map((row) =>
-        row.in_progress && row.folder === live.folder
+        row.in_progress && stagingBase(row.folder) === live.folder
           ? { ...row, site_id: live.site_id, name: live.name || row.name }
           : row,
       );
@@ -182,10 +186,12 @@ async function loadSessions({ quiet = false } = {}) {
       : rows;
     let selectLive = null;
     if (live && live.state === "recording" && live.folder) {
-      const liveRow = state.sessions.find((row) => row.folder === live.folder);
-      if (liveRow && state.autoSelectedLive !== live.folder && state.selected !== live.folder) {
+      const liveRow = state.sessions.find(
+        (row) => row.in_progress && stagingBase(row.folder) === live.folder,
+      );
+      if (liveRow && state.autoSelectedLive !== live.folder && state.selected !== liveRow.folder) {
         state.autoSelectedLive = live.folder;
-        selectLive = live.folder;
+        selectLive = liveRow.folder;
       }
     }
     renderSessions();
@@ -1226,7 +1232,10 @@ async function boot() {
   // A finished one is history, not news, so it is not re-announced.
   try {
     const live = await api("/captures");
-    if (live.state === "recording") applyCapture(live);
+    if (live.state === "recording") {
+      applyCapture(live);
+      await loadSessions({ quiet: true });
+    }
   } catch {
     /* the API is older than this UI; recording simply is not shown */
   }

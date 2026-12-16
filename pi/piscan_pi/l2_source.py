@@ -173,18 +173,20 @@ class L2Source:
         self._log = PacketLogWriter(self._sidecar)
 
     def close(self) -> None:
-        if self._log is not None:
+        log = self._log
+        self._log = None
+        if log is not None:
             try:
-                self._log.close()
+                log.close()
+            except Exception:  # noqa: BLE001 - abort may have closed the sidecar
+                pass
+        sock = self._socket
+        self._socket = None
+        if sock is not None:
+            try:
+                sock.close()
             except OSError:
                 pass
-            self._log = None
-        if self._socket is not None:
-            try:
-                self._socket.close()
-            except OSError:
-                pass
-            self._socket = None
 
     def _open_socket(self) -> socket.socket:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
