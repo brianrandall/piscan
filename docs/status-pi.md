@@ -236,6 +236,37 @@
   `point_frame`; `--repeat` > 2 timestamps repeat) are reproducible, not fixed.
   See `docs/deferred-review-findings.md`.
 
+## Real L2 first light (2026-12-16, partial hardware test)
+
+- [x] **Tested on hardware — link/power:** L2 connected to Pi `eth0`; link up
+  **100 Mbps full duplex**. `pi/scripts/sensor-net.sh --apply` created the
+  `piscan-sensor` NetworkManager profile (`192.168.1.2/24`, no gateway);
+  default route stayed on `wlan0`, SSH over Tailscale stayed reachable.
+- [x] **Tested on hardware — traffic + stop:** Pi ping/ARP to sensor
+  `192.168.1.62` works; sensor streams UDP `6101 -> 6201` to `192.168.1.2`
+  (observed ~216 point packets/s, 1044-byte L2 frames, type 102). Pi `rdguard`
+  firewall was dropping these private-link packets; added one scoped rule in
+  `/etc/rdguard.nft`: `iifname "eth0" ip saddr 192.168.1.62 udp dport 6201
+  accept` (all other inbound policy unchanged). Vendor user-command standby
+  (`cmd_type=2`, `cmd_value=1`, payload-only CRC, sent from `192.168.1.2:6201`
+  to `192.168.1.62:6101`) stopped the packet stream (eth0 RX delta 0 after
+  stop) and returned ACK packets. A later start command (`cmd_type=2`,
+  `cmd_value=0`) returned ACK status 1 but did not resume streaming within
+  7 s; power-cycle/resume behavior needs the next hardware test.
+- [x] **Tested on hardware — CRC scope fixed:** real point/ACK frames carry the
+  CRC over the **payload only**, not header+payload. `l2_protocol.parse_packet`
+  and the synthetic packet builders were corrected (commit `3b37c51`);
+  `pi/tests/test_l2.py` + `mac/tests/test_lio.py` pass.
+- [ ] **Untested / needs next capture:** full real point-packet field decode
+  (layout/calibration/time_increment/scan_period), real IMU packet presence
+  (no type-104 frames seen during the short raw Ethernet sniff, only type-102
+  and ACK — check sensor work-mode bit 2 / IMU enable), real capture session
+  + live map pipeline, sustained capture/thermal/power. Sensor was left in
+  standby (stopped) for now.
+- [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
+  `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
+  back up within ~17 s (preflight services were enabled/active).
+
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.
 - No hardware tests marked complete until physically performed.
