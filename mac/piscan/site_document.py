@@ -30,6 +30,7 @@ from .mesh import trim_points
 from .reconstruct import (
     GroundSurface,
     TrunkFit,
+    filter_structure_planes,
     fit_ground,
     fit_planes,
     fit_trunk,
@@ -141,7 +142,8 @@ def build_site_document(
     ground_method: str = "csf",
     trunk_regions: list[tuple[float, float]] | None = None,
     auto_trunks: bool = True,
-    max_trunks: int = 20,
+    max_trunks: int = 60,
+    max_eccentricity: float = 2.0,
     trim: float = 0.999,
 ) -> SiteBuild:
     """Fit everything and assemble the document (no files written yet)."""
@@ -173,6 +175,7 @@ def build_site_document(
             points,
             ground,
             platform_height=platform_height,
+            max_eccentricity=max_eccentricity,
             limit=max_trunks,
         )
 
@@ -189,9 +192,10 @@ def build_site_document(
     structure_faces = []
     if include_planes and len(points) > 1000:
         above = points[points[:, 2] > ground.z_min + 0.4]
-        for plane in fit_planes(above, min_inliers=800):
-            if abs(plane.normal[2]) >= 0.9 and plane.offset <= ground.z_min + 1.0:
-                continue
+        fitted_planes = filter_structure_planes(
+            fit_planes(above, min_inliers=800), ground
+        )
+        for plane in fitted_planes:
             structures.append(
                 {
                     "normal": [round(value, 4) for value in plane.normal],

@@ -279,6 +279,7 @@ def _cmd_site(args: argparse.Namespace) -> int:
             trunk_regions=regions or None,
             auto_trunks=not args.no_trunks,
             max_trunks=args.max_trunks,
+            max_eccentricity=args.max_eccentricity,
             trim=args.trim,
         )
     except (SiteError, OSError, ValueError) as exc:
@@ -808,7 +809,13 @@ def build_parser() -> argparse.ArgumentParser:
     site.add_argument("--no-planes", action="store_true")
     site.add_argument("--no-trunks", action="store_true", help="skip trunk detection")
     site.add_argument("--trunk", action="append", default=[], metavar="X,Y")
-    site.add_argument("--max-trunks", type=int, default=20)
+    site.add_argument("--max-trunks", type=int, default=60)
+    site.add_argument(
+        "--max-eccentricity",
+        type=float,
+        default=2.0,
+        help="reject trunk candidates with a section eccentricity above this (default 2.0)",
+    )
     site.add_argument("--trim", type=float, default=0.999)
     site.add_argument("--json", action="store_true")
     site.set_defaults(func=_cmd_site)
@@ -855,7 +862,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help="terrain extraction: CSF cloth simulation (default) or lowest-per-cell")
     export.add_argument("--trunk", action="append", default=[], metavar="X,Y",
                         help="reconstruct a trunk at this plan position (repeatable)")
-    export.add_argument("--max-trunks", type=int, default=40,
+    export.add_argument("--max-trunks", type=int, default=60,
                         help="cap on automatically detected trunks (default 40)")
     export.add_argument("--points", type=int, default=20000,
                         help="scan points kept on a hidden layer (0 disables)")

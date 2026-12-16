@@ -180,8 +180,19 @@
 - [x] **Tested:** the export carries fitted structures on a `Structures` layer,
   20 000 scan points on a hidden `Scan` layer, and can omit the canopy
   (`--no-canopy`) or the planes (`--no-planes`).
-- [ ] **Open:** automatic trunk detection on a leafy park still accepts shrubs;
-  it is tuned for the redwood-style trunk and needs a real bare-trunk scan.
+- [x] **Tested (park scan):** trunk detection quality/limits tuned:
+  `find_trunks(max_eccentricity=2.0)` rejects foliage-ish irregular candidates,
+  default `max_trunks` raised to 60, CLI exposes `--max-eccentricity`; park
+  `site build` rebuilt to **27 trees, 0 structures** (up from an accidental
+  `--max-trunks 8` cap; terrain-like fitted planes filtered from Structures).
+  `site100.skp` regenerated (27 detected / 26 solids, 6.4 MB). Unit test for
+  `filter_structure_planes`.
+- [ ] **Open:** leafy park candidates still include saplings/foliage and the
+  SKP site export still refits separately from `site.json`; validate/tune on a
+  real bare redwood scan and share one model between SKP/GLB.
+- [x] **UI copy:** interior L2 scans with no `model/scene.json` now say that
+  L2 interior plane/wall reconstruction is not built and HouseCapture bundles
+  import into `model/scene.json` (instead of implying a missing site.json).
 - [ ] Not built: platform-height scoring, interior plane export.
 
 ## site.json (single source of truth)

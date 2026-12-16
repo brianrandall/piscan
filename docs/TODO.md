@@ -267,11 +267,21 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   measured in SketchUp.
 - [ ] Site/export consistency: deterministic session selection for
   `site build --project`; SKP and GLB consume the same `site.json` geometry,
-  origin and tree IDs instead of separate fits.
+  origin and tree IDs instead of separate fits. SKP site export surface still
+  grid-based (use `--grid 0.5` for finer detail); consider smoothing/cleanup
+  pass or export straight from site.glb with shared tree IDs.
 - [ ] Interior plane export for L2 interior scans if it complements the
   canonical interior model.
-- [ ] Platform-height scoring; tighten automatic trunk detection on a real
-  bare-trunk scan (leafy park still accepts shrubs).
+- [x] **Trunk detection tuning first pass:** `find_trunks` gained
+  `max_eccentricity` (default 2.0) to reject foliage/partial candidates,
+  `--max-trunks` default raised to 60 (`site build`, `export`, `find_trunks`),
+  `--max-eccentricity` exposed on `piscan site build`; terrain-like fitted
+  planes filtered from Structures (`filter_structure_planes`: huge/near-ground
+  horizontal planes dropped). Park site rebuilt from 8 capped trees to 27
+  candidates / 0 structures, and `site100.skp` regenerated (27 detected,
+  26 solids). Still leafy-park ambiguous — validate on a real bare redwood.
+- [ ] Platform-height scoring; refine trunk detection on a real bare-trunk
+  redwood scan (leafy park candidates still include saplings/foliage).
 - [ ] Deferred review bugs until L2 attached — `docs/deferred-review-findings.md`
   (capture finalize deletes staged data, transport quarantine, replay
   `point_frame`/`--repeat`, redwood limits/measured labels, clean-install

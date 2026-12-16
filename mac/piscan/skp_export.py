@@ -24,7 +24,13 @@ import numpy as np
 
 from . import layout
 from .mesh import Surface, trim_points, voxel_surface
-from .reconstruct import fit_ground, fit_planes, fit_trunk, trunk_solid
+from .reconstruct import (
+    filter_structure_planes,
+    fit_ground,
+    fit_planes,
+    fit_trunk,
+    trunk_solid,
+)
 from .site import DEFAULT_CANOPY_MIN, DEFAULT_GRID, SiteModel, build_site
 
 #: openSkp stores geometry in inches (1 in = 0.0254 m).
@@ -159,12 +165,7 @@ def export_site(
     planes = []
     if include_planes:
         above = points[points[:, 2] > ground.z_min + 0.4]
-        planes = [
-            plane
-            for plane in fit_planes(above, min_inliers=800)
-            if abs(plane.normal[2]) < 0.9  # ground itself is terrain, not structure
-            or plane.offset > ground.z_min + 1.0  # or a deck/roof well above it
-        ]
+        planes = filter_structure_planes(fit_planes(above, min_inliers=800), ground)
 
     # Trunks are reconstructed from regions the caller gives, never guessed.
     measured_trunks: list[list[tuple[float, float, float]]] = []

@@ -219,3 +219,51 @@ def test_ground_falls_back_to_lowest_without_csf() -> None:
     )
     ground = fit_ground(points, grid=1.0, method="lowest")
     assert ground.method == "lowest"
+
+
+def test_filter_structure_planes_drops_terrain_like_sheets() -> None:
+    from piscan.reconstruct import GroundSurface, PlaneFit, filter_structure_planes
+
+    ground = GroundSurface(
+        grid=1.0,
+        heights=np.zeros((20, 20)),
+        origin=(0, 0),
+        covered=np.ones((20, 20), dtype=bool),
+        z_min=0.0,
+        z_max=0.0,
+    )
+
+    def plane(normal, corners, offset=0.0):
+        return PlaneFit(
+            normal=tuple(normal),
+            offset=offset,
+            inliers=1000,
+            points=10000,
+            residual=0.01,
+            corners=corners,
+        )
+
+    huge_terrain = plane(
+        [0.0, 0.0, 1.0],
+        [[0, 0, 0], [40, 0, 0], [40, 30, 0], [0, 30, 0]],
+    )
+    ground_level_local = plane(
+        [0.0, 0.0, 1.0],
+        [[2, 2, 0.2], [8, 2, 0.2], [8, 8, 0.2], [2, 8, 0.2]],
+        offset=-0.2,
+    )
+    raised_deck = plane(
+        [0.0, 0.0, 1.0],
+        [[2, 2, 2.5], [8, 2, 2.5], [8, 8, 2.5], [2, 8, 2.5]],
+        offset=-2.5,
+    )
+    wall = plane(
+        [1.0, 0.0, 0.0],
+        [[3, 0, 0], [3, 6, 0], [3, 6, 3], [3, 0, 3]],
+    )
+
+    kept = filter_structure_planes(
+        [huge_terrain, ground_level_local, raised_deck, wall], ground
+    )
+
+    assert kept == [raised_deck, wall]

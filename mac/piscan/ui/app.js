@@ -366,15 +366,18 @@ function renderSite(project) {
   const badgeNode = $("siteBadge");
   if (!site) {
     badgeNode.textContent = "none";
-    body.append(
-      h(
-        "p",
-        "empty",
-        project.model && project.model.scene
-          ? "Interior project — canonical geometry lives in model/scene.json; see Captures and the 3D model tab."
-          : "No site.json yet. Run `piscan site build` for an exterior project; interior projects use model/scene.json.",
-      ),
-    );
+    let message;
+    if (project.model && project.model.scene) {
+      message =
+        "Interior project — canonical geometry lives in model/scene.json; see Captures and the 3D model tab.";
+    } else if (project.scan_type === "interior") {
+      message =
+        "Interior scan without a canonical model yet. L2 interior plane/wall reconstruction is not built; HouseCapture bundles import into model/scene.json. The point-cloud tab still shows the recorded session.";
+    } else {
+      message =
+        "No site.json yet. Run `piscan site build` for an exterior project.";
+    }
+    body.append(h("p", "empty", message));
     return;
   }
   if (site.error) {
@@ -869,7 +872,9 @@ async function loadPlan(project) {
       return;
     }
     showPlanMessage(
-      "No 2D plan in this project yet — build an exterior site model or import an interior capture.",
+      project.scan_type === "interior"
+        ? "No interior canonical model yet — L2 interior plane/wall reconstruction is not built; HouseCapture bundles import into model/scene.json."
+        : "No 2D plan in this project yet — build an exterior site model or import an interior capture.",
     );
     return;
   }
@@ -2406,7 +2411,9 @@ async function loadModel(project) {
   }
   if (!project.site) {
     showModelMessage(
-      "No 3D model in this project yet — it needs a built site.json/site.glb, or import a queued HouseCapture bundle from the Inbox.",
+      project.scan_type === "interior"
+        ? "No interior canonical model yet — L2 interior plane/wall reconstruction is not built; import a HouseCapture bundle from the Inbox, or view the registered point cloud."
+        : "No 3D model in this project yet — it needs a built site.json/site.glb, or import a queued HouseCapture bundle from the Inbox.",
     );
     return;
   }

@@ -491,13 +491,16 @@ def find_trunks(
     min_span: float = 1.2,
     max_base_radius: float = 0.5,
     min_coverage: float = 0.35,
+    max_eccentricity: float = 2.0,
     platform_height: float | None = None,
-    limit: int = 40,
+    limit: int = 60,
 ) -> list["TrunkFit"]:
     """Candidate trunks: dense, tight vertical clusters just above the ground.
 
     Deliberately conservative — a bush fails the tightness test, and the caller
-    is expected to approve what it returns.
+    is expected to approve what it returns. ``max_eccentricity`` rejects
+    candidates whose measured sections are too far from round (foliage/branches
+    rather than a stem); set it higher if a real irregular trunk is rejected.
     """
 
     xyz = np.asarray(points, dtype=np.float64)
@@ -562,6 +565,10 @@ def find_trunks(
         if (fit.radius_at_base or 0.0) > max_base_radius:
             continue
         if np.mean([item.coverage for item in fit.measured]) < min_coverage:
+            continue
+        if max_eccentricity is not None and any(
+            (item.eccentricity or 0.0) > max_eccentricity for item in fit.measured
+        ):
             continue
         centres.append((cx, cy))
         fits.append(fit)
@@ -826,3 +833,38 @@ def fit_planes(
         remaining = remaining[~mask]
 
     return planes
+
+
+def filter_structure_planes(
+    planes: list[PlaneFit],
+    ground: GroundSurface,
+    *,
+    max_horizontal_span: float = 30.0,
+    min_above_ground: float = 1.0,
+) -> list[PlaneFit]:
+    """Drop terrain-like fitted planes from the structures layer.
+
+    RANSAC on a large site readily finds near-horizontal planes spanning the
+    whole terrain scan. Those are terrain, not decks/roofs: a horizontal plane
+    must be reasonably local and sit at least ``min_above_ground`` above the
+    local ground surface. Vertical walls (normal.z < 0.9) pass through.
+    """
+
+    kept: list[PlaneFit] = []
+    for plane in planes:
+        if abs(plane.normal[2]) >= 0.9:
+            xs = [corner[0] for corner in plane.corners]
+            ys = [corner[1] for corner in plane.corners]
+            zs = [corner[2] for corner in plane.corners]
+            if max(max(xs) - min(xs), max(ys) - min(ys)) > max_horizontal_span:
+                continue
+            cx = sum(xs) / len(xs)
+            cy = sum(ys) / len(ys)
+            cz = sum(zs) / len(zs)
+            local_ground = ground.z_at(cx, cy)
+            if local_ground is None:
+                local_ground = ground.z_min
+            if cz <= local_ground + min_above_ground:
+                continue
+        kept.append(plane)
+    return kept
