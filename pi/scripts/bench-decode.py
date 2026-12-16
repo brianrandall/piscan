@@ -97,7 +97,7 @@ def build_point_packet(*, seq: int = 1, points: int = 300, seed: int = 7) -> byt
 
     size = 12 + LAYOUT.payload_size + 12
     header = b"\x55\xaa\x05\x0a" + struct.pack("<II", PACKET_POINT, size)
-    crc = zlib.crc32(header + bytes(payload)) & 0xFFFFFFFF
+    crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
 
 
@@ -108,7 +108,7 @@ def build_imu_packet(*, seq: int = 1) -> bytes:
     struct.pack_into("<10f", payload, 16, 0.0, 0.0, 0.0, 1.0, 0.01, -0.02, 0.03, 0.1, 0.2, 9.81)
     size = 12 + 132 + 12
     header = b"\x55\xaa\x05\x0a" + struct.pack("<II", PACKET_IMU, size)
-    crc = zlib.crc32(header + bytes(payload)) & 0xFFFFFFFF
+    crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
 
 

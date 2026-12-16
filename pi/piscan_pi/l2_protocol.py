@@ -155,7 +155,10 @@ def parse_packet(data: bytes) -> Packet:
     if tail != TAIL:
         raise ProtocolError(f"bad tail: {tail.hex()}")
 
-    crc_ok = zlib.crc32(data[: packet_size - TAIL_SIZE]) & 0xFFFFFFFF == crc32
+    # The vendor SDK computes the frame CRC over the payload only (not the
+    # 12-byte header). Verified against a real L2 point/ACK frame: the
+    # payload-only CRC matches the tail; including the header fails.
+    crc_ok = zlib.crc32(payload) & 0xFFFFFFFF == crc32
     return Packet(packet_type=packet_type, size=packet_size, payload=payload, crc_ok=crc_ok)
 
 

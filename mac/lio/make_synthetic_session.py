@@ -96,7 +96,7 @@ def _point_packet(seq: int, sec: int, nsec: int, alpha: float, theta0: float, sx
     struct.pack_into("<300H", payload, LAYOUT.ranges, *ranges)
     payload[LAYOUT.intensities : LAYOUT.intensities + 300] = bytes([100] * 300)
     header = MAGIC + struct.pack("<II", PACKET_POINT, 1020 + 24)
-    crc = zlib.crc32(header + bytes(payload)) & 0xFFFFFFFF
+    crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
 
 
@@ -106,7 +106,7 @@ def _imu_packet(seq: int, sec: int, nsec: int) -> bytes:
     struct.pack_into("<II", payload, 8, sec, nsec)
     struct.pack_into("<10f", payload, 16, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 9.81)
     header = MAGIC + struct.pack("<II", PACKET_IMU, 132 + 24)
-    crc = zlib.crc32(header + bytes(payload)) & 0xFFFFFFFF
+    crc = zlib.crc32(bytes(payload)) & 0xFFFFFFFF
     return header + bytes(payload) + struct.pack("<II2s2s", crc, 0, b"\x00\x00", b"\x00\xff")
 
 
