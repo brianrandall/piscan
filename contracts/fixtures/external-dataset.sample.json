@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "dataset_id": "ds_0123456789ab",
+  "capture_id": "cap_0123456789ab",
+  "title": "Front yard drone photo set",
+  "description": "Reserved descriptor fixture for an external visualization dataset; no adapter writes this yet.",
+  "kind": "photo-set",
+  "role": "visualization",
+  "measurement_authority": "none",
+  "source": {
+    "importer": "inbox",
+    "tool": null,
+    "tool_version": null,
+    "original_files": [
+      "raw/cap_0123456789ab/drone-photos.zip"
+    ]
+  },
+  "native_frame": {
+    "units": "unknown",
+    "crs": null,
+    "up_axis": "unknown",
+    "handedness": "unknown",
+    "origin": "local"
+  },
+  "captured_utc": null,
+  "assets": [
+    {
+      "path": "raw/cap_0123456789ab/drone-photos.zip",
+      "format": "zip",
+      "role": "photos",
+      "bytes": 1048576
+    }
+  ],
+  "registration": {
+    "status": "unregistered",
+    "method": "unregistered",
+    "transform_path": null,
+    "residual_m": null
+  },
+  "created_utc": "2026-12-17T00:00:00Z",
+  "notes": [
+    "Reserved interface fixture; LiDAR remains the measurement authority."
+  ]
+}

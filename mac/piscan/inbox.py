@@ -31,8 +31,10 @@ from . import layout
 REGISTRY_NAME = ".imports.json"
 MAX_MEMBERS = 100_000
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff", ".webp"}
+CAMERA_EXTENSIONS = {".jpg", ".jpeg", ".png", ".heic", ".webp"}
 POINT_CLOUD_EXTENSIONS = {".ply", ".pcd", ".e57", ".las", ".laz"}
-MESH_EXTENSIONS = {".glb", ".gltf", ".obj"}
+MESH_EXTENSIONS = {".glb", ".gltf", ".obj", ".stl", ".fbx", ".usdz", ".dae"}
+SPLAT_EXTENSIONS = {".splat", ".ksplat", ".spz", ".sog"}
 _HOUSE_VERSION = re.compile(r"house-capture/(\d+(?:\.\d+)?)", re.IGNORECASE)
 _PISCAN_LAYOUT = "piscan-frames-v1"
 
@@ -181,6 +183,33 @@ def _detect_from_manifest(
             return {"format": "piscan-session", "version": str(version)}
     if any(name.endswith("raw/frames.bin") for name in lowered):
         return {"format": "piscan-frames-raw", "version": None}
+
+    files = [name for name in lowered if name and not name.endswith("/")]
+    if any(Path(name).suffix in SPLAT_EXTENSIONS for name in files):
+        return {"format": "gaussian-splat", "version": None}
+    if any(
+        prefix in name
+        for name in files
+        for prefix in (
+            "odm_texturing/",
+            "odm_orthophoto/",
+            "odm_dem/",
+            "odm_filterpoints/",
+            "odm_georeferencing/",
+        )
+    ):
+        return {"format": "opendronemap", "version": None}
+    colmap_dirs: dict[str, set[str]] = {}
+    for name in files:
+        base = name.rsplit("/", 1)[-1]
+        parent = name.rsplit("/", 1)[0] if "/" in name else ""
+        for stem in ("cameras", "images", "points3d"):
+            if base in (f"{stem}.bin", f"{stem}.txt"):
+                colmap_dirs.setdefault(parent, set()).add(stem)
+    if any({"cameras", "images", "points3d"} <= stems for stems in colmap_dirs.values()):
+        return {"format": "colmap", "version": None}
+    if files and all(Path(name).suffix in CAMERA_EXTENSIONS for name in files):
+        return {"format": "photo-set", "version": None}
     if has_rooms:
         return {"format": "roomplan-json", "version": None}
     return {"format": "bundle", "version": None}
@@ -191,6 +220,37 @@ def _read_manifest_bytes(data: bytes) -> object | None:
         return json.loads(data[:2_000_000].decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError):
         return None
+
+
+def _is_gaussian_ply_header(data: bytes) -> bool:
+    """INRIA-style 3D Gaussian splat PLY (not a plain point-cloud PLY)."""
+
+    text = data[:65_536].decode("latin-1", errors="ignore").lower()
+    if not text.startswith("ply"):
+        return False
+    return "f_dc_0" in text or "f_rest_0" in text
+
+
+def _ply_is_gaussian(path: Path) -> bool:
+    try:
+        with path.open("rb") as handle:
+            return _is_gaussian_ply_header(handle.read(65_536))
+    except OSError:
+        return False
+
+
+def _first_ply_in_zip_is_gaussian(path: Path) -> bool:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            for info in archive.infolist():
+                if info.is_dir() or not info.filename.lower().endswith(".ply"):
+                    continue
+                with archive.open(info) as handle:
+                    if _is_gaussian_ply_header(handle.read(65_536)):
+                        return True
+    except (OSError, zipfile.BadZipFile, KeyError):
+        return False
+    return False
 
 
 def _inspect_directory(path: Path) -> tuple[dict | None, str | None]:
@@ -218,7 +278,13 @@ def _inspect_directory(path: Path) -> tuple[dict | None, str | None]:
         break
     if not names:
         return None, "empty directory"
-    return _detect_from_manifest(names, manifest, raw_text=raw_text), None
+    detected = _detect_from_manifest(names, manifest, raw_text=raw_text)
+    if detected.get("format") in ("bundle", "point-cloud"):
+        for relative in names:
+            if relative.lower().endswith(".ply") and _ply_is_gaussian(path / relative):
+                detected = {"format": "gaussian-splat", "version": None}
+                break
+    return detected, None
 
 
 def _inspect_zip(path: Path) -> tuple[dict | None, str | None]:
@@ -268,7 +334,9 @@ def _inspect_zip(path: Path) -> tuple[dict | None, str | None]:
             pass
     detected = _detect_from_manifest(names, manifest, raw_text=raw_text)
     detected["members"] = len(infos)
-    if detected["format"] == "bundle":
+    if detected["format"] in ("bundle", "point-cloud") and _first_ply_in_zip_is_gaussian(path):
+        detected = {"format": "gaussian-splat", "version": None, "members": len(infos)}
+    elif detected["format"] == "bundle":
         detected["format"] = "zip"
     return detected, None
 
@@ -279,6 +347,11 @@ def _inspect_path(path: Path) -> tuple[dict | None, str | None]:
     suffix = path.suffix.lower()
     if suffix == ".zip":
         return _inspect_zip(path)
+    if suffix in SPLAT_EXTENSIONS:
+        return {"format": "gaussian-splat", "version": None}, None
+    if suffix == ".ply":
+        fmt = "gaussian-splat" if _ply_is_gaussian(path) else "point-cloud"
+        return {"format": fmt, "version": None}, None
     if suffix in IMAGE_EXTENSIONS:
         return {"format": "photo", "version": None}, None
     if suffix in POINT_CLOUD_EXTENSIONS:

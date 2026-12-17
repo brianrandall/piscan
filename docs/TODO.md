@@ -114,6 +114,41 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   shared model is all the pipeline needs; Sculta is not an intermediary. The
   old trial and script remain historical only.
 
+## External / companion data (drone photogrammetry, splats, orthophotos/DEM)
+
+Architecture and reserved interfaces: `docs/external-data.md`. Priority rule:
+**LiDAR remains primary for measurements/construction geometry**; external data
+is a separately toggleable visualization/reference layer. Do not divert from
+LiDAR capture, SLAM or hardware validation for these.
+
+- [x] **Project inbox exists for both interior and exterior** (`inbox/photos/`,
+  `inbox/other/`, `piscan/`, `3d-model-anything/`); verified on real interior
+  and exterior projects. Inbox copies are never overwritten/deleted; raw store
+  remains immutable.
+- [x] **Reserved detection/manifest interface (2026-12-17, tested):**
+  `contracts/external-dataset.schema.json` (`external_dataset`, fixture),
+  `mac/piscan/external_data.py` reserved paths/kind map; inbox detects
+  `photo-set`, `opendronemap`, `colmap`, `mesh` (incl. USDZ/FBX/DAE),
+  `point-cloud`, `gaussian-splat` (`.splat/.ksplat/.spz/.sog` and PLY with
+  `f_dc_0`/`f_rest_0` attributes) and preserves raw source. UI source labels
+  mention drone photos and photogrammetry/splat/mesh/DEM. Detection only —
+  no external importer or viewer exists yet.
+- [ ] External dataset portal: promote queued external captures to raw, write
+  validated `external/dataset.json`, read-only independently toggleable layer
+  cards in the Mac UI; LiDAR model untouched.
+- [ ] EXIF/GPS photo sidecars and geospatial GeoTIFF (orthophoto vs DEM/DSM/DTM)
+  detection/adapter; original bytes retained.
+- [ ] Evaluate/pin local Apple-Silicon toolchain after LiDAR priorities:
+  OpenDroneMap (external CLI/container), COLMAP + Brush, and Spark (or another
+  vendored splat renderer) for Three.js-compatible display; license/GPU checks
+  first; no cloud dependency.
+- [ ] Registration/review: manual anchors, bounded ICP or CRS georeference from
+  native frame to shared project Z-up metres; persist transform + residuals;
+  unregistered layers preview separately and never enter LiDAR measurements.
+- [ ] Photorealistic combined walkthroughs/export alongside proposed
+  SketchUp/PyMuz geometry, stale-derivative tracking and explicit measurement
+  promotion only if reviewed.
+
 ## Master checklist
 
 ### Mac web app (ecosystem main UI)
@@ -336,6 +371,7 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
 
 - Status: `docs/status-mac.md`, `docs/status-pi.md`
 - Review findings (deferred): `docs/deferred-review-findings.md`
+- External companion data architecture: `docs/external-data.md`
 - Site document: `docs/site-json.md`; reconstruction: `docs/reconstruction.md`
 - Transfer: `docs/transfer-runbook.md`; Mac setup: `mac/README.md`
 - Local reference PDFs (git-ignored): `PDF_instructions/`

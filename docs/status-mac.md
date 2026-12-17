@@ -341,6 +341,35 @@
 - [x] Tested on a real single-room HouseCapture export (2026-12-16); [ ] not built:
   multi-room placement, photo/depth asset viewing, editable corrections/provenance editing.
 
+## External data ingestion — reserved interfaces (2026-12-17)
+
+- [x] **Verified:** the project inbox exists for **both interior and exterior**
+  projects (`inbox/piscan`, `3d-model-anything`, `photos`, `other`) and the
+  Mac project page always renders its Inbox card/upload controls; checked
+  real exterior `front_house_12_16--21a7a248` and interior `kitchen_test_12_16--3d6b67d9`
+  folders plus `/api/projects/...` summary. Only HouseCapture currently has a
+  full importer; all other formats register as `queued`.
+- [x] **Reserved/tested:** `docs/external-data.md` architecture (LiDAR remains
+  measurement authority; external drone photos, photogrammetry, Gaussian
+  splats, orthophotos/DEMs become separate toggleable visualization/reference
+  layers registered later to shared project frame; raw source immutable;
+  OpenDroneMap / COLMAP+Brush / Spark evaluation explicitly deferred).
+  Added `contracts/external-dataset.schema.json` (`external_dataset` schema +
+  fixture, registered in `contracts.py`) and `mac/piscan/external_data.py`
+  (reserved `processed/<capture_id>/external/dataset.json` /
+  `registration.json` / `assets/` paths, kind map, validation helper).
+  Inbox detection now distinguishes photo sets (folder/zip of camera images),
+  OpenDroneMap (`opendronemap`), COLMAP (`colmap`), splat files
+  (`.splat/.ksplat/.spz/.sog` and PLY with `f_dc_0`/`f_rest_0`) from plain
+  point-cloud PLY and expands mesh extensions (STL/FBX/USDZ/DAE); UI source
+  labels mention drone photos and photogrammetry/splat/mesh/DEM. Unit tests
+  cover schema/fixture/path helpers and all detection cases.
+- [ ] Not built / deferred behind LiDAR/SLAM/hardware work: external capture
+  promotion/normalization adapters, EXIF/GPS extraction, geospatial
+  orthophoto/DEM adapter, OpenDroneMap or COLMAP+Brush invocation, Spark/GLB/
+  splat layer viewer and toggles, registration solver/UI, combined
+  photorealistic walkthrough/export. No new dependencies installed.
+
 ## Real HouseCapture import — 3D Model Anything kitchen bundle (2026-12-16)
 
 - [x] **Tested on a real iPad export:** user dropped

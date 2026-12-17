@@ -11,6 +11,9 @@ Shared, versioned contract between Pi (capture) and Mac (import/processing). Bot
   inside `metadata.json`, which the manifest seals.
 - `site.schema.json` — the earlier Pi-side catalog shape, kept for
   compatibility; the Mac writes `project.json`.
+- `external-dataset.schema.json` — reserved descriptor for non-LiDAR external
+  datasets (drone/ground photos, photogrammetry, splats, orthophotos/DEMs);
+  LiDAR remains the measurement authority (see `docs/external-data.md`).
 - `fixtures/` — small synthetic fixtures and sample manifests for shared tests.
 
 ## Rules (from shared README)

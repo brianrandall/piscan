@@ -23,6 +23,9 @@ SCHEMA_FILES = {
     "scene": "scene.schema.json",
     "transforms": "transforms.schema.json",
     "measurements": "measurements.schema.json",
+    # Reserved descriptor for non-LiDAR external datasets (drone photos,
+    # photogrammetry, splats, orthophotos/DEMs). Not written by an importer yet.
+    "external_dataset": "external-dataset.schema.json",
     # The Pi-side catalog schema, superseded by `project` on the Mac. Kept so
     # older snapshots still validate.
     "site": "site.schema.json",

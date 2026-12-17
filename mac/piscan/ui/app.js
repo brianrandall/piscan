@@ -872,7 +872,7 @@ function renderInbox(project) {
       h(
         "p",
         "empty",
-        "Empty. Upload above or drop a capture export into inbox/ — e.g. a 3D Model Anything room ZIP or another point-cloud bundle.",
+        "Empty. Upload above or drop a capture export into inbox/ — e.g. a 3D Model Anything room ZIP, drone photo set, photogrammetry/splat export, mesh, point cloud, orthophoto or elevation dataset. LiDAR remains the measurement authority; imported external layers are kept separate and viewable independently.",
       ),
     );
   } else {
