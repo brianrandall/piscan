@@ -415,3 +415,55 @@ def test_abort_live_capture_sends_sensor_standby(data_root, monkeypatch) -> None
         httpd.shutdown()
         httpd.server_close()
         thread.join(timeout=5)
+
+
+def test_stop_live_capture_sends_sensor_standby(data_root, monkeypatch) -> None:
+    import socket
+
+    from piscan_pi.api import make_server
+
+    calls = []
+
+    def fake_stop(sensor, **kwargs):
+        calls.append((sensor, kwargs))
+        return {"status": 1}
+
+    monkeypatch.setattr("piscan_pi.api.stop_sensor", fake_stop)
+    httpd = make_server(
+        data_root,
+        port=0,
+        sensor={
+            "host_ip": "127.0.0.1",
+            "host_port": 0,
+            "sensor_ip": "127.0.0.1",
+            "sensor_port": 6101,
+            "idle_timeout": 30,
+        },
+    )
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    host, port = httpd.server_address[0], httpd.server_address[1]
+    url = f"http://{host}:{port}"
+    try:
+        status, started = post(
+            f"{url}/captures", {"name": "save live", "source": "live"}
+        )
+        assert status == 202
+        udp_port = started["source_details"]["sensor_udp"]["port"]
+        time.sleep(0.1)
+        status, payload = post(f"{url}/captures/stop", None)
+        assert status == 200
+        assert payload["state"] in ("complete", "failed")
+        assert len(calls) == 1
+        assert calls[0][0]["sensor_ip"] == "127.0.0.1"
+        # The capture's receive socket is free before the sensor command binds.
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.bind(("127.0.0.1", udp_port))
+        finally:
+            probe.close()
+    finally:
+        httpd.capture_manager.shutdown()
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join(timeout=5)

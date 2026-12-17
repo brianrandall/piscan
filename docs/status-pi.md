@@ -317,6 +317,20 @@
   in-progress session, so the raw cloud preview actually appears; reload the
   browser to get the updated JS. Tests added for abort socket release, API
   standby on abort, staging-base selection.
+- [x] **Fixed/tested (unit) — Stop & Save left L2 spinning (2026-12-17):**
+  after a 9.6 s live kitchen scan (`kitchen_test_12_16_2026_12_17_22_00--b8ca8baf`,
+  2,035 frames / 593,474 points), `POST /captures/stop` returned 200 and the
+  session was promoted/imported, but the L2 kept streaming (459 pkt/s) until
+  manual `stop_sensor`. Root cause: `cmd_serve` called `make_server(...)`
+  without `sensor=loaded.sensor`, so `state.sensor` was `None`; the stop/abort
+  handler's `if was_live and (state.sensor or {}).get("sensor_ip")` skipped
+  standby. (UI `pollCapture` fallback also missed because stop applied the
+  complete status before the next poll.) Now `serve` passes the configured
+  sensor section, stop/abort logs standby failures (2 s timeout), and the UI
+  Stop/Discard handler explicitly posts `/sensor/standby` for live captures
+  as a fallback. Tests cover CLI sensor plumbing and stop standby. Hardware
+  sensor manually put back in standby (`eth0` RX 0/s); next UI Stop verifies
+  the full path.
 - [x] **Tested on hardware — power-on CMD START mode:** after setting work
   mode `0x10` (bit4 power-on waits for start command) and power-cycling, the
   L2 came up **quiet** (`eth0` RX delta 0/s). `POST /sensor/start` ACKed and

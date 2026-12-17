@@ -138,3 +138,40 @@ def test_record_refuses_to_mislabel_synthetic_as_live(tmp_path: Path, capsys) ->
     ) == 2
     assert "capture --source live" in capsys.readouterr().err
     assert not (tmp_path / "scans").exists()
+
+
+def test_serve_passes_configured_sensor_to_api(tmp_path: Path, monkeypatch, capsys) -> None:
+    config = tmp_path / "config.toml"
+    data_root = tmp_path / "data"
+    (data_root / "scans").mkdir(parents=True)
+    config.write_text(
+        f'''[paths]\ndata_root = "{data_root}"\n\n[sensor]\n'''
+        '''sensor_ip = "192.168.1.62"\nhost_ip = "192.168.1.2"\n'''
+        '''sensor_port = 6101\nhost_port = 6201\n\n[recording]\nsource = "live"\n''',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("PISCAN_CONFIG", str(config))
+    captured = {}
+
+    class FakeServer:
+        server_address = ("127.0.0.1", 8787)
+        capture_manager = None
+
+        def serve_forever(self):
+            pass
+
+        def server_close(self):
+            pass
+
+    def fake_make_server(*args, **kwargs):
+        captured.update(kwargs)
+        return FakeServer()
+
+    monkeypatch.setattr("piscan_pi.api.make_server", fake_make_server)
+
+    assert main(["serve"]) == 0
+    assert captured["source"] == "live"
+    assert captured["sensor"]["sensor_ip"] == "192.168.1.62"
+    assert captured["sensor"]["host_ip"] == "192.168.1.2"
+    assert captured["sensor"]["host_port"] == 6201
+    capsys.readouterr()

@@ -406,6 +406,7 @@ def cmd_serve(args: argparse.Namespace) -> int:
             bind=bind,
             port=port,
             source=args.source or loaded.source,
+            sensor=loaded.sensor,
             scan_type=args.scan_type,
             allow_non_loopback=args.allow_non_loopback,
         )

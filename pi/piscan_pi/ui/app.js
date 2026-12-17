@@ -1157,11 +1157,24 @@ async function pollCapture() {
 
 async function stopCapture(discard) {
   const button = discard ? $("abortScan") : $("stopScan");
+  const wasLive =
+    (state.capture && state.capture.source === "live") || false;
+  let standbyFailure = null;
   button.disabled = true;
   try {
     const status = await api(discard ? "/captures/abort" : "/captures/stop", {
       method: "POST",
     });
+    // Belt and braces: the stop endpoint normally sends standby already, but
+    // the user's only way to quiet the L2 is this button, so never rely on a
+    // silent server-side failure leaving the sensor spinning.
+    if (wasLive || (status && status.source === "live")) {
+      try {
+        await api("/sensor/standby", { method: "POST" });
+      } catch (standbyError) {
+        standbyFailure = `saved, but sensor standby failed: ${standbyError.message}`;
+      }
+    }
     if (!discard) {
       await loadSessions({ quiet: true });
       if (status.folder) await selectSession(status.folder);
@@ -1169,6 +1182,7 @@ async function stopCapture(discard) {
     await loadHealth();
     // Applied last so the outcome is not overwritten by the free-space text.
     applyCapture(status);
+    if (standbyFailure) setStatus("error", standbyFailure);
   } catch (error) {
     setStatus("error", error.message);
   } finally {

@@ -798,9 +798,15 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if was_live and (self.state.sensor or {}).get("sensor_ip"):
                 try:
-                    stop_sensor(self.state.sensor or {}, timeout=1.0)
-                except SensorCommandError:
-                    pass
+                    stop_sensor(self.state.sensor or {}, timeout=2.0)
+                except SensorCommandError as exc:
+                    # The capture is already saved; report the standby failure
+                    # so the UI/journal can show the L2 may still be streaming.
+                    print(
+                        f"sensor standby failed after {path}: {exc}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
             self._send(200, status.as_dict())
             return
 
