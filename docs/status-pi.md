@@ -384,11 +384,12 @@
   `mapToOutput="HDMI-A-2"`, `mouseEmulation="no"` (backup kept), restarted
   LightDM. Chromium kiosk now passes `--touch-events=enabled`; both viewers use
   explicit Touch Events for one-finger orbit, two-finger pan and pinch zoom.
-- [x] **Tested visually:** built-in touch keyboard (`touch-keyboard.js`,
-  popover above dialogs) appears on focused text inputs; letters/123/shift/
-  backspace/space/enter/hide; layout fits 1024x600. Squeekboard remains for
-  normal Pi OS; kiosk doesn't rely on it. Desktop icon double-tap still needs
-  press-and-hold → Open (accepted).
+- [x] **Tested on hardware (user-confirmed 2026-12-17):** two-finger slide
+  pans and pinch zooms; one-finger orbit/click/buttons work; built-in touch
+  keyboard appears on focused text inputs, hides on outside tap, edits text;
+  scan start/stop flow works from the touchscreen; Desktop closes kiosk.
+  Squeekboard remains for normal Pi OS; kiosk doesn't rely on it. Desktop icon
+  double-tap still needs press-and-hold → Open (accepted).
 
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.

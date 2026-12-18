@@ -100,6 +100,9 @@ launchctl print "gui/$(id -u)/com.piscan.publish"
   appears for focused text/number/search inputs on touch-capable non-handheld
   browsers (Pi kiosk), with letters/123 symbols, shift, backspace, space,
   enter/done and hide. Squeekboard remains untouched for the normal desktop.
+- Confirmed on hardware by user (2026-12-17): two-finger pan/pinch, one-finger
+  orbit, buttons/taps, keyboard show/edit/outside-dismiss, and scan
+  start/stop all work on the touchscreen.
 - Desktop icon double-tap is not interpreted reliably by PCManFM under native
   Wayland touch; tap-and-hold → Open works.
 
