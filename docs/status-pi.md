@@ -198,7 +198,7 @@
 - [ ] Untested: **reboot** — the unit is enabled but the Pi was not restarted.
 - [ ] Untested: touch input (orbit/pinch/double-tap) on a real screen, and the
   UI in iOS Safari (iOS may warn about the certificate once).
-- [ ] Untested: kiosk mode on the future touchscreen.
+- [x] Tested (2026-12-17, 1024x600 HDMI touchscreen): kiosk mode + Pi-native studio UI; see `docs/pi-studio-kiosk.md`.
 - [ ] Untested: 30-minute sustained replay benchmark.
 - [ ] Untested: touch input (orbit/pinch/double-tap) on real hardware.
 
@@ -349,6 +349,26 @@
 - [x] **Tested on hardware — reboot:** Pi rebooted; SSH over Tailscale,
   `rustdesk`, `tailscaled`, `NetworkManager`, and `piscan-pi serve` all came
   back up within ~17 s (preflight services were enabled/active).
+
+## Pi-native studio UI + touchscreen kiosk (2026-12-17)
+
+- [x] **Tested on hardware:** new `piscan-web.service` on Pi loopback `5199`
+  serves the shared Mac web UI natively over a read-only Mac-published mirror
+  (`/home/brain/piscan-studio-data`, 18 projects; full sync ~619 MB / ~2 min).
+  `/api/health` reports `kiosk: true`, `read_only: true`, `capture_url`;
+  mutating POSTs return 403; read-only UI hides write controls.
+- [x] **Tested on hardware (1024x600 HDMI touchscreen):** `~/Desktop`
+  `piscan.desktop` + `~/.config/autostart/piscan-kiosk.desktop` launch Chromium
+  kiosk after boot; responsive CSS fits the screen; kitchen 3D model renders
+  with WebGL on Pi 5 GPU. Compact dock `Capture` (iframe of existing Pi capture
+  UI on `8787`) and `Desktop`; Desktop posts loopback-only `/api/kiosk/desktop`,
+  writes `~/.local/state/piscan-kiosk/close.request`, launcher exits Chromium
+  and labwc desktop appears; desktop icon reopens kiosk. Full reboot verified.
+- [x] **Tested:** Mac `com.piscan.publish` LaunchAgent runs incremental
+  `publish-to-pi.sh` rsync every 10 s; unit tests for kiosk health/desktop
+  endpoint, Host/Origin rejection, read-only 403 and studio CLI. Still open:
+  tailnet Serve switch from `8787` to `5199`, action queue for Pi-side edits,
+  merged capture controls (currently iframe), cleaner mirror pruning/SSD.
 
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.

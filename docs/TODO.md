@@ -114,6 +114,20 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   shared model is all the pipeline needs; Sculta is not an intermediary. The
   old trial and script remain historical only.
 
+## Pi-native studio UI + touchscreen kiosk (2026-12-17, tested)
+
+- [x] Shared Mac web UI served natively on Pi loopback `5199` (`piscan-web.service`,
+  `piscan_pi.studio`) over a read-only Mac-published project mirror; Mac
+  `com.piscan.publish` LaunchAgent syncs every 10 s over existing SSH/rsync.
+- [x] 1024x600 touchscreen kiosk: XDG autostart `piscan-kiosk.desktop`, desktop
+  launcher `piscan.desktop`, responsive CSS; compact `Capture` iframe + `⌂ Desktop`
+  dock. Loopback-only `/api/kiosk/desktop` closes Chromium to labwc desktop;
+  reopen from desktop icon; reboot verified. Read-only mirror rejects mutations.
+- [ ] Tailscale Serve `/` switch from Pi capture UI `8787` to studio `5199`;
+  bidirectional action queue for Pi-side uploads/import/refits/section exports;
+  integrated capture controls instead of iframe; prune mirror raw payloads/SSD.
+  See `docs/pi-studio-kiosk.md`.
+
 ## External / companion data (drone photogrammetry, splats, orthophotos/DEM)
 
 Architecture and reserved interfaces: `docs/external-data.md`. Priority rule:
