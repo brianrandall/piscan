@@ -102,11 +102,35 @@
     }
   }
 
+  function insideKeyboard(event) {
+    const target = event.target;
+    if (target && target.closest && target.closest("#touchKeyboard")) return true;
+    const point =
+      (event.touches && event.touches[0]) ||
+      (event.changedTouches && event.changedTouches[0]) ||
+      event;
+    const x = Number(point && point.clientX);
+    const y = Number(point && point.clientY);
+    if (Number.isFinite(x) && Number.isFinite(y)) {
+      const rect = keyboard.getBoundingClientRect();
+      if (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        x >= rect.left - 2 &&
+        x <= rect.right + 2 &&
+        y >= rect.top - 2 &&
+        y <= rect.bottom + 2
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function dismissIfOutside(event) {
     if (!visible) return;
-    const target = event.target;
-    if (target && target.closest && target.closest("#touchKeyboard")) return;
-    if (isEditable(target)) return;
+    if (insideKeyboard(event)) return;
+    if (isEditable(event.target)) return;
     hide();
   }
 
@@ -229,6 +253,15 @@
       event.stopPropagation();
       lastPointerAt = Date.now();
       press(key);
+      window.setTimeout(() => {
+        if (activeInput) {
+          try {
+            activeInput.focus({ preventScroll: true });
+          } catch (_error) {
+            /* non-fatal */
+          }
+        }
+      }, 0);
     };
     button.addEventListener("pointerdown", trigger);
     button.addEventListener("focus", () => {
@@ -275,16 +308,6 @@
         /* non-fatal */
       }
     }, 120);
-  });
-
-  document.addEventListener("focusout", () => {
-    window.setTimeout(() => {
-      const active = document.activeElement;
-      if (isEditable(active)) return;
-      if (active && active.closest && active.closest("#touchKeyboard")) return;
-      if (Date.now() - lastPointerAt < 500) return;
-      hide();
-    }, 0);
   });
 
   document.addEventListener("pointerdown", dismissIfOutside, true);
