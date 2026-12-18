@@ -460,10 +460,10 @@ body.read-only .captures-card button.primary { display: none; }
 .touch-keyboard.tk-open { display: block; }
 /* Keep a modal above the on-screen keyboard so its fields and buttons stay reachable. */
 .touch-keyboard-open dialog[open] {
-  top: 4px;
+  top: 2px;
   bottom: auto;
-  margin-top: 4px;
-  max-height: calc(100vh - 300px);
+  margin-top: 2px;
+  max-height: calc(100vh - 292px);
   overflow-y: auto;
 }
 .touch-keyboard .tk-row {
