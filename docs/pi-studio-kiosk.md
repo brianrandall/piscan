@@ -95,11 +95,15 @@ launchctl print "gui/$(id -u)/com.piscan.publish"
   `touchstart/touchmove/touchend` for one-finger orbit, two-finger slide pan and
   pinch zoom (mouse pointer path remains for desktop).
 - **Built-in keyboard:** `touch-keyboard.js` (shared copy in `mac/piscan/ui/`
-  and `pi/piscan_pi/ui/`) is a large HTML on-screen keyboard in a manual
-  Popover, so it works above modal dialogs and inside the capture iframe. It
-  appears for focused text/number/search inputs on touch-capable non-handheld
-  browsers (Pi kiosk), with letters/123 symbols, shift, backspace, space,
-  enter/done and hide. Squeekboard remains untouched for the normal desktop.
+  and `pi/piscan_pi/ui/`) is a large HTML on-screen keyboard inserted into the
+  active modal `<dialog>` when an input lives there (otherwise into `body`), so
+  touches reach its keys above the dialog top layer and inside the capture
+  iframe. While open it lifts the dialog above the keyboard so fields and
+  buttons remain reachable. It appears for focused text/number/search inputs on
+  touch-capable non-handheld browsers (Pi kiosk), with letters/123 symbols,
+  shift, backspace, space, enter/done and hide; dismisses on outside touch,
+  Enter/hide, Escape or window blur. Squeekboard remains untouched for the
+  normal desktop.
 - Confirmed on hardware by user (2026-12-17): two-finger pan/pinch, one-finger
   orbit, buttons/taps, keyboard show/edit/outside-dismiss, and scan
   start/stop all work on the touchscreen.

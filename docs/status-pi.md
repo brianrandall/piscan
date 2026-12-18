@@ -416,9 +416,15 @@
   splitter (Pi + L2): 20:23–20:27 log `EXT5V` min **5.136 V**, max temp
   **52.1 °C**, **zero** throttle flags (`0x0`). Pi imported, Point-LIO/site
   auto-built.
-- [x] **Tested keyboard fix:** tapping a keyboard key no longer dismisses it
-  (input remains focused; synthetic key press changed value while popover
-  stayed open). Kiosk reloaded; commit `19eee63`.
+- [x] **Tested keyboard fix (real touch injection, 2026-12-18):** root cause
+  was the custom keyboard sitting behind a modal `<dialog>` in the top layer,
+  so taps hit the dialog instead of keys while hit-box dismissal suppressed
+  outside taps. Now the keyboard is inserted into the open modal dialog (or
+  `body` otherwise), and the dialog is lifted above the keyboard. Verified on
+  Pi via Chromium CDP touch injection in both capture UI (New project dialog:
+  typed `xyz` → backspace `xy` → `123`/`1` → `xy1`, enter/outside dismiss) and
+  studio (search typed `ab`, outside tap hides) including the capture iframe.
+  Commits `437a0ea`, `bfb2f8a`.
 - [ ] Site modeling still rough: walking map 316,738 points, 6 trees (2 strong:
   T03 Ø0.446 m top 7.3 m, T06 Ø0.713 m top 12.66 m; wide low T04/T05 likely
   non-trees; T02 foliage-contaminated), 6 oversized structure planes,
