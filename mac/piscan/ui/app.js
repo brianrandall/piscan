@@ -3579,7 +3579,9 @@ function createViewer(canvas) {
 
   canvas.addEventListener("contextmenu", (event) => event.preventDefault());
   canvas.addEventListener("dblclick", () => reset());
+  const useTouchEvents = "ontouchstart" in window;
   canvas.addEventListener("pointerdown", (event) => {
+    if (useTouchEvents && event.pointerType === "touch") return;
     canvas.setPointerCapture(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.size === 2) {
@@ -3598,6 +3600,7 @@ function createViewer(canvas) {
   canvas.addEventListener("pointercancel", release);
 
   canvas.addEventListener("pointermove", (event) => {
+    if (useTouchEvents && event.pointerType === "touch") return;
     const previous = pointers.get(event.pointerId);
     if (!previous) return;
     const dx = event.clientX - previous.x;
@@ -3637,6 +3640,101 @@ function createViewer(canvas) {
     },
     { passive: false },
   );
+
+  // Touch Events path (Chromium Wayland with --touch-events=enabled): gives
+  // every finger a reliable id for two-finger pan + pinch, independent of
+  // mouse-emulation or pointer-capture quirks.
+  const touchPoints = new Map();
+  let touchGesture = null;
+  let touchMoved = false;
+  let lastTouchTap = 0;
+  const touchValues = () => [...touchPoints.values()];
+  const touchMid = () => {
+    const [a, b] = touchValues();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  };
+  const touchSpan = () => {
+    const [a, b] = touchValues();
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+  canvas.addEventListener(
+    "touchstart",
+    (event) => {
+      event.preventDefault();
+      const changed = Array.from(event.changedTouches || []);
+      if (!changed.length) return;
+      if (touchPoints.size === 0) {
+        touchMoved = false;
+        const now = Date.now();
+        if (now - lastTouchTap < 300) {
+          reset();
+          lastTouchTap = 0;
+        } else {
+          lastTouchTap = now;
+        }
+      }
+      for (const touch of changed) {
+        touchPoints.set(touch.identifier, { x: touch.clientX, y: touch.clientY });
+      }
+      if (touchPoints.size === 2) {
+        touchGesture = {
+          mid: touchMid(),
+          span: touchSpan(),
+          dist: cameraState.dist,
+        };
+        lastTouchTap = 0;
+      } else if (touchPoints.size > 2) {
+        touchGesture = null;
+      }
+    },
+    { passive: false },
+  );
+  canvas.addEventListener(
+    "touchmove",
+    (event) => {
+      if (!touchPoints.size) return;
+      event.preventDefault();
+      let dx = 0;
+      let dy = 0;
+      for (const touch of Array.from(event.changedTouches || [])) {
+        const previous = touchPoints.get(touch.identifier);
+        if (previous) {
+          dx += touch.clientX - previous.x;
+          dy += touch.clientY - previous.y;
+        }
+        touchPoints.set(touch.identifier, { x: touch.clientX, y: touch.clientY });
+      }
+      if (Math.abs(dx) + Math.abs(dy) > 2) touchMoved = true;
+      if (touchPoints.size >= 2 && touchGesture) {
+        const mid = touchMid();
+        panBy(mid.x - touchGesture.mid.x, mid.y - touchGesture.mid.y);
+        touchGesture.mid = mid;
+        const span = touchSpan();
+        if (span > 1 && touchGesture.span > 1) {
+          const wanted = clampDist(touchGesture.dist * (touchGesture.span / span));
+          zoomBy(wanted / cameraState.dist);
+        }
+      } else if (touchPoints.size === 1 && (dx || dy)) {
+        cameraState.yaw -= dx * 0.008;
+        cameraState.pitch = Math.min(
+          1.45,
+          Math.max(-1.45, cameraState.pitch + dy * 0.008),
+        );
+        dirty = true;
+      }
+    },
+    { passive: false },
+  );
+  const endTouch = (event) => {
+    event.preventDefault();
+    for (const touch of Array.from(event.changedTouches || [])) {
+      touchPoints.delete(touch.identifier);
+    }
+    if (touchPoints.size < 2) touchGesture = null;
+    if (touchPoints.size === 0 && touchMoved) lastTouchTap = 0;
+  };
+  canvas.addEventListener("touchend", endTouch, { passive: false });
+  canvas.addEventListener("touchcancel", endTouch, { passive: false });
 
   const disposePoints = () => {
     if (!points) return;

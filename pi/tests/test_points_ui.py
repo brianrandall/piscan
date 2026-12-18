@@ -153,11 +153,20 @@ def test_ui_is_served(server) -> None:
     assert b"piScan" in body
     assert b"/app.js" in body
 
-    for path, kind in (("/app.js", "javascript"), ("/app.css", "css")):
+    for path, kind in (
+        ("/app.js", "javascript"),
+        ("/app.css", "css"),
+        ("/touch-keyboard.js", "javascript"),
+    ):
         status, headers, body = raw_get(server + path)
         assert status == 200
         assert kind in headers["Content-Type"]
         assert len(body) > 500
+    assert b'id="touchKeyboard"' not in body  # built by the helper script
+    status, _, helper = raw_get(server + "/touch-keyboard.js")
+    assert b"touchKeyboard" in helper
+    status, _, page = raw_get(server + "/")
+    assert b'src="/touch-keyboard.js"' in page
 
 
 def test_favicon_is_quiet(server) -> None:
@@ -331,3 +340,5 @@ def test_ui_can_inspect_a_single_frame(server) -> None:
     assert b"unregistered" in js
     assert b"stepFrame(" in js
     assert b"wireScrollRail(" in js
+    assert b"touchstart" in js
+    assert b"touchmove" in js

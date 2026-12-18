@@ -174,6 +174,13 @@ def test_http_server_serves_ui_and_api(live_server) -> None:
     assert status == 200
     assert "javascript" in headers["Content-Type"]
     assert b"THREE" in body
+    assert b"touchstart" in body and b"touchmove" in body
+
+    status, headers, body = _get(f"{url}/touch-keyboard.js")
+    assert status == 200
+    assert "javascript" in headers["Content-Type"]
+    assert b"touchKeyboard" in body
+    assert 'src="/touch-keyboard.js"' in page
 
     status, _headers, body = _get(f"{url}/vendor/three.module.min.js")
     assert status == 200
