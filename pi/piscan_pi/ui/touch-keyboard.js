@@ -66,26 +66,23 @@
     if (visible) return;
     visible = true;
     render();
+    keyboard.classList.add("tk-open");
+    keyboard.hidden = false;
     if (typeof keyboard.showPopover === "function" && keyboard.hasAttribute("popover")) {
       try {
         keyboard.showPopover();
       } catch (_error) {
-        keyboard.hidden = false;
+        /* class tk-open keeps it visible as a fixed panel */
       }
-    } else {
-      keyboard.hidden = false;
     }
     document.documentElement.classList.add("touch-keyboard-open");
   }
 
-  function hide({ blur = false } = {}) {
-    if (blur && activeInput) {
-      const target = activeInput;
-      activeInput = null;
-      target.blur();
-    }
-    if (!visible) return;
+  function hide({ blur = true } = {}) {
+    const target = activeInput;
+    activeInput = null;
     visible = false;
+    keyboard.classList.remove("tk-open");
     if (typeof keyboard.hidePopover === "function" && keyboard.hasAttribute("popover")) {
       try {
         keyboard.hidePopover();
@@ -96,6 +93,21 @@
       keyboard.hidden = true;
     }
     document.documentElement.classList.remove("touch-keyboard-open");
+    if (blur && target && document.activeElement === target) {
+      try {
+        target.blur();
+      } catch (_error) {
+        /* non-fatal */
+      }
+    }
+  }
+
+  function dismissIfOutside(event) {
+    if (!visible) return;
+    const target = event.target;
+    if (target && target.closest && target.closest("#touchKeyboard")) return;
+    if (isEditable(target)) return;
+    hide();
   }
 
   function displayText(key) {
@@ -260,16 +272,15 @@
     }, 0);
   });
 
-  document.addEventListener("pointerdown", (event) => {
-    if (!visible) return;
-    const target = event.target;
-    if (target === activeInput || (target && target.closest && target.closest("#touchKeyboard"))) return;
-    if (isEditable(target)) return;
-    hide();
-  }, true);
+  document.addEventListener("pointerdown", dismissIfOutside, true);
+  document.addEventListener("touchstart", dismissIfOutside, { capture: true, passive: true });
+  document.addEventListener("mousedown", dismissIfOutside, true);
 
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && visible) hide();
+  });
+  window.addEventListener("blur", () => {
+    if (visible) hide();
   });
 
   keyboard.addEventListener("contextmenu", (event) => event.preventDefault());

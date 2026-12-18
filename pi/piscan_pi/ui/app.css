@@ -801,9 +801,10 @@ label.check input {
   border: 1px solid #33435a;
   border-radius: 16px;
   box-shadow: 0 -10px 34px rgba(0, 0, 0, 0.55);
-  display: block;
+  display: none;
 }
 .touch-keyboard[hidden] { display: none !important; }
+.touch-keyboard.tk-open,
 .touch-keyboard:popover-open { display: block; }
 .touch-keyboard::backdrop { background: transparent; }
 .touch-keyboard .tk-row {
