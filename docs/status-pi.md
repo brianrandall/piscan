@@ -437,3 +437,23 @@
 - No hardware tests marked complete until physically performed.
 - Node is absent; the live web UI will need Node later, but nothing in the transfer path depends on it.
 - The SD card is the only storage: field recording must wait for the SSD (`/mnt/piscan-data`) before any real capture.
+
+## Take-two walking scan + offline capture check (2026-12-18)
+
+- [x] **Tested on hardware:** `take_two_walk_test--5cd3f3b0` ("take two walk
+  test") captured 2026-12-18 23:24:25–23:25:02 UTC: 7,779 frames / 819,648
+  points / 7,778 IMU, 214.22 Hz, 0 CRC/malformed/gaps; battery pack on AC
+  splitter `EXT5V` 5.1255–5.22466 V, max temp **49.9 °C**, zero throttle
+  flags. Mac watcher imported at 23:25:05 UTC; manifest verified.
+- [x] **Tested offline capture path (inspected, not RF-disabled):** L2 streams
+  on dedicated `eth0` (`piscan-sensor` NM profile, static 192.168.1.2/24 →
+  sensor 192.168.1.62) independent of `wlan0`/home Wi-Fi/Tailscale. Capture
+  writes raw frames/packets locally under `/home/brain/piscan-test-data`,
+  local API/UI on loopback, and RTC/time is local. Watcher log during the
+  20:24 walk was `ok` throughout; the 20:55–23:21 UTC `unreachable` run was
+  Pi offline until its 23:22 boot (not during a scan), and the watcher retried
+  and auto-imported take two once reachable.
+- [ ] Not yet tested: full capture with `wlan0`/Tailscale physically disabled
+  and on-site offline boot; Pi Studio mirror is stale offline (Mac processes
+  and publishes later), while Capture UI/project list/take-less local backend
+  works from `piscan-test-data`.

@@ -668,3 +668,26 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 - [ ] Untested/next: loop-closure measurement (walk did not return to start),
   multi-scan alignment, canopy/trunk/structure redesign on this richer walking
   dataset.
+
+## Take-two walking scan (2026-12-18)
+
+- [x] **Tested on real handheld walking data:** `take_two_walk_test--5cd3f3b0`
+  in project `site_2026_12_18_20_10--7ac5bc42` imported + manifest verified
+  (819,648 pts, 7,779 frames, 36.5 s capture, 0 gaps/CRC). LIO rerun at
+  `--play-rate 0.3 --drain-seconds 10 --no-site` tracked **429/433 scans
+  (99.08%)**, 18.11 s trajectory, **18.64 m path**, 14.55 m displacement,
+  map **330,690 points**; only warnings 1 partial scan + 8 non-monotonic
+  event timestamps. Roll −27.4..−8.6° (start −9.2, end −19.4), pitch
+  −11.8..+2.1°, yaw −16.9..+55.6° (end +16.2°). Z ended **1.97 m below start**
+  (map bounds z −6.19..19.21 m) — notable vertical drift.
+- [x] Manual map-overlap check (not a built-in registration feature): take-two
+  map aligns to scan-one map best near yaw ~15–20°, translation ~(4.5, −7.5) m,
+  z shift ~+1.0 m (local start patch 57–68% within 0.25 m), which is near
+  where scan one passed at ~9 s (4.9, −6.5, z 0.96), not scan one's final pose
+  (14.1, −7.6, z 0.63). Either scan one drifted there or take two started
+  ~10 m back along the path — needs proper registration/visual check.
+- [x] In-memory scan-two site fit (not written over project `site.json`):
+  ground 588 faces (55.4% interpolated, z −4.77..−0.43), canopy 365 faces
+  max z 18.13 m, 6 structure planes, 4 tree candidates; only T02 is a strong
+  full stem (Ø0.72 m, top 7.46 m). Project `site.json` remains the scan-one
+  model; no multi-scan merge/registration yet.
