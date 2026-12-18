@@ -215,6 +215,7 @@ canvas {
 
 .scroll-area {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
   gap: 6px;
   flex: 1 1 auto;
@@ -224,19 +225,21 @@ canvas {
 
 .scroll-rail {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   justify-content: center;
-  gap: 8px;
-  flex: 0 0 58px;
-  padding: 8px 6px 8px 0;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 2px 8px 0;
 }
 
 .scroll-btn {
-  width: 52px;
-  min-height: 72px;
+  flex: 1 1 0;
+  max-width: 150px;
+  min-height: 56px;
   padding: 0;
   border-radius: 12px;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   line-height: 1;
   background: var(--panel-2);
@@ -265,7 +268,7 @@ canvas {
   scrollbar-width: none;
   list-style: none;
   margin: 0;
-  padding: 4px 0 12px 8px;
+  padding: 4px 8px 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
