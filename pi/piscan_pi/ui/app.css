@@ -211,24 +211,76 @@ canvas {
   pointer-events: none;
 }
 
+/* -- touch scroll rails ---------------------------------------------------- */
+
+.scroll-area {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+}
+
+.scroll-rail {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 8px;
+  flex: 0 0 58px;
+  padding: 8px 6px 8px 0;
+}
+
+.scroll-btn {
+  width: 52px;
+  min-height: 72px;
+  padding: 0;
+  border-radius: 12px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  touch-action: manipulation;
+}
+
+.scroll-btn:active {
+  background: #243142;
+  border-color: var(--accent);
+  filter: none;
+}
+
+.scroll-btn:disabled {
+  opacity: 0.3;
+}
+
 /* -- session list ---------------------------------------------------------- */
 
 .sessions {
   flex: 1 1 auto;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   list-style: none;
   margin: 0;
-  padding: 4px 8px 12px;
+  padding: 4px 0 12px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
+}
+
+.sessions::-webkit-scrollbar,
+.projects::-webkit-scrollbar {
+  display: none;
 }
 
 .session {
   display: block;
   width: 100%;
-  padding: 10px 12px;
+  min-height: 72px;
+  padding: 12px 14px;
   border: 1px solid transparent;
   border-radius: var(--radius);
   background: var(--panel-2);
@@ -303,6 +355,7 @@ canvas {
 
 button {
   font: inherit;
+  touch-action: manipulation;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel-2);
@@ -530,18 +583,29 @@ label.check input {
   display: none;
 }
 
+.project-scroll-area {
+  margin-bottom: 12px;
+  max-height: 52vh;
+}
+
 .projects {
   list-style: none;
-  margin: 0 0 12px;
+  margin: 0;
   padding: 0;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  max-height: 46vh;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
 }
 
 .projects .session {
   width: 100%;
+  flex: 0 0 auto;
 }
 
 /* -- header project chip --------------------------------------------------- */
@@ -611,10 +675,11 @@ label.check input {
   bottom: 40px;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 10px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: rgba(13, 17, 23, 0.8);
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(13, 17, 23, 0.88);
   border: 1px solid var(--line);
 }
 
@@ -622,23 +687,43 @@ label.check input {
   display: none;
 }
 
-.frame-bar input[type="range"] {
+.frame-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   flex: 1 1 auto;
-  accent-color: var(--accent);
+  justify-content: center;
+}
+
+.step-btn {
+  min-width: 64px;
+  min-height: 48px;
+  padding: 0 10px;
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  border-radius: 10px;
+  touch-action: manipulation;
+}
+
+.step-btn:disabled {
+  opacity: 0.3;
 }
 
 .frame-label {
-  font-size: 12px;
-  color: var(--muted);
+  font-size: 13px;
+  color: var(--text);
   font-variant-numeric: tabular-nums;
-  min-width: 84px;
-  text-align: right;
+  min-width: 150px;
+  text-align: center;
+  white-space: nowrap;
 }
 
-.frame-bar .ghost {
-  min-height: 30px;
-  padding: 4px 10px;
-  font-size: 12px;
+.frame-bar .frame-all {
+  min-height: 48px;
+  padding: 0 14px;
+  font-size: 13px;
+  white-space: nowrap;
 }
 
 /* -- site type: two choices, no clutter ------------------------------------- */

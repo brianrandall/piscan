@@ -157,6 +157,7 @@ function renderSessions() {
     item.append(button);
     list.append(item);
   }
+  window.requestAnimationFrame(() => updateScrollButtons("sessions"));
 }
 
 function stagingBase(folder) {
@@ -269,6 +270,7 @@ function renderProjects() {
     item.append(button);
     list.append(item);
   }
+  window.requestAnimationFrame(() => updateScrollButtons("projects"));
 }
 
 async function openProject(project) {
@@ -404,9 +406,7 @@ function updatePreviewState(headers, frame) {
 
   state.frameCount = sessionFrames;
   state.posedFrames = posedFrames;
-  $("frameBar").hidden = sessionFrames <= 1;
-  $("frameSlider").max = String(Math.max(0, sessionFrames - 1));
-  if (frame !== null) $("frameSlider").value = String(frame);
+  updateFrameControls(frame);
 
   const element = $("previewState");
   // One frame is one cloud: there is no registration to talk about.
@@ -414,27 +414,114 @@ function updatePreviewState(headers, frame) {
   element.classList.remove("warn");
 
   if (frame !== null) {
-    $("frameLabel").textContent = `frame ${frame + 1} / ${sessionFrames}`;
     element.textContent = `single revolution ${frame + 1} of ${sessionFrames} — raw, sensor frame`;
+  } else if (posed) {
+    element.textContent = `registered preview · ${posedFrames}/${sampledFrames} frames posed`;
+  } else if (posedFrames === 0) {
+    element.textContent = "unregistered preview — every scan stacked at the origin";
+    element.classList.add("warn");
   } else {
-    $("frameLabel").textContent = "all frames";
-    if (posed) {
-      element.textContent = `registered preview · ${posedFrames}/${sampledFrames} frames posed`;
-    } else if (posedFrames === 0) {
-      element.textContent = "unregistered preview — every scan stacked at the origin";
-      element.classList.add("warn");
-    } else {
-      element.textContent =
-        `partially posed (${posedFrames}/${sampledFrames} frames) — stacked`;
-      element.classList.add("warn");
-    }
+    element.textContent =
+      `partially posed (${posedFrames}/${sampledFrames} frames) — stacked`;
+    element.classList.add("warn");
   }
+}
+
+function updateFrameControls(frame) {
+  const total = Number(state.frameCount) || 0;
+  const available = total > 1;
+  $("frameBar").hidden = !available;
+  if (!available) return;
+  const atStart = frame === null ? false : frame <= 0;
+  const atEnd = frame === null ? false : frame >= total - 1;
+  $("frameBack10").disabled = atStart;
+  $("frameBack").disabled = atStart;
+  $("frameNext").disabled = atEnd;
+  $("frameNext10").disabled = atEnd;
+  $("frameLabel").textContent =
+    frame === null ? "all frames" : `frame ${frame + 1} / ${total}`;
+}
+
+function stepFrame(delta) {
+  if (!state.selected) return;
+  const total = Number(state.frameCount) || 0;
+  if (total <= 1) return;
+  const max = total - 1;
+  let next;
+  if (state.frame === null) {
+    next = delta > 0 ? Math.min(max, Math.abs(delta) - 1) : Math.max(0, max - (Math.abs(delta) - 1));
+  } else {
+    next = Math.min(max, Math.max(0, state.frame + delta));
+  }
+  setFrame(next);
 }
 
 function setFrame(frame) {
   state.frame = frame;
+  updateFrameControls(frame);
   if (!state.selected) return;
   loadPoints(state.selected, { frame }).catch(() => {});
+}
+
+// Big touch rails for the session and project lists (no tiny scrollbar drag needed).
+function updateScrollButtons(listId) {
+  const list = $(listId);
+  if (!list) return;
+  const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+  for (const button of document.querySelectorAll(
+    `.scroll-btn[data-scroll="${listId}"]`,
+  )) {
+    const dir = Number(button.dataset.dir) || 1;
+    button.disabled =
+      maxScroll < 4 || (dir < 0 ? list.scrollTop <= 1 : list.scrollTop >= maxScroll - 1);
+  }
+}
+
+function wireScrollRail(listId) {
+  const list = $(listId);
+  if (!list) return;
+  const buttons = Array.from(
+    document.querySelectorAll(`.scroll-btn[data-scroll="${listId}"]`),
+  );
+  for (const button of buttons) {
+    const dir = Number(button.dataset.dir) || 1;
+    let holdTimer = null;
+    let repeatTimer = null;
+    let moved = false;
+    const move = () => {
+      const step = Math.max(140, Math.round(list.clientHeight * 0.72));
+      list.scrollBy({ top: dir * step, behavior: "smooth" });
+      moved = true;
+    };
+    const stopHold = () => {
+      if (holdTimer) window.clearTimeout(holdTimer);
+      if (repeatTimer) window.clearInterval(repeatTimer);
+      holdTimer = null;
+      repeatTimer = null;
+    };
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      moved = false;
+      stopHold();
+      move();
+      holdTimer = window.setTimeout(() => {
+        repeatTimer = window.setInterval(move, 160);
+      }, 380);
+    });
+    button.addEventListener("pointerup", stopHold);
+    button.addEventListener("pointercancel", stopHold);
+    button.addEventListener("pointerleave", stopHold);
+    button.addEventListener("click", (event) => {
+      if (moved) {
+        event.preventDefault();
+        return;
+      }
+      move();
+    });
+  }
+  list.addEventListener("scroll", () => updateScrollButtons(listId), { passive: true });
+  window.addEventListener("resize", () => updateScrollButtons(listId));
+  updateScrollButtons(listId);
 }
 
 /**
@@ -1207,13 +1294,13 @@ $("newDialog").addEventListener("cancel", (event) => {
 $("newForm").addEventListener("submit", submitScan);
 $("viewInfo").addEventListener("dblclick", () => viewer.reset());
 
-let frameTimer = null;
-$("frameSlider").addEventListener("input", (event) => {
-  const index = Number(event.target.value);
-  if (frameTimer) window.clearTimeout(frameTimer);
-  frameTimer = window.setTimeout(() => setFrame(index), 140);
-});
+$("frameBack10").addEventListener("click", () => stepFrame(-10));
+$("frameBack").addEventListener("click", () => stepFrame(-1));
+$("frameNext").addEventListener("click", () => stepFrame(1));
+$("frameNext10").addEventListener("click", () => stepFrame(10));
 $("frameAll").addEventListener("click", () => setFrame(null));
+wireScrollRail("sessions");
+wireScrollRail("projects");
 $("newProjectBtn").addEventListener("click", () => {
   if (state.capture && state.capture.state === "recording") {
     setStatus("error", "stop the current capture first");

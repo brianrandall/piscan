@@ -150,6 +150,7 @@ function renderProjectList() {
   });
   $("projectCount").textContent = String(state.projects.length);
   $("noProjects").hidden = state.projects.length > 0;
+  window.requestAnimationFrame(() => updateTouchScrollButtons("projectList"));
   if (state.projects.length > 0 && visible.length === 0) {
     list.append(h("p", "empty", "No projects match the filter."));
     return;
@@ -180,6 +181,7 @@ function renderProjectList() {
     button.addEventListener("click", () => selectProject(project.folder));
     list.append(button);
   }
+  window.requestAnimationFrame(() => updateTouchScrollButtons("projectList"));
 }
 
 async function loadProjects({ preserve = false } = {}) {
@@ -254,6 +256,62 @@ function setCaptureOverlay(open) {
     overlay.hidden = true;
   }
   syncKioskButtons();
+}
+
+function updateTouchScrollButtons(listId) {
+  const list = $(listId);
+  if (!list) return;
+  const maxScroll = Math.max(0, list.scrollHeight - list.clientHeight);
+  for (const button of document.querySelectorAll(
+    `.touch-scroll-btn[data-scroll="${listId}"]`,
+  )) {
+    const dir = Number(button.dataset.dir) || 1;
+    button.disabled =
+      maxScroll < 4 || (dir < 0 ? list.scrollTop <= 1 : list.scrollTop >= maxScroll - 1);
+  }
+}
+
+function wireTouchScrollRail(listId) {
+  const list = $(listId);
+  if (!list) return;
+  for (const button of document.querySelectorAll(
+    `.touch-scroll-btn[data-scroll="${listId}"]`,
+  )) {
+    const dir = Number(button.dataset.dir) || 1;
+    let holdTimer = null;
+    let repeatTimer = null;
+    let moved = false;
+    const move = () => {
+      const step = Math.max(140, Math.round(list.clientHeight * 0.72));
+      list.scrollBy({ top: dir * step, behavior: "smooth" });
+      moved = true;
+    };
+    const stopHold = () => {
+      if (holdTimer) window.clearTimeout(holdTimer);
+      if (repeatTimer) window.clearInterval(repeatTimer);
+      holdTimer = null;
+      repeatTimer = null;
+    };
+    button.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      moved = false;
+      stopHold();
+      move();
+      holdTimer = window.setTimeout(() => {
+        repeatTimer = window.setInterval(move, 160);
+      }, 380);
+    });
+    button.addEventListener("pointerup", stopHold);
+    button.addEventListener("pointercancel", stopHold);
+    button.addEventListener("pointerleave", stopHold);
+    button.addEventListener("click", (event) => {
+      if (moved) event.preventDefault();
+      else move();
+    });
+  }
+  list.addEventListener("scroll", () => updateTouchScrollButtons(listId), { passive: true });
+  window.addEventListener("resize", () => updateTouchScrollButtons(listId));
+  updateTouchScrollButtons(listId);
 }
 
 async function showDesktop() {
@@ -3708,6 +3766,7 @@ $("resetView").addEventListener("click", () => viewer.reset());
 $("kioskCapture").addEventListener("click", () => setCaptureOverlay(true));
 $("kioskStudio").addEventListener("click", () => setCaptureOverlay(false));
 $("kioskDesktop").addEventListener("click", showDesktop);
+wireTouchScrollRail("projectList");
 $("refresh").addEventListener("click", async () => {
   await loadHealth();
   await loadProjects();

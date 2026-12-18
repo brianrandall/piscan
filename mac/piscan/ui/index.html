@@ -35,7 +35,13 @@
           <h2>Projects</h2>
           <span id="projectCount" class="pill">0</span>
         </div>
-        <div id="projectList" class="project-list" role="list"></div>
+        <div class="sidebar-scroll">
+          <div id="projectList" class="project-list" role="list"></div>
+          <div class="touch-scroll-rail" aria-label="Scroll projects">
+            <button type="button" class="touch-scroll-btn" data-scroll="projectList" data-dir="-1" aria-label="Scroll projects up">▲</button>
+            <button type="button" class="touch-scroll-btn" data-scroll="projectList" data-dir="1" aria-label="Scroll projects down">▼</button>
+          </div>
+        </div>
         <p id="noProjects" class="empty" hidden>No projects found in this data root.</p>
       </aside>
 

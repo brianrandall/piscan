@@ -37,7 +37,13 @@
           <h2>Sessions</h2>
           <button id="newScan" class="primary" type="button">New scan</button>
         </div>
-        <ul id="sessions" class="sessions" aria-label="Recorded sessions"></ul>
+        <div class="scroll-area">
+          <ul id="sessions" class="sessions" aria-label="Recorded sessions"></ul>
+          <div class="scroll-rail" aria-label="Scroll sessions">
+            <button type="button" class="scroll-btn" data-scroll="sessions" data-dir="-1" aria-label="Scroll sessions up">▲</button>
+            <button type="button" class="scroll-btn" data-scroll="sessions" data-dir="1" aria-label="Scroll sessions down">▼</button>
+          </div>
+        </div>
         <p id="empty" class="empty" hidden>No sessions yet. Tap “New scan”.</p>
       </section>
 
@@ -46,10 +52,14 @@
         <div class="overlay" id="viewInfo">Select a session</div>
         <div class="preview-state" id="previewState" hidden></div>
         <div class="frame-bar" id="frameBar" hidden>
-          <input type="range" id="frameSlider" min="0" max="0" value="0"
-                 aria-label="Frame" />
-          <span class="frame-label" id="frameLabel">all</span>
-          <button type="button" id="frameAll" class="ghost">All</button>
+          <div class="frame-steps" role="group" aria-label="Step through raw frames">
+            <button type="button" id="frameBack10" class="step-btn" aria-label="Back 10 frames">-10</button>
+            <button type="button" id="frameBack" class="step-btn" aria-label="Previous frame">-1</button>
+            <span class="frame-label" id="frameLabel">all frames</span>
+            <button type="button" id="frameNext" class="step-btn" aria-label="Next frame">+1</button>
+            <button type="button" id="frameNext10" class="step-btn" aria-label="Forward 10 frames">+10</button>
+          </div>
+          <button type="button" id="frameAll" class="ghost frame-all">All frames</button>
         </div>
         <div class="hint">drag to orbit · two-finger drag to pan · pinch or scroll to zoom · double-tap to reset</div>
       </section>
@@ -70,7 +80,13 @@
         </div>
 
         <div class="project-picker" id="projectPicker" hidden>
-          <ul class="projects" id="projects" aria-label="Projects"></ul>
+          <div class="scroll-area project-scroll-area">
+            <ul class="projects" id="projects" aria-label="Projects"></ul>
+            <div class="scroll-rail" aria-label="Scroll projects">
+              <button type="button" class="scroll-btn" data-scroll="projects" data-dir="-1" aria-label="Scroll projects up">▲</button>
+              <button type="button" class="scroll-btn" data-scroll="projects" data-dir="1" aria-label="Scroll projects down">▼</button>
+            </div>
+          </div>
           <p class="empty" id="noProjects" hidden>
             No projects yet — start a new one.
           </p>
