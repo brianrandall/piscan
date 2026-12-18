@@ -33,6 +33,7 @@ done
 "$CHROMIUM" \
   --kiosk \
   --ozone-platform=wayland \
+  --touch-events=enabled \
   --no-first-run \
   --no-default-browser-check \
   --disable-infobars \
