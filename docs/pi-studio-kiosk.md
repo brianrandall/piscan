@@ -73,6 +73,16 @@ launchctl print "gui/$(id -u)/com.piscan.publish"
 - Read-only mirror rejects project mutations (403), while kiosk desktop control
   works and rejects non-loopback Host.
 
+## Touch controls (2026-12-17)
+
+- Pi capture UI: replaced the tiny raw-frame range slider with four large
+  `-10 / -1 / +1 / +10` step buttons plus `All frames` (48 px high) and a clear
+  `frame N / total` label. Session and project-picker lists have large ▲/▼
+  touch scroll rails (tap pages; hold repeats; disabled at ends) in place of
+  tiny scrollbar dragging. List cue cards have 56–72 px minimum heights and
+  `touch-action: manipulation`.
+- Shared studio sidebar also has ▲/▼ scroll buttons on small/coarse screens.
+
 ## Limits / next
 
 - Mirror is read-only: uploads, HouseCapture import, site refits, section

@@ -364,6 +364,11 @@
   UI on `8787`) and `Desktop`; Desktop posts loopback-only `/api/kiosk/desktop`,
   writes `~/.local/state/piscan-kiosk/close.request`, launcher exits Chromium
   and labwc desktop appears; desktop icon reopens kiosk. Full reboot verified.
+- [x] **Tested visually on the 1024x600 touchscreen:** Pi capture UI frame
+  stepping switched from the tiny range slider to large `-10/-1/+1/+10` +
+  `All frames` buttons; session and project lists get ▲/▼ touch scroll rails
+  (shared studio sidebar gets them too); larger 56–72 px cards and
+  `touch-action: manipulation` for better touch response.
 - [x] **Tested:** Mac `com.piscan.publish` LaunchAgent runs incremental
   `publish-to-pi.sh` rsync every 10 s; unit tests for kiosk health/desktop
   endpoint, Host/Origin rejection, read-only 403 and studio CLI. Still open:

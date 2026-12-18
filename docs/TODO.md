@@ -123,6 +123,9 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   launcher `piscan.desktop`, responsive CSS; compact `Capture` iframe + `⌂ Desktop`
   dock. Loopback-only `/api/kiosk/desktop` closes Chromium to labwc desktop;
   reopen from desktop icon; reboot verified. Read-only mirror rejects mutations.
+- [x] Touchscreen usability: big `-10/-1/+1/+10` frame-step buttons replace
+  the raw-frame slider; large ▲/▼ scroll rails on session/project/studio project
+  lists; larger touch cards/buttons.
 - [ ] Tailscale Serve `/` switch from Pi capture UI `8787` to studio `5199`;
   bidirectional action queue for Pi-side uploads/import/refits/section exports;
   integrated capture controls instead of iframe; prune mirror raw payloads/SSD.
