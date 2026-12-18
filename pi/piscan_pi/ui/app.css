@@ -279,6 +279,11 @@ canvas {
   display: none;
 }
 
+.sessions > li,
+.projects > li {
+  flex: 0 0 auto;
+}
+
 .session {
   display: block;
   width: 100%;

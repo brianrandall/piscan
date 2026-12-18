@@ -92,6 +92,7 @@ button:disabled { opacity: 0.5; cursor: default; }
   -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
   scrollbar-width: none;
 }
+.project-list > .project-item { flex: 0 0 auto; }
 .project-list::-webkit-scrollbar { display: none; }
 .touch-scroll-rail {
   display: none; flex: 0 0 auto; flex-direction: row; justify-content: center;
