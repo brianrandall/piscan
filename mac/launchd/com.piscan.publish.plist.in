@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.piscan.publish</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>@ROOT@/mac/scripts/publish-loop.sh</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>15</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+  <key>LowPriorityIO</key>
+  <true/>
+  <key>WorkingDirectory</key>
+  <string>@ROOT@</string>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>PISCAN_DATA_ROOT</key>
+    <string>@ROOT@/app</string>
+    <key>PISCAN_PI_HOST</key>
+    <string>piscan</string>
+    <key>PISCAN_STUDIO_REMOTE_DIR</key>
+    <string>/home/brain/piscan-studio-data</string>
+    <key>PISCAN_PUBLISH_INTERVAL</key>
+    <string>10</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>@HOME@/Library/Logs/piScan/publish.log</string>
+  <key>StandardErrorPath</key>
+  <string>@HOME@/Library/Logs/piScan/publish.log</string>
+</dict>
+</plist>

@@ -7,6 +7,7 @@ import { GLTFLoader } from "/vendor/loaders/GLTFLoader.js";
 const $ = (id) => document.getElementById(id);
 
 const state = {
+  health: null,
   projects: [],
   selectedProject: null,
   detail: null,
@@ -199,12 +200,82 @@ async function loadProjects({ preserve = false } = {}) {
 async function loadHealth() {
   try {
     const health = await api("/api/health");
+    state.health = health;
     $("healthDot").className = "dot ok";
     $("dataRoot").textContent = health.data_root;
     $("dataRoot").title = health.data_root;
+    if (health.read_only) {
+      document.body.classList.add("read-only");
+      const tag = document.querySelector(".brand .tag");
+      if (tag) tag.textContent = "Pi mirror · read-only";
+    }
+    const localHost = ["127.0.0.1", "localhost", "::1", ""].includes(location.hostname);
+    const kioskLocal = Boolean(health.kiosk) && localHost;
+    const dock = $("kioskDock");
+    if (dock) {
+      dock.hidden = !kioskLocal;
+      if (kioskLocal) {
+        const capture = $("kioskCapture");
+        capture.dataset.url = health.capture_url || "";
+        capture.hidden = !health.capture_url;
+        syncKioskButtons();
+      } else {
+        const overlay = $("captureOverlay");
+        if (overlay) overlay.hidden = true;
+      }
+    }
   } catch (error) {
+    state.health = null;
     $("healthDot").className = "dot bad";
     $("dataRoot").textContent = "server offline";
+  }
+}
+
+function syncKioskButtons() {
+  const overlay = $("captureOverlay");
+  const open = Boolean(overlay && !overlay.hidden);
+  const capture = $("kioskCapture");
+  const studio = $("kioskStudio");
+  if (capture) capture.hidden = open || !capture.dataset.url;
+  if (studio) studio.hidden = !open;
+}
+
+function setCaptureOverlay(open) {
+  const overlay = $("captureOverlay");
+  const frame = $("captureFrame");
+  const capture = $("kioskCapture");
+  if (!overlay || !frame || !capture) return;
+  if (open) {
+    const url = capture.dataset.url;
+    if (!url) return;
+    if (!frame.getAttribute("src")) frame.src = url;
+    overlay.hidden = false;
+  } else {
+    overlay.hidden = true;
+  }
+  syncKioskButtons();
+}
+
+async function showDesktop() {
+  const button = $("kioskDesktop");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/kiosk/desktop", { method: "POST" });
+    const text = await response.text();
+    let payload = null;
+    try {
+      payload = text ? JSON.parse(text) : null;
+    } catch {
+      payload = null;
+    }
+    if (!response.ok) {
+      throw new Error((payload && payload.error) || `HTTP ${response.status}`);
+    }
+    button.textContent = "Closing…";
+  } catch (error) {
+    toast(`cannot show desktop: ${error.message}`);
+    button.disabled = false;
   }
 }
 
@@ -641,6 +712,7 @@ function scheduleLiveRefresh(project) {
 }
 
 async function autoBuildMissingSite(project) {
+  if (state.health && state.health.read_only) return;
   try {
     const response = await fetch(
       `/api/projects/${encodeURIComponent(project.folder)}/site/build`,
@@ -712,6 +784,16 @@ function renderSite(project) {
           : "Live scan received — registering the map with Point-LIO on the Mac… this view refreshes when it finishes.";
       body.append(h("p", "empty", message));
       scheduleLiveRefresh(project);
+      return;
+    }
+    if (state.health && state.health.read_only) {
+      body.append(
+        h(
+          "p",
+          "empty",
+          "No site model in this Pi mirror yet. Build or refit it on the Mac; the published snapshot will update here.",
+        ),
+      );
       return;
     }
     const canAutoBuild =
@@ -3623,6 +3705,9 @@ $("resetView").disabled = true;
 
 $("search").addEventListener("input", renderProjectList);
 $("resetView").addEventListener("click", () => viewer.reset());
+$("kioskCapture").addEventListener("click", () => setCaptureOverlay(true));
+$("kioskStudio").addEventListener("click", () => setCaptureOverlay(false));
+$("kioskDesktop").addEventListener("click", showDesktop);
 $("refresh").addEventListener("click", async () => {
   await loadHealth();
   await loadProjects();

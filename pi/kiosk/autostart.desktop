@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=piScan Kiosk
+Exec=/home/brain/Documents/piScan/pi/scripts/piscan-kiosk
+Terminal=false
+Hidden=false
+X-GNOME-Autostart-enabled=true
+StartupNotify=false

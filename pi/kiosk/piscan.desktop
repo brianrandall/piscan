@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=piScan
+Comment=Open the piScan studio on the touchscreen
+Exec=/home/brain/Documents/piScan/pi/scripts/piscan-kiosk
+Icon=applications-internet
+Terminal=false
+Categories=Utility;
+StartupNotify=false

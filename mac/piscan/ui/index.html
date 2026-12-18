@@ -204,6 +204,16 @@
       </main>
     </div>
 
+    <div id="captureOverlay" class="capture-overlay" hidden>
+      <iframe id="captureFrame" title="piScan capture controls"></iframe>
+    </div>
+
+    <div id="kioskDock" class="kiosk-dock" hidden aria-label="piScan kiosk controls">
+      <button id="kioskCapture" class="kiosk-btn" type="button">Capture</button>
+      <button id="kioskStudio" class="kiosk-btn" type="button" hidden>Studio</button>
+      <button id="kioskDesktop" class="kiosk-btn kiosk-exit" type="button">⌂ Desktop</button>
+    </div>
+
     <script type="module" src="/app.js"></script>
   </body>
 </html>

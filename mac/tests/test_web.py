@@ -608,3 +608,93 @@ def test_site_build_endpoint_rejects_interior_projects(tmp_path: Path) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=2)
+
+
+def test_kiosk_health_desktop_endpoint_and_read_only_mirror(web_project, tmp_path: Path) -> None:
+    root, _project = web_project
+    state_dir = tmp_path / "kiosk-state"
+    state_dir.mkdir()
+    (state_dir / "chromium.pid").write_text("12345\n", encoding="utf-8")
+    server = create_server(
+        root,
+        port=0,
+        quiet=True,
+        kiosk=True,
+        read_only=True,
+        kiosk_state_dir=state_dir,
+        capture_url="http://127.0.0.1:8787/",
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        _status, _headers, body = _get(f"{url}/api/health")
+        health = json.loads(body)
+        assert health["kiosk"] is True
+        assert health["read_only"] is True
+        assert health["capture_url"] == "http://127.0.0.1:8787/"
+        assert b"kioskDock" in _get(f"{url}/")[2]
+        assert b"kiosk-dock" in _get(f"{url}/style.css")[2]
+        assert b"/api/kiosk/desktop" in _get(f"{url}/app.js")[2]
+
+        # Local kiosk control writes the close request consumed by the launcher.
+        request = Request(f"{url}/api/kiosk/desktop", data=b"", method="POST")
+        with OPENER.open(request, timeout=5) as response:
+            assert response.status == 200
+            assert json.loads(response.read())["action"] == "show-desktop"
+        assert (state_dir / "close.request").is_file()
+
+        # Remote/tailnet Host is rejected even if it reaches the loopback port.
+        remote = Request(
+            f"{url}/api/kiosk/desktop",
+            data=b"",
+            method="POST",
+            headers={"Host": "raspberrypi.tailnet.ts.net"},
+        )
+        with pytest.raises(HTTPError) as error:
+            OPENER.open(remote, timeout=5)
+        assert error.value.code == 403
+
+        # Project mutations are refused on the read-only Pi mirror.
+        folder = json.loads(_get(f"{url}/api/projects")[2])["projects"][0]["folder"]
+        with pytest.raises(HTTPError) as error:
+            _post_json(f"{url}/api/projects/{folder}/site/build", {})
+        assert error.value.code == 403
+        assert "read-only" in json.loads(error.value.read())["error"]
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2)
+
+
+def test_kiosk_desktop_requires_running_kiosk_and_kiosk_mode(web_project, tmp_path: Path) -> None:
+    root, _project = web_project
+    normal = create_server(root, port=0, quiet=True)
+    thread = threading.Thread(target=normal.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{normal.server_address[1]}"
+        with pytest.raises(HTTPError) as error:
+            _post_json(f"{url}/api/kiosk/desktop", {})
+        assert error.value.code == 404
+    finally:
+        normal.shutdown()
+        normal.server_close()
+        thread.join(timeout=2)
+
+    state_dir = tmp_path / "empty-state"
+    state_dir.mkdir()
+    kiosk = create_server(
+        root, port=0, quiet=True, kiosk=True, kiosk_state_dir=state_dir
+    )
+    thread = threading.Thread(target=kiosk.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{kiosk.server_address[1]}"
+        with pytest.raises(HTTPError) as error:
+            _post_json(f"{url}/api/kiosk/desktop", {})
+        assert error.value.code == 409
+    finally:
+        kiosk.shutdown()
+        kiosk.server_close()
+        thread.join(timeout=2)

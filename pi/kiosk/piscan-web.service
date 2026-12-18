@@ -1,0 +1,26 @@
+[Unit]
+Description=piScan studio web UI (Pi project mirror)
+After=network-online.target piscan-pi.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=brain
+Group=brain
+WorkingDirectory=/home/brain/Documents/piScan
+Environment=PYTHONUNBUFFERED=1
+Environment=PISCAN_KIOSK_STATE_DIR=/home/brain/.local/state/piscan-kiosk
+ExecStart=/home/brain/.venvs/piscan/bin/python3 -m piscan_pi.studio --data-root /home/brain/piscan-studio-data --port 5199 --kiosk --read-only
+Restart=on-failure
+RestartSec=3s
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictRealtime=yes
+ReadWritePaths=/home/brain/.local/state/piscan-kiosk
+
+[Install]
+WantedBy=multi-user.target

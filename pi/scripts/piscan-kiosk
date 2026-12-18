@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Full-screen piScan studio on the Pi touchscreen; UI "Desktop" button asks
+# the studio server to create close.request, which this wrapper turns into a
+# graceful Chromium exit so the Pi OS desktop is shown.
+set -u
+
+STATE_DIR="${PISCAN_KIOSK_STATE_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/piscan-kiosk}"
+PID_FILE="$STATE_DIR/chromium.pid"
+CLOSE_FILE="$STATE_DIR/close.request"
+PROFILE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/piscan-kiosk"
+URL="${PISCAN_STUDIO_URL:-http://127.0.0.1:5199/?kiosk=1}"
+HEALTH_URL="${PISCAN_STUDIO_HEALTH:-http://127.0.0.1:5199/api/health}"
+CHROMIUM="${PISCAN_CHROMIUM:-/usr/bin/chromium}"
+
+mkdir -p "$STATE_DIR" "$PROFILE_DIR"
+rm -f "$CLOSE_FILE"
+
+if [ -f "$PID_FILE" ]; then
+  old_pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+    exit 0
+  fi
+fi
+
+# Boot can bring the desktop up before piscan-web is listening.
+for _ in $(seq 1 80); do
+  if curl -fsS --max-time 1 "$HEALTH_URL" >/dev/null 2>&1; then
+    break
+  fi
+  sleep 0.5
+done
+
+"$CHROMIUM" \
+  --kiosk \
+  --ozone-platform=wayland \
+  --no-first-run \
+  --no-default-browser-check \
+  --disable-infobars \
+  --disable-session-crashed-bubble \
+  --password-store=basic \
+  --user-data-dir="$PROFILE_DIR" \
+  "$URL" &
+child=$!
+printf '%s\n' "$child" > "$PID_FILE"
+
+term() {
+  rm -f "$CLOSE_FILE"
+  kill -TERM "$child" 2>/dev/null || true
+}
+
+trap term INT TERM
+
+while kill -0 "$child" 2>/dev/null; do
+  if [ -f "$CLOSE_FILE" ]; then
+    rm -f "$CLOSE_FILE"
+    kill -TERM "$child" 2>/dev/null || true
+    break
+  fi
+  sleep 0.25
+done
+
+# Give Chromium a moment to exit cleanly, then make sure it is gone.
+for _ in $(seq 1 24); do
+  kill -0 "$child" 2>/dev/null || break
+  sleep 0.25
+done
+if kill -0 "$child" 2>/dev/null; then
+  kill -KILL "$child" 2>/dev/null || true
+fi
+wait "$child" 2>/dev/null || true
+rm -f "$PID_FILE" "$CLOSE_FILE"
+exit 0

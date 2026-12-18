@@ -402,9 +402,29 @@ class PiscanHTTPServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, data_root: str | os.PathLike[str], *, quiet: bool = False):
+    def __init__(
+        self,
+        address,
+        data_root: str | os.PathLike[str],
+        *,
+        quiet: bool = False,
+        kiosk: bool = False,
+        read_only: bool = False,
+        kiosk_state_dir: str | os.PathLike[str] | None = None,
+        capture_url: str | None = None,
+    ):
         self.data_root = Path(data_root).expanduser().resolve()
         self.quiet = quiet
+        self.kiosk = bool(kiosk)
+        self.read_only = bool(read_only)
+        if kiosk_state_dir is None:
+            kiosk_state_dir = os.environ.get("PISCAN_KIOSK_STATE_DIR") or (
+                Path.home() / ".local" / "state" / "piscan-kiosk"
+            )
+        self.kiosk_state_dir = Path(kiosk_state_dir).expanduser().resolve()
+        self.capture_url = capture_url or (
+            "http://127.0.0.1:8787/" if self.kiosk else None
+        )
         super().__init__(address, PiscanRequestHandler)
 
 
@@ -631,6 +651,9 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                     "version": __version__,
                     "data_root": str(self.data_root),
                     "projects": len(projects),
+                    "kiosk": bool(getattr(self.server, "kiosk", False)),
+                    "read_only": bool(getattr(self.server, "read_only", False)),
+                    "capture_url": getattr(self.server, "capture_url", None),
                 },
             )
             return
@@ -808,10 +831,56 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
 
     _MAX_UPLOAD_BYTES = 8 * 1024 * 1024 * 1024
 
+    def _post_kiosk_desktop(self) -> None:
+        if not getattr(self.server, "kiosk", False):
+            self._error(404, "kiosk mode is not enabled")
+            return
+        host = (self.headers.get("Host") or "").split(":")[0].strip().lower()
+        if host not in ("127.0.0.1", "localhost", "::1"):
+            self._error(403, "Desktop control is only available on the local touchscreen")
+            return
+        origin = self.headers.get("Origin")
+        if origin:
+            try:
+                origin_host = (urlparse(origin).hostname or "").lower()
+            except ValueError:
+                origin_host = ""
+            if origin_host not in ("127.0.0.1", "localhost", "::1"):
+                self._error(403, "Desktop control is only available on the local touchscreen")
+                return
+        state_dir = getattr(self.server, "kiosk_state_dir", None)
+        if state_dir is None:
+            self._error(503, "kiosk state directory is not configured")
+            return
+        pidfile = state_dir / "chromium.pid"
+        if not pidfile.is_file():
+            self._error(409, "piScan kiosk is not running")
+            return
+        try:
+            state_dir.mkdir(parents=True, exist_ok=True)
+            temporary = state_dir / f".close-{os.getpid()}-{int(_datetime.datetime.now().timestamp() * 1000)}"
+            temporary.write_text("desktop\n", encoding="utf-8")
+            os.replace(temporary, state_dir / "close.request")
+        except OSError as exc:
+            self._error(500, f"cannot request desktop: {exc}")
+            return
+        self._send_json(200, {"ok": True, "action": "show-desktop"})
+
     def do_POST(self) -> None:  # noqa: N802 - stdlib hook
         parsed = urlparse(self.path)
         path = unquote(parsed.path).rstrip("/")
         parts = [part for part in path.split("/") if part]
+
+        if path == "/api/kiosk/desktop":
+            self._post_kiosk_desktop()
+            return
+
+        if getattr(self.server, "read_only", False):
+            self._error(
+                403,
+                "read-only Pi project mirror — edit/import on the Mac; updates publish to the Pi mirror",
+            )
+            return
 
         if (
             len(parts) == 6
@@ -1057,10 +1126,22 @@ def create_server(
     *,
     port: int = DEFAULT_PORT,
     quiet: bool = False,
+    kiosk: bool = False,
+    read_only: bool = False,
+    kiosk_state_dir: str | os.PathLike[str] | None = None,
+    capture_url: str | None = None,
 ) -> PiscanHTTPServer:
     """Build the localhost-only server (caller runs ``serve_forever``)."""
 
-    return PiscanHTTPServer(("127.0.0.1", port), data_root, quiet=quiet)
+    return PiscanHTTPServer(
+        ("127.0.0.1", port),
+        data_root,
+        quiet=quiet,
+        kiosk=kiosk,
+        read_only=read_only,
+        kiosk_state_dir=kiosk_state_dir,
+        capture_url=capture_url,
+    )
 
 
 def serve_web(
@@ -1068,9 +1149,21 @@ def serve_web(
     *,
     port: int = DEFAULT_PORT,
     quiet: bool = False,
+    kiosk: bool = False,
+    read_only: bool = False,
+    kiosk_state_dir: str | os.PathLike[str] | None = None,
+    capture_url: str | None = None,
 ) -> int:
     root = Path(data_root).expanduser().resolve()
-    server = create_server(root, port=port, quiet=quiet)
+    server = create_server(
+        root,
+        port=port,
+        quiet=quiet,
+        kiosk=kiosk,
+        read_only=read_only,
+        kiosk_state_dir=kiosk_state_dir,
+        capture_url=capture_url,
+    )
     host, actual_port = server.server_address[:2]
     print(f"piScan web app: http://{host}:{actual_port}/  (data root: {root})", flush=True)
     try:
