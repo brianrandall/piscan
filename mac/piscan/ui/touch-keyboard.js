@@ -231,6 +231,17 @@
       press(key);
     };
     button.addEventListener("pointerdown", trigger);
+    button.addEventListener("focus", () => {
+      // Touch focus must never pull focus off the input (that used to dismiss
+      // the keyboard on the first key press).
+      if (activeInput) {
+        try {
+          activeInput.focus({ preventScroll: true });
+        } catch (_error) {
+          /* non-fatal */
+        }
+      }
+    });
     button.addEventListener("click", (event) => {
       if (Date.now() - lastPointerAt < 500) {
         event.preventDefault();
@@ -268,7 +279,11 @@
 
   document.addEventListener("focusout", () => {
     window.setTimeout(() => {
-      if (!isEditable(document.activeElement)) hide();
+      const active = document.activeElement;
+      if (isEditable(active)) return;
+      if (active && active.closest && active.closest("#touchKeyboard")) return;
+      if (Date.now() - lastPointerAt < 500) return;
+      hide();
     }, 0);
   });
 
