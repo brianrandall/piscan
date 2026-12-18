@@ -453,6 +453,11 @@
   20:24 walk was `ok` throughout; the 20:55–23:21 UTC `unreachable` run was
   Pi offline until its 23:22 boot (not during a scan), and the watcher retried
   and auto-imported take two once reachable.
+- [x] **Changed (service reload, not offline-boot tested):** removed
+  `network-online.target`/`tailscaled.service` ordering from
+  `piscan-pi.service` and `network-online.target` from `piscan-web.service`
+  so capture/studio start locally after boot even with no Wi-Fi/Tailscale;
+  units installed, `daemon-reload` done, all three services still active.
 - [ ] Not yet tested: full capture with `wlan0`/Tailscale physically disabled
   and on-site offline boot; Pi Studio mirror is stale offline (Mac processes
   and publishes later), while Capture UI/project list/take-less local backend
