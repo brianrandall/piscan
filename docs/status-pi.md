@@ -391,6 +391,22 @@
   Squeekboard remains for normal Pi OS; kiosk doesn't rely on it. Desktop icon
   double-tap still needs press-and-hold → Open (accepted).
 
+## Battery pack + power telemetry (2026-12-17)
+
+- [x] **Tested on hardware:** `piscan-power.service` logs 1 Hz Pi 5 power
+  telemetry to `~/piscan-power/power-YYYYMMDD.csv` (`EXT5V_V`, `HDMI_V`,
+  `VDD_CORE_V/A`, throttle bits, temp, CPU MHz, eth0 RX, capture state);
+  `--report` summarizes. Battery switch rebooted Pi once; logger returned.
+- [x] **Tested on battery — CPU 4 cores + L2 spin-up/capture simultaneously
+  (2026-12-17 20:07 PST):** high-rate 0.25 s logger min `EXT5V_V` **5.136 V**
+  (idle ~5.20 V), `throttled=0x0` (no under-voltage/freq-cap/thermal bits),
+  max temp **71.4 °C**, CPU 2400 MHz, VDD_CORE peak ~4.8 A. L2 point stream
+  started ~24 s after start (216 Hz during active capture; 1693 frames /
+  484,017 points), capture verified OK, 0 CRC/malformed/gaps, sensor
+  standby RX 0/s. `power_l2_test_12_17--3cb4e2fa` saved/preserved.
+  [ ] Still open: walking soak/thermal drift, battery pack cutoff/power-loss
+  reboot recovery, sustained multi-minute capture on battery.
+
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.
 - No hardware tests marked complete until physically performed.

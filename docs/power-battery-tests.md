@@ -53,3 +53,24 @@ the whole session and use `--label` values only if launching manual runs.
 Report per test: duration, min/median `EXT5V_V`, max `VDD_CORE_A`, max temp,
 throttle bits ever set, capture frames/points/gaps, reboots (boot_id count),
 and any Pack/cable observations.
+
+## Result — battery CPU + L2 combined test (2026-12-17 20:07 PST)
+
+- Battery idle after switch: `EXT5V_V` ~5.18–5.21 V, `throttled=0x0`.
+- Combined: 4 CPU-burning loops (all cores, 2400 MHz) started 2 s before L2
+  `POST /sensor/start`, kept running through spin-up and capture, then 31 s
+  capture (point stream began ~24 s after start; 1693 frames / 484,017 points
+  in ~8 s of actual point packets ≈ 212 Hz) with Stop & Save + verify.
+- **Voltage:** high-rate logger (0.25 s, 171 samples) recorded `EXT5V_V`
+  min **5.136 V** (idle ~5.20 V), never under-voltage; `get_throttled=0x0`
+  throughout (no bit 0/16/1/2 etc.). Continuous 1 Hz logger agreed
+  (min 5.150 V).
+- **Thermal/CPU:** max temp **71.4 °C**, CPU stayed 2400 MHz, VDD_CORE current
+  peaked ~4.8 A (internal rail), no thermal throttle.
+- **Capture:** `power_l2_test_12_17--3cb4e2fa` verified `OK` (3 files,
+  8,387,185 bytes); live stats 0 CRC / malformed / gaps; sensor returned to
+  standby (`eth0` RX 0/s).
+- Observation: switching from wall to battery caused a Pi reboot (two boot IDs
+  in the continuous log); the logger auto-started and no under-voltage bits
+  were set on battery. Test created a preserved live scan in its own project;
+  Mac watcher imports it.
