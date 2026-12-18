@@ -804,9 +804,15 @@ label.check input {
   display: none;
 }
 .touch-keyboard[hidden] { display: none !important; }
-.touch-keyboard.tk-open,
-.touch-keyboard:popover-open { display: block; }
-.touch-keyboard::backdrop { background: transparent; }
+.touch-keyboard.tk-open { display: block; }
+/* Keep a modal above the on-screen keyboard so its fields and buttons stay reachable. */
+.touch-keyboard-open dialog[open] {
+  top: 4px;
+  bottom: auto;
+  margin-top: 4px;
+  max-height: calc(100vh - 300px);
+  overflow-y: auto;
+}
 .touch-keyboard .tk-row {
   display: flex;
   gap: 6px;

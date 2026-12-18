@@ -40,11 +40,7 @@
   keyboard.className = "touch-keyboard";
   keyboard.setAttribute("role", "group");
   keyboard.setAttribute("aria-label", "On-screen keyboard");
-  try {
-    keyboard.setAttribute("popover", "manual");
-  } catch (_error) {
-    keyboard.hidden = true;
-  }
+  keyboard.hidden = true;
   document.body.append(keyboard);
 
   let activeInput = null;
@@ -66,15 +62,15 @@
     if (visible) return;
     visible = true;
     render();
+    // A modal <dialog> lives in the top layer above ordinary fixed elements
+    // (and above a popover). Put the keyboard inside the active modal dialog
+    // so touches reach the keys instead of hitting the dialog/backdrop.
+    const dialog =
+      activeInput && activeInput.closest ? activeInput.closest("dialog[open]") : null;
+    const host = dialog || document.body;
+    if (keyboard.parentNode !== host) host.append(keyboard);
     keyboard.classList.add("tk-open");
     keyboard.hidden = false;
-    if (typeof keyboard.showPopover === "function" && keyboard.hasAttribute("popover")) {
-      try {
-        keyboard.showPopover();
-      } catch (_error) {
-        /* class tk-open keeps it visible as a fixed panel */
-      }
-    }
     document.documentElement.classList.add("touch-keyboard-open");
   }
 
@@ -83,15 +79,7 @@
     activeInput = null;
     visible = false;
     keyboard.classList.remove("tk-open");
-    if (typeof keyboard.hidePopover === "function" && keyboard.hasAttribute("popover")) {
-      try {
-        keyboard.hidePopover();
-      } catch (_error) {
-        keyboard.hidden = true;
-      }
-    } else {
-      keyboard.hidden = true;
-    }
+    keyboard.hidden = true;
     document.documentElement.classList.remove("touch-keyboard-open");
     if (blur && target && document.activeElement === target) {
       try {
