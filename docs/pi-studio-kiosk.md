@@ -83,6 +83,26 @@ launchctl print "gui/$(id -u)/com.piscan.publish"
   `touch-action: manipulation`.
 - Shared studio sidebar also has ▲/▼ scroll buttons on small/coarse screens.
 
+## Multi-touch and on-screen keyboard (2026-12-17)
+
+- Hardware: QDTECH/MPI7002 touchscreen is **5-point multi-touch** (`ABS_MT_SLOT`
+  0–4, MT X/Y 1024×600, `hid-multitouch`).
+- labwc config: Pi OS `autotouch` had written `mouseEmulation="yes"` and
+  `mapToOutput="NOOP-1"`, collapsing all touch to one mouse pointer. Changed
+  `~/.config/labwc/rc.xml` (backup `rc.xml.before-multitouch-20261217`) to
+  `mapToOutput="HDMI-A-2"` and `mouseEmulation="no"`.
+- Chromium kiosk adds `--touch-events=enabled`; viewers handle explicit
+  `touchstart/touchmove/touchend` for one-finger orbit, two-finger slide pan and
+  pinch zoom (mouse pointer path remains for desktop).
+- **Built-in keyboard:** `touch-keyboard.js` (shared copy in `mac/piscan/ui/`
+  and `pi/piscan_pi/ui/`) is a large HTML on-screen keyboard in a manual
+  Popover, so it works above modal dialogs and inside the capture iframe. It
+  appears for focused text/number/search inputs on touch-capable non-handheld
+  browsers (Pi kiosk), with letters/123 symbols, shift, backspace, space,
+  enter/done and hide. Squeekboard remains untouched for the normal desktop.
+- Desktop icon double-tap is not interpreted reliably by PCManFM under native
+  Wayland touch; tap-and-hold → Open works.
+
 ## Limits / next
 
 - Mirror is read-only: uploads, HouseCapture import, site refits, section

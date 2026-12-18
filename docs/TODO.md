@@ -123,6 +123,10 @@ Use the handoff's six phases as gates; do not rewrite working interfaces.
   launcher `piscan.desktop`, responsive CSS; compact `Capture` iframe + `⌂ Desktop`
   dock. Loopback-only `/api/kiosk/desktop` closes Chromium to labwc desktop;
   reopen from desktop icon; reboot verified. Read-only mirror rejects mutations.
+- [x] Multi-touch (5-point hardware verified) + built-in touch keyboard:
+  labwc mouse-emulation disabled / output mapped to HDMI-A-2; Chromium
+  `--touch-events=enabled`; explicit touch handlers for pan/pinch; custom
+  popover HTML keyboard for inputs in both studio and capture UIs.
 - [x] Touchscreen usability: big `-10/-1/+1/+10` frame-step buttons replace
   the raw-frame slider; large ▲/▼ scroll rails on session/project/studio project
   lists; larger touch cards/buttons.

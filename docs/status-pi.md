@@ -375,6 +375,21 @@
   tailnet Serve switch from `8787` to `5199`, action queue for Pi-side edits,
   merged capture controls (currently iframe), cleaner mirror pruning/SSD.
 
+## Touchscreen multi-touch + built-in keyboard (2026-12-17)
+
+- [x] **Hardware verified:** QDTECH MPI7002 reports 5 touch slots
+  (`ABS_MT_SLOT` max 4), MT positions 0..1024 × 0..600, `hid-multitouch`.
+- [x] **Fixed/tested:** labwc `mouseEmulation="yes"` + `mapToOutput="NOOP-1"`
+  (written by Pi OS autotouch) collapsed touch to a single mouse; changed to
+  `mapToOutput="HDMI-A-2"`, `mouseEmulation="no"` (backup kept), restarted
+  LightDM. Chromium kiosk now passes `--touch-events=enabled`; both viewers use
+  explicit Touch Events for one-finger orbit, two-finger pan and pinch zoom.
+- [x] **Tested visually:** built-in touch keyboard (`touch-keyboard.js`,
+  popover above dialogs) appears on focused text inputs; letters/123/shift/
+  backspace/space/enter/hide; layout fits 1024x600. Squeekboard remains for
+  normal Pi OS; kiosk doesn't rely on it. Desktop icon double-tap still needs
+  press-and-hold → Open (accepted).
+
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.
 - No hardware tests marked complete until physically performed.
