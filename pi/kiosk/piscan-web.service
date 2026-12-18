@@ -1,7 +1,6 @@
 [Unit]
 Description=piScan studio web UI (Pi project mirror)
-After=network-online.target piscan-pi.service
-Wants=network-online.target
+After=piscan-pi.service
 
 [Service]
 Type=simple
