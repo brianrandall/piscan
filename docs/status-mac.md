@@ -646,3 +646,25 @@ piscan pull --data-root ~/Dropbox/PROJECTS/piScan/app --host piscan \
 mac/scripts/install-agent.sh --remote-root /home/brain/piscan-test-data
 mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 ```
+
+## First real walking exterior scan (2026-12-18)
+
+- [x] **Tested on real handheld walking data:** `site_2026_12_18_20_10--7ac5bc42`
+  imported; auto Point-LIO at default 0.5x playback processed 385/464 scans
+  (82.97%, tail ~3.4 s missing due emulated qemu throughput). Rerun
+  `piscan lio reconstruct --play-rate 0.3 --drain-seconds 10 --skp` recovered
+  **460/464 poses (99.14%)**, 19.35 s trajectory, 21.05 m path, 16.03 m
+  start/end displacement, map **316,738 points** (bounds ~41×29.5×23.6 m),
+  no odom gaps >0.051 s, quaternion norms 1.0; warnings only 1 partial scan
+  + 9 non-monotonic sensor event timestamps. Full 6DOF roll/pitch/yaw tracked
+  (sensor held rolled ~-16°; yaw turned 0→125°); gravity-aligned z, yaw
+  relative start.
+- [x] **Tested site/SKP regeneration:** ground 647 faces (49.8% interpolated),
+  canopy 262 faces max z 19.21 m, 6 trees, 6 structure planes, SKP 288 KB.
+  Tree candidates still need model redesign: only T03/T06 are strong full
+  stems; T02 only high slices; T04 (Ø2.12 m, top 3.3 m) and T05 (Ø1.45 m,
+  top 1.6 m) are likely low blobs; structures are giant foliage/building-like
+  planes. 3D still shows canopy columns/checkerboard ground.
+- [ ] Untested/next: loop-closure measurement (walk did not return to start),
+  multi-scan alignment, canopy/trunk/structure redesign on this richer walking
+  dataset.
