@@ -407,6 +407,25 @@
   [ ] Still open: walking soak/thermal drift, battery pack cutoff/power-loss
   reboot recovery, sustained multi-minute capture on battery.
 
+## First walking scan + battery field test (2026-12-18)
+
+- [x] **Tested on hardware:** `site_2026_12_18_20_10--52eac3df` ("Site -
+  2026-12-18 20:10", default name because keyboard bug) — held overhead and
+  walked 19.35 s sensor span (38.8 s capture incl. warmth), 708,487 raw points,
+  8,351 point packets / 9,763 IMU, 0 CRC/malformed/gaps. Battery pack on AC
+  splitter (Pi + L2): 20:23–20:27 log `EXT5V` min **5.136 V**, max temp
+  **52.1 °C**, **zero** throttle flags (`0x0`). Pi imported, Point-LIO/site
+  auto-built.
+- [x] **Tested keyboard fix:** tapping a keyboard key no longer dismisses it
+  (input remains focused; synthetic key press changed value while popover
+  stayed open). Kiosk reloaded; commit `19eee63`.
+- [ ] Site modeling still rough: walking map 316,738 points, 6 trees (2 strong:
+  T03 Ø0.446 m top 7.3 m, T06 Ø0.713 m top 12.66 m; wide low T04/T05 likely
+  non-trees; T02 foliage-contaminated), 6 oversized structure planes,
+  canopy 262 faces/blobs, ground 647 faces/49.8% interpolated. Walking
+  Point-LIO auto run lost tail at 0.5x playback; slower 0.3x + drain 10 s
+  recovered 460/464 poses (99.14%), 21.05 m path, 16.03 m displacement.
+
 ## Notes
 - Do NOT reflash OS / change SSH/Tailscale / remove existing apps. Escalate OS changes only with measured blockers + user approval.
 - No hardware tests marked complete until physically performed.
