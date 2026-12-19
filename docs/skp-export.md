@@ -1,4 +1,92 @@
-# SketchUp export (first pass)
+# SketchUp export for registered scans
+
+For a map with `frames.map_source` equal to `point-lio-registered` or
+`merged-registered`, the watcher and `export --mode auto` write one
+file per map. Exterior scans get `<session>-ground.skp` and interiors get
+`<session>-surface.skp`. The merge retains
+its own registered coordinates. A project-level surface export selects only
+these derived maps. The explicit command regenerates each file.
+
+```bash
+~/.venvs/piscan-mac/bin/piscan export --data-root app --project site_2026_12_18 --mode surface
+```
+
+Exterior maps use repeated circular arcs to distinguish likely trunks
+from the surrounding surfaces. There is no selection step. The input is
+the registered point cloud. Session scan type takes precedence over project
+type. Unknown types use the surface path.
+
+- Search 60 cm bands for local circle votes across multiple heights. Fit
+  every 20 cm with overlapping three-band windows of 20 cm each. The robust
+  fit discounts points away from the bark, penalizes solid-interior returns
+  and checks coverage across 24 angular sectors. Require stronger evidence
+  on short sections. The search radius range is 0.105 to 3 m.
+- Smooth XY centres, fill short gaps and pool radius increases into a
+  non-increasing taper. Simplify the fitted path within 12 mm of the smoothed
+  samples. This is a mesh tolerance, independent of survey accuracy.
+- Loft 32-sided rings with smooth sides and close both ends. Each
+  `Tree T01`, `Tree T02` etc. is a separate group and tag. IDs are local
+  to the exported map. The stats in exports/index.json include reduced
+  ring data as [Z, X, Y, radius] in metres for each tag.
+- Remove nearby triangles in the fitted height range. Hide `Scan context`
+  to see trunks and grade. Hide `Ground` too for trunks alone. A scan without confident trunks keeps the grey surface.
+  Both sides use the same grey material.
+
+A circle completes unseen sides. Fitted sections can end above the ground
+or below the crown. Missing arcs, forked stems,
+poles, registration drift and dense foliage can cause misses or false fits.
+Verify measurements in the field.
+
+## Ground tag on exterior maps
+
+The automatic export adds a single smoothed terrain sheet on its own
+`Ground` tag when there is enough support. The original mapped surface
+stays independently visible on `Scan context`, including its raw ground
+patches. The model contains no route overlays or contour lines.
+
+The estimator selects low returns in 42 cm cells, rejects isolated samples
+and looks for a connected surface. If Point-LIO trajectories are available,
+it estimates scanner height from nearby low returns and uses the path as
+additional support. For a merged session it applies each recorded source
+transform to the corresponding route. Stationary and poorly supported paths
+are skipped. The algorithm penalizes sharp changes in slope on a nominal
+1.25 m grid. It trims the perimeter near supported locations. Expect broad
+slopes, with less detail at abrupt drops, retaining walls and steps.
+
+Where the full lower ring is over terrain, an optional vertical extension
+of up to 3.5 m carries its radius down to the low side of the slope plus
+5 cm of overlap. Extensions are part of their tree groups and remain visible
+when the Ground tag is off. The stats include extension lengths by tag,
+ground triangle count, sample count, grid interval and scanner height
+estimates. Existing observations are unchanged. Terrain near sparse returns
+and at the outer edge is approximate. The algorithm assumes one ground
+height per XY location and a roughly constant carry height on each walk.
+
+## Scan context
+
+The algorithm estimates local tangent planes near observations, connects
+supported crossings and reduces triangles, preferring contractions within
+flat patches. Holes and open arcs are expected. Local interpolation can
+extend past a scan edge or bridge small gaps. Registration errors may show
+up as duplicate or fuzzy surfaces. Check critical dimensions against the site.
+
+The sampling step starts at 8 cm and increases for sparse or large maps.
+The nominal budget is 71,000 faces and 15,000,000 bytes per file. An oversize
+model gets up to two lower-budget retries before an error is reported.
+The previous file stays in place if surface generation fails. Automatic
+exports reuse a matching revision, source metadata, optional trajectory and frame file sizes and
+timestamps, and output byte count. Increase SURFACE_REVISION in skp_export.py
+after changing surface behaviour to invalidate the automatic cache.
+
+The site build still creates fitted geometry for site.json and site.glb.
+Registered SKPs use the underlying map independently of the CAD controls.
+Use explicit `--mode site` on a selected session for the fitted CAD model,
+or `--mode voxel` for the block model. Existing site and voxel files remain
+available. Non-registered sessions keep the earlier automatic routing.
+
+## Earlier voxel workflow
+
+### SketchUp export (first pass)
 
 **Date:** 2026-12-10 · **Status:** works, and deliberately coarse.
 

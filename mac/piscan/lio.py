@@ -806,27 +806,10 @@ def run_reconstruction(
 
     if export_skp:
         try:
-            from .skp_export import export_site
+            from .skp_export import export_surface
 
-            tree_centres = None
-            site_doc = _read_json(project_dir / "site.json") if (project_dir / "site.json").is_file() else None
-            if site_doc and isinstance(site_doc.get("trees"), list):
-                tree_centres = [
-                    (float(tree["centre"][0]), float(tree["centre"][1]))
-                    for tree in site_doc["trees"]
-                    if isinstance(tree, dict) and isinstance(tree.get("centre"), list) and len(tree["centre"]) == 2
-                ] or None
-            export_result = export_site(
-                root,
-                derived_dir,
-                grid=grid,
-                platform_height=platform_height,
-                trunk_regions=tree_centres,
-                include_canopy=include_canopy,
-                include_planes=include_planes,
-                ground_method=ground_method,
-                trim=trim,
-            )
+            # Reuse the registered surface if site generation just built it.
+            export_result = export_surface(derived_dir)
             report["skp"] = {
                 "path": str(export_result.path),
                 "bytes": export_result.bytes,

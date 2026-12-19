@@ -538,8 +538,8 @@ def write_site_outputs(
 ) -> dict:
     """Write site.json/site.glb plus the matching site .skp export.
 
-    The SKP is built from the same faces as the GLB/site.json (no second fit)
-    and recorded in ``exports/index.json``. A missing/broken openSkp does not
+    Registered maps use the same cached scan surface as watch/export.
+    GLB and site.json retain CAD fits. A missing/broken openSkp does not
     prevent the site model from being written; the error is reported as
     ``skp_error`` in the returned paths.
     """
@@ -548,9 +548,13 @@ def write_site_outputs(
     skp_result = None
     skp_error = None
     try:
-        from .skp_export import export_site_build
+        from .skp_export import export_site_build, export_surface, is_registered
 
-        skp_result = export_site_build(build, target, session_name=session_name, label=label)
+        session = target / layout.SCANS_SUBDIR / session_name
+        if is_registered(session):
+            skp_result = export_surface(session, name=label)
+        else:
+            skp_result = export_site_build(build, target, session_name=session_name, label=label)
     except Exception as exc:  # noqa: BLE001 - keep core site outputs
         skp_error = f"{type(exc).__name__}: {exc}"
     else:

@@ -212,7 +212,9 @@ def radial_profile(
     dy = xy[mask][:, 1] - centre[1]
     angles = np.arctan2(dy, dx)
     radii = np.hypot(dx, dy)
-    index = ((angles + np.pi) / (2 * np.pi) * bins).astype(int) % bins
+    # ring_points and the 2D section viewer use +X as bin zero.
+    # Assign to the closest ray, including across the 0/2*pi seam.
+    index = np.floor(angles * bins / (2 * np.pi) + 0.5).astype(int) % bins
 
     values = np.full(bins, np.nan)
     for b in range(bins):

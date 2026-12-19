@@ -740,3 +740,44 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
   full Mac suite passes.
 - [ ] Not yet: per-scan site.json/SKP tuning or exporting non-registered raw
   sessions automatically.
+
+## Registered scan surface SKP (December 18, 2026)
+
+- **Tested on the Mac in a separate checkout based on 316d73a.** Reopened
+  nine surface SKPs via openSkp 1.8.0. The nine maps cover both Dec 18 walks
+  and their merge, front house, kitchen pair and merge, and two power tests.
+  Each is one two-sided grey group with softened edges. Files range from
+  2.58 to 13.53 MB. No changes to capture or alignment.
+- **Tested** with simulated inputs for partial trunk arcs, separate sheets,
+  disconnected points, cached exports and invalid map lengths. The measured
+  map is the sole input for the surface. CAD profiles use the corrected
+  angular origin on rebuild. See docs/skp-export.md for the two workflows.
+- **Untested** in SketchUp Desktop, on-device and against surveyed distances.
+  The actual running watcher was left alone. The test sandbox denied loopback
+  binds in ten HTTP tests. One Docker integration test skipped.
+
+## Automatic exterior trunks (December 18, 2026)
+
+- **Tested offline** with the same four registered exterior maps. Walk 1
+  produced 9 closed trunk groups, Walk 2 produced 13, their merge produced
+  13 and front house produced 6. Counts describe each map independently.
+  OpenSkp readback verified per-group tags, two uses per edge, Euler
+  characteristic 2, finite triangles and 32 vertices per fitted ring.
+- **Tested** with synthetic partial arcs, a noisy wall, taper and lean,
+  sparse rings, a 2.8 m diameter trunk and cached LIO and merged exports.
+- **Untested** in SketchUp Desktop, in the running watcher or against a
+  field inventory. The patch changes Mac exports only.
+
+## Ground tag on exterior SKPs (December 18, 2026)
+
+- **Tested on the Mac in an isolated checkout.** The two registered walks
+  and their merge reopened in openSkp with 630, 590 and 749 ground triangles.
+  The exported triangles face up. The terrain covers both saved routes.
+  Every previously fitted ring and scan context triangle was preserved.
+  Each trunk reaches the surface. All three files are under 13 MB.
+- **Tested** on a simulated hill with missing returns, a stationary stop,
+  missing and malformed tracks, cache invalidation and a rotated merge.
+  The non-web Mac suite passed 189 tests with one Docker test skipped.
+- **Unverified** in SketchUp Desktop, against surveyed grades or in a live
+  watcher restart. The ground is interpolated and the preview uses the
+  same trajectories that helped fit the surface.

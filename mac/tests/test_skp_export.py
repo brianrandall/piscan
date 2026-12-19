@@ -265,13 +265,14 @@ def test_auto_export_registered_exports_lio_and_merged_sessions(tmp_path: Path) 
     first = auto_export_registered(root, project)
     assert first["failed"] == []
     assert {item["file"] for item in first["exported"]} == {
-        f"{lio.name}-site100.skp",
-        f"{merged.name}-site100.skp",
+        f"{lio.name}-ground.skp",
+        f"{merged.name}-ground.skp",
     }
     exports_dir = project / "exports"
     index = json.loads((exports_dir / "index.json").read_text(encoding="utf-8"))
     assert {item["session"] for item in index["exports"]} == {lio.name, merged.name}
 
+    assert all(e["stats"]["tree_count"] == 1 for e in index["exports"])
     again = auto_export_registered(root, project)
     assert again["exported"] == []
     assert {item["session"] for item in again["skipped"]} == {lio.name, merged.name}

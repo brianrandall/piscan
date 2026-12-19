@@ -1,9 +1,7 @@
 """Write a project's scan into a SketchUp ``.skp`` via openSkp.
 
-SketchUp has no point-cloud primitive, so the scan arrives as **merged quads**
-from :mod:`piscan.mesh` — a block model you can orbit, slice, snap to and trace
-over. It is explicitly not a reconstruction: surfaces sit within one voxel of
-the data, and the default voxel is coarse enough to keep the file openable.
+Registered maps use local surface reconstruction. The fitted CAD and
+occupancy-block exporters remain available as explicit alternatives.
 
 openSkp works in **inches**; the scan is metres. Everything crossing into
 ``openskp`` is multiplied by :data:`INCHES_PER_METRE`.
@@ -727,6 +725,164 @@ def registered_export_sessions(project_dir: str | os.PathLike[str]) -> list[Path
     return found
 
 
+SURFACE_REVISION = 3
+SURFACE_FACE_LIMIT = 71000
+SURFACE_BYTES = 15_000_000
+
+
+def is_registered(session: Path) -> bool:
+    frames = _read_metadata(session / "metadata.json").get("frames")
+    return isinstance(frames, dict) and frames.get("map_source") in REGISTERED_MAP_SOURCES
+
+
+def _surface_stamp(session: Path) -> tuple:
+    from .terrain import route_files
+    paths = [session / "metadata.json", session / "raw/frames.bin"]
+    if _exterior(session):
+        paths.extend(path for path, _ in route_files(session))
+    return tuple((str(p.relative_to(session.parent.parent)), st.st_mtime_ns, st.st_size)
+                 for p in paths for st in (p.stat(),))
+
+
+def _exterior(session):
+    scan_type = _read_metadata(session / "metadata.json").get("scan_type")
+    if not scan_type:
+        scan_type = _read_metadata(session.parent.parent / "project.json").get("scan_type")
+    return scan_type == "exterior"
+
+
+def _surface_name(session, label):
+    return label + ("-ground.skp" if _exterior(session) else "-surface.skp")
+
+
+def _surface_bytes(vertices, triangles, stems=(), terrain=None):
+    from .stems import add_stem
+    try:
+        from openskp import create
+    except ImportError as exc:
+        raise ExportError("scan surfaces require openskp on the Mac") from exc
+    builder = create()
+    material = builder.add_material("Scan", [195, 195, 195], 1.0)
+    # Reuse the same coordinates so openSkp welds shared edges. Both sides
+    # are visible on single-view scans. Keep new design geometry separate.
+    positions = [tuple(p) for p in (vertices * INCHES_PER_METRE).tolist()]
+    if terrain is not None:
+        ground_material = builder.add_material("Grade", [153, 153, 153], 1.0)
+    context = builder.add_layer("Scan context") if stems or terrain is not None else None
+    if terrain is not None:
+        ground_tag = builder.add_layer("Ground")
+    tags = [(f"Tree T{i:02d}", builder.add_layer(f"Tree T{i:02d}"))
+            for i in range(1, len(stems)+1)]
+    if len(triangles):
+        with builder.add_group("Measured scan surface", layer=context) as group:
+            for a, b, c in triangles.tolist():
+                group.add_face(
+                    [positions[a], positions[b], positions[c]],
+                    material=material, back_material=material,
+                    soft_edges=True, smooth_edges=True,
+                )
+    if terrain is not None:
+        ground_pts = [tuple(p) for p in (terrain.vertices * INCHES_PER_METRE).tolist()]
+        with builder.add_group("Ground", layer=ground_tag) as group:
+            for a, b, c in terrain.faces.tolist():
+                group.add_face(
+                    [ground_pts[a], ground_pts[b], ground_pts[c]],
+                    material=ground_material, back_material=ground_material,
+                    soft_edges=True, smooth_edges=True,
+                )
+    for (name, layer), stem in zip(tags, stems):
+        with builder.add_group(name, layer=layer) as group:
+            add_stem(group, stem, material, INCHES_PER_METRE)
+    return builder.to_bytes()
+
+
+def export_surface(session_dir, *, out_dir=None, name=None, force=False) -> SiteExportResult:
+    """Write a small, two-sided SKP with round tagged trunks on exterior maps."""
+    import time
+    from .scan_surface import reconstruct_surface
+
+    started = time.perf_counter()
+    session = Path(session_dir).expanduser().resolve()
+    if not is_registered(session):
+        raise ExportError(f"{session.name}: surface mode needs a registered LIO or merged map")
+    label = name or session.name
+    if Path(label).name != label:
+        raise ExportError("export name must be a single filename")
+    folder = (Path(out_dir).expanduser().resolve() if out_dir is not None
+              else session.parent.parent / layout.EXPORTS_SUBDIR)
+    target = folder / _surface_name(session, label)
+    stamp = _surface_stamp(session)
+    if not force and target.is_file():
+        index = _read_metadata(folder / "index.json")
+        entries = index.get("exports")
+        for item in entries if isinstance(entries, list) else ():
+            if not isinstance(item, dict) or item.get("file") != target.name:
+                continue
+            if (item.get("session") == session.name
+                    and item.get("surface_revision") == SURFACE_REVISION
+                    and item.get("source_stamp") == [list(row) for row in stamp]
+                    and item.get("bytes") == target.stat().st_size and item["bytes"] > 0):
+                return SiteExportResult(target, session.name, item["bytes"], 0.0,
+                                        {**item.get("stats", {}), "cached": True})
+
+    points = load_points(session)
+    expected = _read_metadata(session / "metadata.json").get("point_count")
+    if expected is not None and len(points) != expected:
+        raise ExportError("incomplete map: decoded point count differs from metadata")
+    from .stems import SIDES, context_faces, find_stems
+    stems = find_stems(points) if _exterior(session) else []
+    from .terrain import fit_terrain, meet_grade, read_routes
+    terrain = fit_terrain(points, read_routes(session), stems) if _exterior(session) else None
+    grounded = meet_grade(stems, terrain)
+    ground_faces = len(terrain.faces) if terrain is not None else 0
+    # Keep the context at its original resolution. Apply the overall byte
+    # limit after adding the lightweight terrain and trunk extensions.
+    tree_faces = sum((len(s)-1)*SIDES+2 for s in stems)
+    added = sum(len(b)-len(a) for a,b in zip(stems, grounded))*SIDES
+    budget = max(1000, SURFACE_FACE_LIMIT - tree_faces)
+    for _ in range(3):
+        vertices, faces, spacing = reconstruct_surface(points, max_faces=budget)
+        faces = context_faces(vertices, faces, stems, spacing)
+        payload = _surface_bytes(vertices, faces, grounded, terrain)
+        if len(payload) <= SURFACE_BYTES:
+            break
+        budget = int(len(faces) * SURFACE_BYTES / len(payload) * .94)
+    else:
+        raise ExportError("surface exceeds SKP size budget")
+    stats = {"mode": "surface", "points": len(points), "faces": len(faces)+tree_faces+added+ground_faces,
+             "ground_faces": ground_faces,
+             "ground_step_m": terrain.step if terrain else None,
+             "ground_samples": terrain.samples if terrain else 0,
+             "sensor_height_m": [round(h, 4) for h in terrain.offsets] if terrain else [],
+             "base_extensions_m": {f"Tree T{i:02d}": round(float(a[0,0]-b[0,0]), 5)
+                                   for i,(a,b) in enumerate(zip(stems,grounded),1) if len(b)>len(a)},
+             "tree_count": len(stems), "context_faces": len(faces),
+             "trunks": {f"Tree T{i:02d}": stem.round(5).tolist()
+                        for i, stem in enumerate(grounded, 1)},
+             "vertices": len(vertices), "spacing_m": round(float(spacing), 5)}
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".surface-", dir=folder)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if _surface_stamp(session) != stamp:
+            raise ExportError("source map changed during export, retry")
+        os.replace(tmp, target)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+    _record_export(folder, {
+        "session": session.name, "file": target.name, "mode": "surface",
+        "surface_revision": SURFACE_REVISION, "source_stamp": stamp,
+        "stats": stats, "faces": stats["faces"], "bytes": len(payload),
+        "created_utc": _datetime.datetime.now(_datetime.timezone.utc).isoformat(),
+        "units": "metres (written as inches)",
+    })
+    return SiteExportResult(target, session.name, len(payload), time.perf_counter()-started, stats)
+
+
 def auto_export_registered(
     data_root: str | os.PathLike[str],
     project_dir: str | os.PathLike[str],
@@ -738,93 +894,20 @@ def auto_export_registered(
 ) -> dict:
     """Export every LIO-registered and merged session in a project as SKP.
 
-    The watcher calls this for each project after auto-processing. Exterior
-    projects export the shared site-model geometry (ground/canopy/trunks/
-    structures) as ``<session>-site<grid>.skp``; interior projects export a
-    voxel block model as ``<session>-voxel<voxel>.skp``. Existing exports newer
-    than the session metadata are left untouched unless ``force`` is set.
+    Build one independently cached surface per map. Keep the original
+    signature for watcher clients. CAD grid and voxel settings do not apply.
     """
-
-    root = Path(data_root).expanduser().resolve()
     project = Path(project_dir).expanduser().resolve()
-    project_doc = _read_metadata(project / layout.PROJECT_FILE)
-    sessions = registered_export_sessions(project)
-    result = {
-        "project": project.name,
-        "exported": [],
-        "skipped": [],
-        "failed": [],
-    }
-    if not sessions:
-        return result
-
-    scan_type = project_doc.get("scan_type")
-    if not scan_type:
-        for session in sessions:
-            scan_type = _read_metadata(session / "metadata.json").get("scan_type")
-            if scan_type:
-                break
-    mode = "voxel" if scan_type == "interior" else "site"
-    exports_dir = project / layout.EXPORTS_SUBDIR
-    exports_dir.mkdir(parents=True, exist_ok=True)
-
-    for session in sessions:
-        if mode == "site":
-            target = exports_dir / f"{session.name}-site{int(round(grid * 100))}.skp"
+    result = {"project": project.name, "exported": [], "skipped": [], "failed": []}
+    for session in registered_export_sessions(project):
+        item = {"session": session.name, "file": _surface_name(session, session.name)}
+        try:
+            export = export_surface(session, force=force)
+        except Exception as exc:  # isolate damaged or insufficient maps
+            result["failed"].append({**item, "error": f"{type(exc).__name__}: {exc}"})
+            continue
+        if export.stats.get("cached"):
+            result["skipped"].append(item)
         else:
-            target = exports_dir / f"{session.name}-voxel{int(round(voxel * 100))}.skp"
-        metadata_path = session / "metadata.json"
-        try:
-            metadata_mtime = metadata_path.stat().st_mtime
-            target_mtime = target.stat().st_mtime if target.is_file() else None
-        except OSError:
-            metadata_mtime = 0.0
-            target_mtime = None
-        if not force and target_mtime is not None and target_mtime >= metadata_mtime:
-            result["skipped"].append({"session": session.name, "file": target.name})
-            continue
-
-        try:
-            if mode == "site":
-                from . import contracts
-                from .site_document import build_site_document
-
-                build = build_site_document(root, session, grid=grid)
-                errors = contracts.validate(
-                    "site_geometry", build.document, contracts_root
-                )
-                if errors:
-                    raise ExportError(
-                        "generated site geometry is invalid: " + "; ".join(errors[:4])
-                    )
-                export = export_site_build(
-                    build,
-                    project,
-                    session_name=session.name,
-                    out_dir=exports_dir,
-                )
-            else:
-                export = export_session(
-                    root,
-                    session,
-                    voxel=voxel,
-                    out_dir=exports_dir,
-                )
-        except Exception as exc:  # noqa: BLE001 - one bad scan must not stop the rest
-            result["failed"].append(
-                {
-                    "session": session.name,
-                    "file": target.name,
-                    "error": f"{type(exc).__name__}: {exc}",
-                }
-            )
-            continue
-        result["exported"].append(
-            {
-                "session": session.name,
-                "file": export.path.name,
-                "bytes": export.bytes,
-                "mode": mode,
-            }
-        )
+            result["exported"].append({**item, "bytes": export.bytes, "mode": "surface"})
     return result

@@ -313,7 +313,7 @@ def _cmd_site(args: argparse.Namespace) -> int:
 
 
 def _cmd_export(args: argparse.Namespace) -> int:
-    from . import layout
+    from .skp_export import export_surface, is_registered, registered_export_sessions
 
     root = args.data_root.expanduser().resolve()
     sessions: list[Path] = []
@@ -321,7 +321,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
     from . import layout
 
     if args.session is not None:
-        given = args.session.expanduser()
+        given = Path(args.session).expanduser()
         if not given.is_dir():
             from . import layout as layout_module
 
@@ -349,7 +349,11 @@ def _cmd_export(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 2
-        sessions = [s for s in layout.iter_sessions(root) if s.parent.parent == matches[0]]
+        maps = registered_export_sessions(matches[0])
+        if args.mode == "surface" or (args.mode == "auto" and maps):
+            sessions = maps
+        else:
+            sessions = [s for s in layout.iter_sessions(root) if s.parent.parent == matches[0]]
     else:
         print("ERROR choose --session or --project", file=sys.stderr)
         return 2
@@ -357,6 +361,10 @@ def _cmd_export(args: argparse.Namespace) -> int:
     if not sessions:
         print("ERROR nothing to export", file=sys.stderr)
         return 1
+
+    if len(sessions) > 1 and args.name:
+        print("ERROR --name requires a single session", file=sys.stderr)
+        return 2
 
     results = []
     failures = 0
@@ -382,9 +390,14 @@ def _cmd_export(args: argparse.Namespace) -> int:
 
     for session in sessions:
         wanted = args.mode
+        if wanted == "auto" and is_registered(session):
+            wanted = "surface"
         if wanted == "auto":
             wanted = "voxel" if (project_type(session) or session_type(session)) == "interior" else "site"
         try:
+            if wanted == "surface":
+                results.append(export_surface(session, out_dir=args.out, name=args.name, force=True))
+                continue
             if wanted == "site":
                 trunk_regions = []
                 for value in args.trunk or []:
@@ -474,7 +487,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
     else:
         for result in results:
             entry = describe(result)
-            if entry["mode"] == "voxel":
+            if entry["mode"] in ("surface", "voxel"):
                 print(
                     f"EXPORTED {result.path}  faces={entry['faces']:,} "
                     f"points={entry['points']:,} {result.bytes / 1e6:.1f} MB "
@@ -1033,7 +1046,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     export = subparsers.add_parser(
         "export",
-        help="write a scan as a SketchUp .skp block model (openSkp)",
+        help="write registered scan surfaces or fitted/voxel models via openSkp",
     )
     export.add_argument("--data-root", type=Path, required=True)
     target = export.add_mutually_exclusive_group(required=True)
@@ -1041,9 +1054,9 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--project", help="project folder name (or part of one)")
     export.add_argument(
         "--mode",
-        choices=("auto", "site", "voxel"),
+        choices=("auto", "surface", "site", "voxel"),
         default="auto",
-        help="auto follows the project's exterior/interior type",
+        help="auto uses surfaces for registered maps, otherwise site or voxel",
     )
     export.add_argument(
         "--grid",
