@@ -389,6 +389,9 @@ LiDAR capture, SLAM or hardware validation for these.
   panned/walked multi-view capture, canopy smoothing, structure-plane
   outlier filtering and field tape check; real bare-trunk validation open.
 
+- [x] Merged map is the default fitted-site source (`site.json`, 2D plan,
+  `site.glb`, linked site SKP); auto-refit preserves existing `fitting`
+  parameters and skips when current. Old legacy site SKPs remain on disk.
 - [x] Automatic SKP exports per project for every `point-lio-registered` and
   `merged-registered` session (`auto_export_registered`, watcher listener),
   skipping unchanged files, recording `exports/index.json`; walk project has

@@ -831,7 +831,12 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     if result.catalog_error:
         print(f"ERROR catalog: {result.catalog_error}")
     for built in result.site_builds:
-        if built.get("status") == "built" and built.get("map_only"):
+        if built.get("status") == "built" and built.get("refit_from_merged"):
+            print(
+                f"SITE REFIT  {built['project']}  session={built.get('session')}  "
+                f"trees={built.get('trees')}  ground_faces={built.get('ground_faces')}"
+            )
+        elif built.get("status") == "built" and built.get("map_only"):
             print(
                 f"MAP REGISTERED  {built['project']}  source={built.get('source_session')}  "
                 f"map_session={built.get('session')}"
@@ -897,7 +902,12 @@ def _watch_reporter(*, as_json: bool):
             details.append(f"catalog error: {event['catalog_error']}")
         for built in event.get("site_builds", []):
             merged = built.get("merged") if isinstance(built.get("merged"), dict) else {}
-            if (
+            if built.get("status") == "built" and built.get("refit_from_merged"):
+                details.append(
+                    f"site refit from merged {built.get('project')} "
+                    f"({built.get('session')})"
+                )
+            elif (
                 built.get("status") == "built"
                 and built.get("map_only")
                 and merged.get("status") in ("merged", "partial")

@@ -798,3 +798,26 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
   cache invalidation, missing observations, motion gaps and fixture poses.
 - **Untested** in the running Mac service, on iPad or against survey control.
   No live listener was started. See docs/3d-model.md for layer semantics.
+
+## Merged map drives fitted site/plan/GLB (2026-12-19)
+
+- [x] **Tested:** `select_site_session` now prefers the generated
+  `merged-registered` map when a project has one (explicit `--session` /
+  request still overrides). `auto_build_site` automatically refits an
+  existing exterior `site.json` from the merged map when its source is stale
+  or not the merged session, preserving the existing `fitting` parameters
+  (trunks/eccentricity/height/base radius/trim/platform/canopy/planes/grid/
+  ground method/canopy min). Site 2D plan, `site.glb`, and the site's linked
+  `exports.skp` now rebuild from the same merged fit; single-scan projects
+  keep the old skip-if-exists behaviour and old `-site100.skp` files remain
+  untouched on disk.
+- [x] **Real walking project refit:** `site.json` sessions now
+  `merged_scans--7486463c` (646,780 trimmed points), 10 trees, 6 structure
+  planes, 722 ground faces (52.9% interpolated, z −4.20..0.40), 343 canopy
+  faces (max z 19.37), `site.glb` 143 KB, `exports.skp` →
+  `merged_scans--7486463c-ground.skp`; second auto poll is a cheap
+  `site_exists` skip. Mac web restarted; `/site` plan endpoint and site
+  summary report the merged source.
+- [x] Added/updated tests for merged source selection, auto-refit from merged
+  (including preserving custom fitting params and skip-on-up-to-date), CLI
+  site-refit logging and UI source label; full Mac suite passes (207 tests).

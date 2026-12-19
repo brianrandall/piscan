@@ -97,6 +97,28 @@ def project_sessions(project_dir: str | os.PathLike[str]) -> list[Path]:
     )
 
 
+MERGED_MAP_SOURCE = "merged-registered"
+
+
+def merged_site_session(project_dir: str | os.PathLike[str]) -> Path | None:
+    """Return the project's generated merged registered map, when one exists."""
+
+    project = Path(project_dir)
+    candidates = []
+    for session in project_sessions(project):
+        metadata = _metadata(session)
+        frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+        if (
+            frames.get("map_source") == MERGED_MAP_SOURCE
+            and metadata.get("status") in (None, "complete")
+            and (session / "raw" / "frames.bin").is_file()
+        ):
+            candidates.append((str(metadata.get("created_utc") or ""), session.name, session))
+    if not candidates:
+        return None
+    return max(candidates)[2]
+
+
 def select_site_session(
     project_dir: str | os.PathLike[str],
     *,
@@ -104,11 +126,10 @@ def select_site_session(
 ) -> Path:
     """Pick the session a project site fit should use, deterministically.
 
-    Order: an explicitly requested folder, the session already recorded in
-    ``site.json`` (so refits keep the same source), the project's anchor
-    session, then the largest raw payload. The anchor-first rule means a
-    project created from a first scan stays anchored there when extra sessions
-    are added later.
+    Order: an explicitly requested folder, the generated multi-scan merged
+    registered map (when present), the session already recorded in
+    ``site.json`` (so single-scan refits keep the same source), the project's
+    anchor session, then the largest raw payload.
     """
 
     project = Path(project_dir)
@@ -126,6 +147,10 @@ def select_site_session(
             if metadata.get("session_id") == needle:
                 return session
         raise SiteError(f"session not found in project: {requested}")
+
+    merged = merged_site_session(project)
+    if merged is not None:
+        return merged
 
     existing = _read_json(project / SITE_FILE)
     if isinstance(existing, dict):
@@ -157,6 +182,136 @@ def select_site_session(
         return 0
 
     return max(sessions, key=lambda session: (raw_bytes(session), session.name))
+
+
+def _number_or(value, default, *, minimum=None, maximum=None, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return default
+    if integer:
+        if int(value) != value:
+            return default
+        value = int(value)
+    else:
+        value = float(value)
+    if minimum is not None and value < minimum:
+        return default
+    if maximum is not None and value > maximum:
+        return default
+    return value
+
+
+def _site_fitting_params(document: dict | None) -> dict:
+    """Read build_site_document kwargs from an existing site.json, safely."""
+
+    doc = document if isinstance(document, dict) else {}
+    fitting = doc.get("fitting") if isinstance(doc.get("fitting"), dict) else {}
+    ground = doc.get("ground") if isinstance(doc.get("ground"), dict) else {}
+    ground_method = fitting.get("ground_method")
+    platform = fitting.get("platform_height_m")
+    include_canopy = fitting.get("include_canopy")
+    include_planes = fitting.get("include_planes")
+    return {
+        "grid": _number_or(ground.get("grid_m"), 1.0, minimum=1e-6, maximum=20.0),
+        "canopy_min": _number_or(
+            fitting.get("canopy_min_m"), 1.0, minimum=1e-6, maximum=50.0
+        ),
+        "platform_height": (
+            None
+            if platform is None
+            else _number_or(platform, None, minimum=0.0, maximum=200.0)
+        ),
+        "include_canopy": include_canopy if isinstance(include_canopy, bool) else True,
+        "include_planes": include_planes if isinstance(include_planes, bool) else True,
+        "ground_method": ground_method if ground_method in ("csf", "lowest") else "csf",
+        "auto_trunks": True,
+        "max_trunks": _number_or(
+            fitting.get("max_trunks"), 60, minimum=1, maximum=500, integer=True
+        ),
+        "max_eccentricity": _number_or(
+            fitting.get("max_eccentricity"), 2.0, minimum=1e-6, maximum=50.0
+        ),
+        "max_height": _number_or(
+            fitting.get("max_height_m"), 30.0, minimum=1e-6, maximum=200.0
+        ),
+        "max_base_radius": _number_or(
+            fitting.get("max_base_radius_m"), 2.0, minimum=1e-6, maximum=50.0
+        ),
+        "trim": _number_or(fitting.get("trim"), 0.999, minimum=1e-6, maximum=1.0),
+    }
+
+
+def _site_refit_from_merged(
+    project: Path,
+    *,
+    contracts_root: str | os.PathLike[str] | None,
+    build_kwargs: dict,
+) -> dict | None:
+    """Auto-refit an exterior site from the merged map, preserving fitting."""
+
+    merged = merged_site_session(project)
+    if merged is None:
+        return None
+    project_doc = _read_json(project / layout.PROJECT_FILE) or {}
+    existing = _read_json(project / SITE_FILE)
+    merged_meta = _metadata(merged)
+    scan_type = (
+        project_doc.get("scan_type")
+        or merged_meta.get("scan_type")
+        or (existing.get("scan_type") if isinstance(existing, dict) else None)
+    )
+    if scan_type != "exterior":
+        return None
+    try:
+        metadata_mtime = (merged / "metadata.json").stat().st_mtime_ns
+        site_mtime = (project / SITE_FILE).stat().st_mtime_ns
+    except OSError:
+        return None
+    site_rows = existing.get("sessions") if isinstance(existing, dict) else None
+    first_row = site_rows[0] if isinstance(site_rows, list) and site_rows else None
+    source_current = (
+        isinstance(first_row, dict)
+        and first_row.get("folder") == merged.name
+        and (project / MESH_FILE).is_file()
+        and site_mtime >= metadata_mtime
+    )
+    if source_current:
+        return None
+    params = _site_fitting_params(existing)
+    params.update(build_kwargs)
+    from . import contracts
+
+    try:
+        build = build_site_document(project.parent.parent, merged, **params)
+        errors = contracts.validate("site_geometry", build.document, contracts_root)
+        if errors:
+            raise SiteError(
+                "generated site.json is invalid: " + "; ".join(errors[:4])
+            )
+        paths = write_site_outputs(build, project, session_name=merged.name)
+    except Exception as exc:  # noqa: BLE001 - keep previous site, report failure
+        return {
+            "status": "failed",
+            "project": project.name,
+            "session": merged.name,
+            "refit_from_merged": True,
+            "error": str(exc),
+        }
+    document = build.document
+    outcome = {
+        "status": "built",
+        "project": project.name,
+        "session": merged.name,
+        "refit_from_merged": True,
+        "trees": len(document.get("trees", [])),
+        "structures": len(document.get("structures", [])),
+        "ground_faces": document.get("ground", {}).get("faces", 0),
+        "canopy_faces": document.get("canopy", {}).get("faces", 0),
+        "glb": bool(paths.get("glb")),
+        "skp": paths["skp"].name if paths.get("skp") else None,
+    }
+    if paths.get("skp_error"):
+        outcome["skp_error"] = paths["skp_error"]
+    return outcome
 
 
 def _is_sensor_frame_live_session(session: Path) -> bool:
@@ -325,13 +480,13 @@ def auto_build_site(
     contracts_root: str | os.PathLike[str] | None = None,
     **build_kwargs,
 ) -> dict:
-    """Auto-register live scans, keep the merged map current, build missing sites.
+    """Auto-register live scans, merge maps and keep the exterior site current.
 
-    Automatic processing never overwrites an existing site model (including
-    user-tuned fitting settings), but it does register newly imported live
-    scans even when a site already exists, and regenerates the derived
-    multi-scan merged session when two or more registered maps exist.
-    Returns a small status dictionary rather than raising for expected skips.
+    New live scans are registered even when a site already exists, the derived
+    multi-scan merged session is regenerated, and an exterior site fit is
+    rebuilt from the merged map when one exists. Automatic merged refits reuse
+    the existing ``site.json`` fitting parameters; single-scan sites keep the
+    previous skip-if-exists behaviour. Returns a small status dict.
     """
 
     project = Path(project_dir)
@@ -392,22 +547,46 @@ def auto_build_site(
         return outcome
 
     if site_exists:
+        map_outcome = None
         if registration_outcomes:
             built_maps = [item for item in registration_outcomes if item.get("status") == "built"]
             failures = [item for item in registration_outcomes if item.get("status") == "failed"]
             if built_maps:
-                outcome = dict(built_maps[-1])
-                outcome.update({"status": "built", "map_only": True, "maps": registration_outcomes})
+                map_outcome = dict(built_maps[-1])
+                map_outcome.update(
+                    {"status": "built", "map_only": True, "maps": registration_outcomes}
+                )
                 if failures:
-                    outcome["failed_maps"] = failures
-                    outcome["warning"] = (
+                    map_outcome["failed_maps"] = failures
+                    map_outcome["warning"] = (
                         f"{len(failures)} scan(s) failed Point-LIO registration; "
                         "see the Mac watcher log"
                     )
             else:
-                outcome = dict(failures[-1])
+                map_outcome = dict(failures[-1])
+                map_outcome["maps"] = registration_outcomes
+
+        refit = _site_refit_from_merged(
+            project, contracts_root=contracts_root, build_kwargs=build_kwargs
+        )
+        if refit is not None:
+            if refit.get("status") == "failed":
+                outcome = dict(refit)
+                if registration_outcomes:
+                    outcome["maps"] = registration_outcomes
+                return merged_payload(outcome)
+            outcome = dict(refit)
+            outcome["map_only"] = False
+            if map_outcome is not None:
                 outcome["maps"] = registration_outcomes
+                outcome["map"] = map_outcome.get("status") == "built"
+                if map_outcome.get("failed_maps"):
+                    outcome["failed_maps"] = map_outcome["failed_maps"]
+                    outcome["warning"] = map_outcome.get("warning")
             return merged_payload(outcome)
+
+        if map_outcome is not None:
+            return merged_payload(map_outcome)
         if merge_outcome.get("status") in ("merged", "partial"):
             return merged_payload(
                 {

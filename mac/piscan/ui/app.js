@@ -1012,6 +1012,12 @@ function renderSite(project) {
     document.createTextNode("Source: "),
     h("span", "code-path", `${project.folder}/site.json`),
   );
+  if (site.source_session) {
+    note.append(
+      document.createTextNode(" · fitted from "),
+      h("span", "code-path", site.source_session),
+    );
+  }
   body.append(note);
 }
 

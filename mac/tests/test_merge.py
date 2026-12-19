@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from piscan import contracts, manifest
+from piscan.site_document import select_site_session
 from piscan.merge import (
     MERGED_MAP_SOURCE,
     MERGED_NAME,
@@ -180,16 +181,66 @@ def test_auto_merge_creates_merged_session_and_is_idempotent(tmp_path: Path) -> 
     assert again["reason"] == "up_to_date"
 
 
-def test_auto_build_site_with_existing_site_generates_merge(tmp_path: Path) -> None:
-    project, _first, _second = _project(tmp_path)
+def test_auto_build_site_with_existing_site_refits_from_merge(tmp_path: Path) -> None:
+    project, first, _second = _project(tmp_path)
     (project / "site.json").write_text(json.dumps({"sessions": []}), encoding="utf-8")
     outcome = auto_build_site(project)
     assert outcome["status"] == "built", outcome
-    assert outcome["map_only"] is True
+    assert outcome["refit_from_merged"] is True
+    assert outcome["map_only"] is False
     assert outcome["merged"]["status"] == "merged"
     assert outcome["merged"]["placed_count"] == 2
-    assert (project / "scans" / outcome["session"] / "metadata.json").is_file()
-    # Existing site.json is never overwritten by automatic processing.
-    assert json.loads((project / "site.json").read_text(encoding="utf-8")) == {"sessions": []}
+    merged_folder = outcome["session"]
+    assert merged_folder.startswith("merged_scans--")
+    assert (project / "scans" / merged_folder / "metadata.json").is_file()
+    document = json.loads((project / "site.json").read_text(encoding="utf-8"))
+    assert contracts.validate("site_geometry", document) == []
+    assert document["sessions"][0]["folder"] == merged_folder
+    assert (project / "site.glb").is_file()
+    assert (project / "exports" / document["exports"]["skp"]).is_file()
+    # The merged map is also the default explicit site-fit source.
+    assert select_site_session(project).name == merged_folder
+    assert select_site_session(project, requested=first.name).name == first.name
     again = auto_build_site(project)
     assert again == {"status": "skipped", "reason": "site_exists", "project": project.name}
+
+
+def test_merged_refit_preserves_existing_fitting_params(tmp_path: Path) -> None:
+    project, _first, _second = _project(tmp_path)
+    assert auto_merge_project(project)["status"] == "merged"
+    fitting = {
+        "max_trunks": 2,
+        "max_eccentricity": 1.5,
+        "max_height_m": 12.0,
+        "max_base_radius_m": 0.75,
+        "trim": 0.995,
+        "platform_height_m": None,
+        "include_canopy": False,
+        "include_planes": False,
+        "ground_method": "lowest",
+        "canopy_min_m": 2.0,
+    }
+    (project / "site.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "scan_type": "exterior",
+                "sessions": [{"folder": "old-session--00000000", "session_id": "00000000-0000-4000-8000-000000000000"}],
+                "ground": {"grid_m": 0.75},
+                "fitting": fitting,
+            }
+        ),
+        encoding="utf-8",
+    )
+    outcome = auto_build_site(project)
+    assert outcome["status"] == "built", outcome
+    assert outcome["refit_from_merged"] is True
+    document = json.loads((project / "site.json").read_text(encoding="utf-8"))
+    assert contracts.validate("site_geometry", document) == []
+    assert document["fitting"] == fitting
+    assert document["ground"]["grid_m"] == 0.75
+    assert document["ground"]["method"] == "lowest"
+    assert document["canopy"]["included"] is False
+    assert document["canopy"]["faces"] == 0
+    assert document["structures"] == []
+    assert len(document["trees"]) <= 2

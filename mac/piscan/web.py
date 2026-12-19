@@ -275,8 +275,12 @@ def _site_summary(project_dir: Path) -> dict | None:
             }
         )
     glb = (project_dir / "site.glb").is_file()
+    sessions = document.get("sessions") if isinstance(document.get("sessions"), list) else []
+    first_session = sessions[0] if sessions and isinstance(sessions[0], dict) else {}
     return {
         "file": "site.json",
+        "source_session": first_session.get("folder"),
+        "source_session_id": first_session.get("session_id"),
         "schema_version": document.get("schema_version"),
         "scan_type": document.get("scan_type"),
         "site_name": document.get("site_name"),
