@@ -74,6 +74,8 @@ RSYNC_ARGS=(
   --exclude 'venv/'
   --exclude 'app/'
   --exclude 'PDF_instructions/'
+  --exclude '/skpExportPatch/'
+  --exclude '/3DmodelPatch/'
   --exclude '*.log'
 )
 
