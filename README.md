@@ -236,6 +236,37 @@ piScan/
 
 ---
 
+## One-command installer
+
+From a checkout on the Mac, run the interactive global installer:
+
+```bash
+./install.sh            # configure/install Mac + Pi
+./install.sh --dry-run  # show the plan without changing anything
+./install.sh --run-tests # also run both test suites at the end
+```
+
+It prompts for:
+
+- **Pi SSH connection** (host/IP, user, port, optional identity file, and a
+  local SSH host alias such as `piscan`);
+- **where files should be installed on the Pi** (source/docs checkout);
+- **where Pi scan data should live**;
+- **where piScan files should be installed on the Mac** — the Mac `app/`
+  data root is created inside that path;
+- the Pi and Mac virtualenv paths (defaults: `~/.venvs/piscan` and
+  `~/.venvs/piscan-mac`).
+
+It then copies the checkout to the chosen paths, creates/updates both
+virtualenvs, installs the Python packages, creates a Pi config if missing
+(or preserves/updates the existing one), installs the Pi capture/studio/power
+systemd services and touchscreen kiosk, and installs the Mac watcher and
+publish LaunchAgents for the selected paths and SSH alias. It does not delete
+scan data or change SSH/Tailscale/RustDesk service settings; it only adds the
+chosen SSH alias to `~/.ssh/config` if it is not already configured.
+
+---
+
 ## Quick start
 
 ### On the Pi

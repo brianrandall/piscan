@@ -5,11 +5,11 @@ Wants=piscan-pi.service
 
 [Service]
 Type=simple
-User=brain
-Group=brain
-WorkingDirectory=/home/brain/Documents/piScan
+User=@USER@
+Group=@GROUP@
+WorkingDirectory=@REPO@
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/home/brain/.venvs/piscan/bin/python3 -u /home/brain/Documents/piScan/pi/scripts/power_monitor.py --out-dir /home/brain/piscan-power --interval 1
+ExecStart=@VENV@/bin/python3 -u @REPO@/pi/scripts/power_monitor.py --out-dir @POWER_DIR@ --interval 1
 Restart=always
 RestartSec=2
 NoNewPrivileges=yes
@@ -17,7 +17,7 @@ ProtectSystem=full
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectControlGroups=yes
-ReadWritePaths=/home/brain/piscan-power
+ReadWritePaths=@POWER_DIR@
 
 [Install]
 WantedBy=multi-user.target

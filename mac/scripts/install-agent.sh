@@ -31,7 +31,9 @@ LABEL="com.piscan.watch"
 MODE="install"
 PRECHECK=1
 
-DATA_ROOT="${PISCAN_DATA_ROOT:-$HOME/Dropbox/PROJECTS/piScan/app}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+DATA_ROOT="${PISCAN_DATA_ROOT:-$REPO_ROOT/app}"
 HOST="${PISCAN_PI_HOST:-piscan}"
 REMOTE_ROOT="${PISCAN_REMOTE_ROOT:-}"
 REMOTE_SCRIPT="${PISCAN_REMOTE_SCRIPT:-~/Documents/piScan/pi/scripts/list-completed.py}"
@@ -65,8 +67,6 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 TEMPLATE="${REPO_ROOT}/mac/launchd/${LABEL}.plist.in"
 PISCAN="${VENV}/bin/piscan"
 USER_ID="$(id -u)"

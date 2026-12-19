@@ -8,6 +8,13 @@ DATA_ROOT="${PISCAN_DATA_ROOT:-$ROOT/app}"
 REMOTE="${PISCAN_PI_HOST:-piscan}"
 REMOTE_DIR="${PISCAN_STUDIO_REMOTE_DIR:-/home/brain/piscan-studio-data}"
 RSYNC="${RSYNC_BIN:-/opt/homebrew/bin/rsync}"
+if [ ! -x "$RSYNC" ]; then
+  RSYNC="$(command -v rsync || true)"
+fi
+if [ -z "$RSYNC" ] || [ ! -x "$RSYNC" ]; then
+  echo "ERROR: rsync not found" >&2
+  exit 1
+fi
 SSH="${SSH_BIN:-ssh}"
 
 "$SSH" -o BatchMode=yes -o ConnectTimeout=8 "$REMOTE" "mkdir -p '$REMOTE_DIR/projects'"

@@ -26,13 +26,13 @@
     <key>PATH</key>
     <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>PISCAN_DATA_ROOT</key>
-    <string>@ROOT@/app</string>
+    <string>@DATA_ROOT@</string>
     <key>PISCAN_PI_HOST</key>
-    <string>piscan</string>
+    <string>@HOST@</string>
     <key>PISCAN_STUDIO_REMOTE_DIR</key>
-    <string>/home/brain/piscan-studio-data</string>
+    <string>@REMOTE_DIR@</string>
     <key>PISCAN_PUBLISH_INTERVAL</key>
-    <string>10</string>
+    <string>@INTERVAL@</string>
   </dict>
   <key>StandardOutPath</key>
   <string>@HOME@/Library/Logs/piScan/publish.log</string>
