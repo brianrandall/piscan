@@ -771,6 +771,7 @@ def _pull_payload(result) -> dict:
         ],
         "catalog_error": result.catalog_error,
         "site_builds": result.site_builds,
+        "skp_exports": result.skp_exports,
     }
 
 
@@ -832,6 +833,17 @@ def _cmd_pull(args: argparse.Namespace) -> int:
                 f"WARN auto-processing failed for {built.get('project')}: "
                 f"{built.get('error')}"
             )
+    for batch in result.skp_exports:
+        for item in batch.get("exported", []):
+            print(
+                f"SKP EXPORTED  {batch.get('project')}  {item.get('file')}  "
+                f"mode={item.get('mode')}  bytes={item.get('bytes')}"
+            )
+        for item in batch.get("failed", []):
+            print(
+                f"WARN SKP export failed for {batch.get('project')} "
+                f"{item.get('session')}: {item.get('error')}"
+            )
 
     if result.present:
         print(f"UNCHANGED {len(result.present)} session(s) already on the Mac")
@@ -891,6 +903,15 @@ def _watch_reporter(*, as_json: bool):
                 details.append(f"{len(built['failed_maps'])} scan(s) failed registration")
             if merged.get("status") == "failed" or built.get("merge_warning"):
                 details.append(f"merge failed {built.get('project')}")
+        for batch in event.get("skp_exports", []):
+            for item in batch.get("exported", []):
+                details.append(
+                    f"skp exported {batch.get('project')}/{item.get('file')}"
+                )
+            for item in batch.get("failed", []):
+                details.append(
+                    f"skp failed {batch.get('project')}/{item.get('session')}: {item.get('error')}"
+                )
         if not event["imported"] and not event["would_import"]:
             details.append("nothing new")
         print(f"{clock}  ok           {'  '.join(details)}", flush=True)

@@ -389,6 +389,10 @@ LiDAR capture, SLAM or hardware validation for these.
   panned/walked multi-view capture, canopy smoothing, structure-plane
   outlier filtering and field tape check; real bare-trunk validation open.
 
+- [x] Automatic SKP exports per project for every `point-lio-registered` and
+  `merged-registered` session (`auto_export_registered`, watcher listener),
+  skipping unchanged files, recording `exports/index.json`; walk project has
+  three SKPs (two LIO + merged).
 - [x] Auto-generated **Merged scans** derived session for projects with 2+
   Point-LIO registered maps (`mac/piscan/merge.py`): FFT/3D map registration,
   overlap quality report, auto-refresh after new registrations/watcher polls,

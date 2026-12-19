@@ -50,6 +50,7 @@ class PullResult:
     catalog: list[CatalogResult] = field(default_factory=list)
     catalog_error: str | None = None
     site_builds: list[dict] = field(default_factory=list)
+    skp_exports: list[dict] = field(default_factory=list)
     dry_run: bool = False
 
     @property
@@ -330,6 +331,7 @@ def pull_completed(
     if not dry_run and catalog and result.catalog_error is None:
         from . import layout
         from .site_document import auto_build_site
+        from .skp_export import auto_export_registered
 
         for project_dir in sorted(
             layout.iter_project_dirs(root), key=lambda item: item.name
@@ -339,6 +341,11 @@ def pull_completed(
             )
             if outcome.get("status") in ("built", "failed"):
                 result.site_builds.append(outcome)
+            export_batch = auto_export_registered(
+                root, project_dir, contracts_root=contracts_root
+            )
+            if export_batch.get("exported") or export_batch.get("failed"):
+                result.skp_exports.append(export_batch)
 
     return result
 
@@ -382,6 +389,7 @@ def watch_completed(
                     "errors": result.errors,
                     "catalog_error": result.catalog_error,
                     "site_builds": result.site_builds,
+                    "skp_exports": result.skp_exports,
                 }
             )
             delay = interval

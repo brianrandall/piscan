@@ -690,3 +690,141 @@ def _record_export(target_dir: Path, entry: dict) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+# ---------------------------------------------------------------------------
+# automatic SKP exports for derived registered maps (Point-LIO + merged)
+# ---------------------------------------------------------------------------
+
+REGISTERED_MAP_SOURCES = ("point-lio-registered", "merged-registered")
+
+
+def _read_metadata(path: Path) -> dict:
+    try:
+        document = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return {}
+    return document if isinstance(document, dict) else {}
+
+
+def registered_export_sessions(project_dir: str | os.PathLike[str]) -> list[Path]:
+    """Return a project's LIO registered and merged sessions, sorted by folder."""
+
+    project = Path(project_dir).expanduser().resolve()
+    scans = project / layout.SCANS_SUBDIR
+    if not scans.is_dir():
+        return []
+    found: list[Path] = []
+    for directory in sorted(scans.iterdir(), key=lambda item: item.name):
+        if not directory.is_dir() or directory.name.startswith("."):
+            continue
+        metadata = _read_metadata(directory / "metadata.json")
+        frames = metadata.get("frames") if isinstance(metadata.get("frames"), dict) else {}
+        if frames.get("map_source") in REGISTERED_MAP_SOURCES and (
+            directory / "raw" / "frames.bin"
+        ).is_file():
+            found.append(directory)
+    return found
+
+
+def auto_export_registered(
+    data_root: str | os.PathLike[str],
+    project_dir: str | os.PathLike[str],
+    *,
+    force: bool = False,
+    grid: float = 1.0,
+    voxel: float = DEFAULT_VOXEL,
+    contracts_root: str | os.PathLike[str] | None = None,
+) -> dict:
+    """Export every LIO-registered and merged session in a project as SKP.
+
+    The watcher calls this for each project after auto-processing. Exterior
+    projects export the shared site-model geometry (ground/canopy/trunks/
+    structures) as ``<session>-site<grid>.skp``; interior projects export a
+    voxel block model as ``<session>-voxel<voxel>.skp``. Existing exports newer
+    than the session metadata are left untouched unless ``force`` is set.
+    """
+
+    root = Path(data_root).expanduser().resolve()
+    project = Path(project_dir).expanduser().resolve()
+    project_doc = _read_metadata(project / layout.PROJECT_FILE)
+    sessions = registered_export_sessions(project)
+    result = {
+        "project": project.name,
+        "exported": [],
+        "skipped": [],
+        "failed": [],
+    }
+    if not sessions:
+        return result
+
+    scan_type = project_doc.get("scan_type")
+    if not scan_type:
+        for session in sessions:
+            scan_type = _read_metadata(session / "metadata.json").get("scan_type")
+            if scan_type:
+                break
+    mode = "voxel" if scan_type == "interior" else "site"
+    exports_dir = project / layout.EXPORTS_SUBDIR
+    exports_dir.mkdir(parents=True, exist_ok=True)
+
+    for session in sessions:
+        if mode == "site":
+            target = exports_dir / f"{session.name}-site{int(round(grid * 100))}.skp"
+        else:
+            target = exports_dir / f"{session.name}-voxel{int(round(voxel * 100))}.skp"
+        metadata_path = session / "metadata.json"
+        try:
+            metadata_mtime = metadata_path.stat().st_mtime
+            target_mtime = target.stat().st_mtime if target.is_file() else None
+        except OSError:
+            metadata_mtime = 0.0
+            target_mtime = None
+        if not force and target_mtime is not None and target_mtime >= metadata_mtime:
+            result["skipped"].append({"session": session.name, "file": target.name})
+            continue
+
+        try:
+            if mode == "site":
+                from . import contracts
+                from .site_document import build_site_document
+
+                build = build_site_document(root, session, grid=grid)
+                errors = contracts.validate(
+                    "site_geometry", build.document, contracts_root
+                )
+                if errors:
+                    raise ExportError(
+                        "generated site geometry is invalid: " + "; ".join(errors[:4])
+                    )
+                export = export_site_build(
+                    build,
+                    project,
+                    session_name=session.name,
+                    out_dir=exports_dir,
+                )
+            else:
+                export = export_session(
+                    root,
+                    session,
+                    voxel=voxel,
+                    out_dir=exports_dir,
+                )
+        except Exception as exc:  # noqa: BLE001 - one bad scan must not stop the rest
+            result["failed"].append(
+                {
+                    "session": session.name,
+                    "file": target.name,
+                    "error": f"{type(exc).__name__}: {exc}",
+                }
+            )
+            continue
+        result["exported"].append(
+            {
+                "session": session.name,
+                "file": export.path.name,
+                "bytes": export.bytes,
+                "mode": mode,
+            }
+        )
+    return result

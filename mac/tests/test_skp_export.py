@@ -198,3 +198,80 @@ def test_site_export_writes_structures(tmp_path: Path) -> None:
     assert result.stats["structures"] >= 1
     scene = pyproject_skp.SkpFile(str(result.path)).build_scene()
     assert "Structures" in scene.layer_hidden
+
+
+def test_auto_export_registered_exports_lio_and_merged_sessions(tmp_path: Path) -> None:
+    import hashlib
+    import math
+
+    from piscan import manifest
+    from piscan.skp_export import auto_export_registered
+
+    rng = np.random.default_rng(12)
+    ground = np.column_stack(
+        [
+            rng.uniform(-5, 5, 2400),
+            rng.uniform(-5, 5, 2400),
+            rng.normal(0, 0.01, 2400),
+        ]
+    )
+    trunk_rows = []
+    for z in np.arange(0.2, 2.5, 0.1):
+        for angle in np.linspace(0, 2 * math.pi, 16, endpoint=False):
+            trunk_rows.append((0.2 * math.cos(angle), 0.2 * math.sin(angle), float(z)))
+    points = np.vstack([ground, np.asarray(trunk_rows)])
+
+    root = tmp_path / "data"
+    project = root / "projects" / "walk_demo--11223344"
+    (project / "scans").mkdir(parents=True)
+    (project / "project.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "site_id": "11223344-2222-4222-8222-222222222222",
+                "site_name": "Walk demo",
+                "scan_type": "exterior",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    def add_registered(name: str, map_source: str):
+        session = make_map_session(project, points, name=name)
+        meta_path = session.path / "metadata.json"
+        metadata = json.loads(meta_path.read_text(encoding="utf-8"))
+        metadata["frames"]["map_source"] = map_source
+        text = json.dumps(metadata, indent=2) + "\n"
+        meta_path.write_text(text, encoding="utf-8")
+        raw_sha = next(
+            item["sha256"]
+            for item in metadata["raw_files"]
+            if item["path"] == "raw/frames.bin"
+        )
+        (session.path / "manifest.sha256").write_text(
+            manifest.render(
+                {
+                    "metadata.json": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+                    "raw/frames.bin": raw_sha,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return session.path
+
+    lio = add_registered("Walk one", "point-lio-registered")
+    merged = add_registered("Merged scans", "merged-registered")
+
+    first = auto_export_registered(root, project)
+    assert first["failed"] == []
+    assert {item["file"] for item in first["exported"]} == {
+        f"{lio.name}-site100.skp",
+        f"{merged.name}-site100.skp",
+    }
+    exports_dir = project / "exports"
+    index = json.loads((exports_dir / "index.json").read_text(encoding="utf-8"))
+    assert {item["session"] for item in index["exports"]} == {lio.name, merged.name}
+
+    again = auto_export_registered(root, project)
+    assert again["exported"] == []
+    assert {item["session"] for item in again["skipped"]} == {lio.name, merged.name}

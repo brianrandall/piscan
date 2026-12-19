@@ -472,3 +472,10 @@
   the merged row.
 - [ ] Site model/SKP on Mac still anchored to scan one; merged-cloud site
   refit and offline capture of multiple scans into one project remain open.
+
+## Auto SKP exports mirrored (2026-12-18)
+
+- [x] **Tested on walking project export set:** Mac watcher now auto-exports
+  SKPs for every Point-LIO registered and merged map session per project; the
+  three walking project `.skp` files and updated `exports/index.json` publish
+  to the Pi studio mirror.

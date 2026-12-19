@@ -717,3 +717,26 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 - [ ] Not built yet: loop closure/global bundle adjustment for large drift
   (walking scan two z drift ~2 m remains), per-scan ground alignment beyond
   rigid transform, and refitting/site exports from the merged cloud.
+
+## Automatic SKP exports for LIO + merged sessions (2026-12-18)
+
+- [x] **Tested:** `skp_export.auto_export_registered()` finds every project
+  session whose `frames.map_source` is `point-lio-registered` or
+  `merged-registered`. Exterior projects write the shared site-model geometry
+  (`<session>-site100.skp`, same layers/fit as `site.json` via
+  `build_site_document` + `export_site_build`); interior projects write a
+  voxel SKP (`<session>-voxel50.skp` via `export_session`). Existing files
+  newer than the session `metadata.json` are skipped unless `force=True`;
+  per-session failures are reported without stopping other exports, and every
+  write is recorded in `exports/index.json`.
+- [x] **Wired into watcher/pull listener:** after `auto_build_site` on each
+  project each poll, the watcher calls the exporter and logs exported SKPs
+  (plus per-scan failures) in `skp_exports`; `piscan pull` JSON/prints include
+  the same list.
+- [x] **Walk project now has 3 SKPs:** existing scan-one
+  `site_2026_12_18_20_10_point_lio_registered--f6bfe97c-site100.skp` (reused),
+  `take_two_walk_test_point_lio_registered--3d20e84f-site100.skp` (761 KB),
+  `merged_scans--7486463c-site100.skp` (1.1 MB). Added SKP auto-export test;
+  full Mac suite passes.
+- [ ] Not yet: per-scan site.json/SKP tuning or exporting non-registered raw
+  sessions automatically.
