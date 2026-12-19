@@ -119,6 +119,10 @@ def _session_summary(session_dir: Path) -> dict:
         effective_frame = _points_codec().effective_point_frame(metadata)
     except Exception:  # noqa: BLE001 - listing must survive a missing pi package
         effective_frame = frames.get("point_frame")
+    calibration = metadata.get("calibration") if isinstance(metadata.get("calibration"), dict) else {}
+    merge_info = calibration.get("merge") if isinstance(calibration.get("merge"), dict) else {}
+    merged_count = merge_info.get("placed_count")
+    merged_source_count = merge_info.get("source_count")
     return {
         "folder": session_dir.name,
         "name": metadata.get("name") or session_dir.name,
@@ -131,6 +135,8 @@ def _session_summary(session_dir: Path) -> dict:
         "frame_count": frames.get("frame_count"),
         "point_frame": effective_frame,
         "map_source": frames.get("map_source"),
+        "merged_scan_count": merged_count if isinstance(merged_count, int) else None,
+        "merged_source_count": merged_source_count if isinstance(merged_source_count, int) else None,
         "raw_bytes": raw_bytes,
         "has_preview": (session_dir / "raw" / "frames.bin").is_file(),
     }

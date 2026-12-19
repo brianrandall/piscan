@@ -459,7 +459,13 @@ function renderSessions(project) {
     if (session.point_frame === "sensor" && !session.map_source) {
       bits.push("sensor-frame frames");
     }
-    if (session.map_source) bits.push(`map: ${session.map_source}`);
+    if (session.map_source === "merged-registered") {
+      const placed = session.merged_scan_count || 0;
+      const total = session.merged_source_count || placed;
+      bits.push(placed && total && placed !== total ? `merged ${placed}/${total} scans` : `merged ${placed || "multiple"} scans`);
+    } else if (session.map_source) {
+      bits.push(`map: ${session.map_source}`);
+    }
     if (session.raw_bytes) bits.push(bytes(session.raw_bytes));
     if (bits.length) nameCell.append(h("div", "cell-sub", bits.join(" · ")));
     row.append(nameCell);
@@ -468,7 +474,8 @@ function renderSessions(project) {
     const sessionType = session.scan_type || project.scan_type;
     typeCell.append(badge(sessionType || "unset", typeKind(sessionType)));
     const sourceBits = [session.source || "unknown"];
-    if (session.map_source) sourceBits.push("registered map");
+    if (session.map_source === "merged-registered") sourceBits.push("merged map");
+    else if (session.map_source) sourceBits.push("registered map");
     if (!session.scan_type && project.scan_type) sourceBits.push("type from project");
     typeCell.append(h("div", "cell-sub", sourceBits.join(" · ")));
     row.append(typeCell);

@@ -462,3 +462,13 @@
   and on-site offline boot; Pi Studio mirror is stale offline (Mac processes
   and publishes later), while Capture UI/project list/take-less local backend
   works from `piscan-test-data`.
+
+## Merged multi-scan session published (2026-12-18)
+
+- [x] **Tested via Mac->Pi mirror:** walking project now publishes
+  `merged_scans--7486463c` ("Merged scans", 647,428 points, map
+  `merged-registered`) alongside the two raw and two Point-LIO registered
+  sessions; Pi studio API exposes `merged_scan_count=2/2` and shared UI shows
+  the merged row.
+- [ ] Site model/SKP on Mac still anchored to scan one; merged-cloud site
+  refit and offline capture of multiple scans into one project remain open.

@@ -196,6 +196,7 @@ def _auto_register_live(
     *,
     contracts_root: str | os.PathLike[str] | None,
     build_kwargs: dict,
+    build_site: bool = True,
 ) -> dict:
     """Run the offline Point-LIO pipeline for an unposed live packet-log session."""
 
@@ -230,7 +231,7 @@ def _auto_register_live(
         report = lio.run_reconstruction(
             project.parent.parent,
             session,
-            build_site=True,
+            build_site=build_site,
             contracts_root=contracts_root,
             **kwargs,
         )
@@ -260,75 +261,28 @@ def _auto_register_live(
     }
     if report.get("status") == "warn":
         outcome["warning"] = report.get("site_error") or report.get("skp_error")
+    merged = report.get("merged_session")
+    if isinstance(merged, dict) and merged.get("status") in ("merged", "partial", "failed", "skipped"):
+        if merged.get("status") in ("merged", "partial"):
+            outcome["merged"] = {
+                "status": merged.get("status"),
+                "session": merged.get("session"),
+                "placed_count": merged.get("placed_count"),
+                "point_count": merged.get("point_count"),
+            }
+        elif merged.get("status") == "failed":
+            outcome["merged"] = {"status": "failed", "error": merged.get("error")}
+            outcome["merge_warning"] = merged.get("error")
     return outcome
 
 
-def auto_build_site(
-    project_dir: str | os.PathLike[str],
+def _build_site_outcome(
+    project: Path,
+    session: Path,
     *,
-    contracts_root: str | os.PathLike[str] | None = None,
-    **build_kwargs,
+    contracts_root: str | os.PathLike[str] | None,
+    build_kwargs: dict,
 ) -> dict:
-    """Build `site.json`/`site.glb` for an exterior project if it has none yet.
-
-    Automatic processing never overwrites an existing site model (including
-    user-tuned fitting settings). Returns a small status dictionary rather than
-    raising for expected skips so the watcher can report them without failing
-    the import.
-    """
-
-    project = Path(project_dir)
-    if (project / SITE_FILE).is_file():
-        return {"status": "skipped", "reason": "site_exists", "project": project.name}
-    project_doc = _read_json(project / layout.PROJECT_FILE)
-    if not isinstance(project_doc, dict):
-        return {"status": "skipped", "reason": "no_project", "project": project.name}
-    scan_type = project_doc.get("scan_type")
-    if scan_type == "interior":
-        sessions = project_sessions(project)
-        if not sessions:
-            return {"status": "skipped", "reason": "interior", "project": project.name}
-        try:
-            interior_session = select_site_session(project)
-        except SiteError as exc:
-            return {"status": "skipped", "reason": str(exc), "project": project.name}
-        if _is_sensor_frame_live_session(interior_session):
-            return _auto_register_live(
-                project, interior_session,
-                contracts_root=contracts_root, build_kwargs=build_kwargs,
-            )
-        return {"status": "skipped", "reason": "interior", "project": project.name}
-    try:
-        session = select_site_session(project)
-    except SiteError as exc:
-        return {"status": "skipped", "reason": str(exc), "project": project.name}
-    scan_type = project_doc.get("scan_type") or _metadata(session).get("scan_type")
-    if scan_type == "interior":
-        if _is_sensor_frame_live_session(session):
-            return _auto_register_live(
-                project, session,
-                contracts_root=contracts_root, build_kwargs=build_kwargs,
-            )
-        return {"status": "skipped", "reason": "interior", "project": project.name}
-    if scan_type != "exterior":
-        return {
-            "status": "skipped",
-            "reason": "scan_type unset",
-            "project": project.name,
-        }
-    if _is_sensor_frame_live_session(session):
-        return _auto_register_live(
-            project, session,
-            contracts_root=contracts_root, build_kwargs=build_kwargs,
-        )
-    if not (session / "raw" / "frames.bin").is_file():
-        return {
-            "status": "skipped",
-            "reason": "no decoded frames.bin",
-            "project": project.name,
-            "session": session.name,
-        }
-
     from . import contracts
 
     try:
@@ -363,6 +317,209 @@ def auto_build_site(
     if paths.get("skp_error"):
         outcome["skp_error"] = paths["skp_error"]
     return outcome
+
+
+def auto_build_site(
+    project_dir: str | os.PathLike[str],
+    *,
+    contracts_root: str | os.PathLike[str] | None = None,
+    **build_kwargs,
+) -> dict:
+    """Auto-register live scans, keep the merged map current, build missing sites.
+
+    Automatic processing never overwrites an existing site model (including
+    user-tuned fitting settings), but it does register newly imported live
+    scans even when a site already exists, and regenerates the derived
+    multi-scan merged session when two or more registered maps exist.
+    Returns a small status dictionary rather than raising for expected skips.
+    """
+
+    project = Path(project_dir)
+    project_doc = _read_json(project / layout.PROJECT_FILE)
+    if not isinstance(project_doc, dict):
+        return {"status": "skipped", "reason": "no_project", "project": project.name}
+    site_exists = (project / SITE_FILE).is_file()
+    sessions = project_sessions(project)
+    pending_live = [
+        session
+        for session in sessions
+        if _is_sensor_frame_live_session(session)
+        and _linked_registered_session(project, session) is None
+    ]
+
+    if pending_live and not site_exists and len(pending_live) == 1:
+        # Keep the original one-scan flow: registration and site build in one
+        # Point-LIO run (also the shape covered by existing unit tests).
+        return _auto_register_live(
+            project,
+            pending_live[0],
+            contracts_root=contracts_root,
+            build_kwargs=build_kwargs,
+            build_site=True,
+        )
+
+    from .merge import auto_merge_project
+
+    registration_outcomes: list[dict] = []
+    if pending_live:
+        for session in pending_live:
+            outcome = _auto_register_live(
+                project,
+                session,
+                contracts_root=contracts_root,
+                build_kwargs=build_kwargs,
+                build_site=False,
+            )
+            if outcome.get("status") in ("built", "failed"):
+                registration_outcomes.append(outcome)
+
+    merge_outcome = auto_merge_project(project, contracts_root=contracts_root)
+
+    def merged_payload(outcome: dict) -> dict:
+        if merge_outcome.get("status") in ("merged", "partial"):
+            outcome["merged"] = {
+                "status": merge_outcome.get("status"),
+                "session": merge_outcome.get("session"),
+                "placed_count": merge_outcome.get("placed_count"),
+                "point_count": merge_outcome.get("point_count"),
+            }
+        elif merge_outcome.get("status") == "failed":
+            outcome["merged"] = {
+                "status": "failed",
+                "error": merge_outcome.get("error"),
+            }
+            outcome.setdefault("merge_warning", merge_outcome.get("error"))
+        return outcome
+
+    if site_exists:
+        if registration_outcomes:
+            failures = [item for item in registration_outcomes if item.get("status") == "failed"]
+            if failures:
+                outcome = dict(failures[-1])
+                outcome["maps"] = registration_outcomes
+            else:
+                outcome = dict(registration_outcomes[-1])
+                outcome.update({"status": "built", "map_only": True, "maps": registration_outcomes})
+            return merged_payload(outcome)
+        if merge_outcome.get("status") in ("merged", "partial"):
+            return merged_payload(
+                {
+                    "status": "built",
+                    "project": project.name,
+                    "map_only": True,
+                    "session": merge_outcome.get("session"),
+                    "source_count": merge_outcome.get("source_count"),
+                    "placed_count": merge_outcome.get("placed_count"),
+                    "point_count": merge_outcome.get("point_count"),
+                    "merged_only": True,
+                }
+            )
+        if merge_outcome.get("status") == "failed":
+            return merged_payload(
+                {
+                    "status": "failed",
+                    "project": project.name,
+                    "error": merge_outcome.get("error"),
+                }
+            )
+        return {"status": "skipped", "reason": "site_exists", "project": project.name}
+
+    if registration_outcomes:
+        scan_type = project_doc.get("scan_type") or next(
+            (
+                _metadata(session).get("scan_type")
+                for session in sessions
+                if _metadata(session).get("scan_type")
+            ),
+            None,
+        )
+        if scan_type != "interior":
+            target: Path | None = None
+            if merge_outcome.get("status") in ("merged", "partial"):
+                merged_folder = merge_outcome.get("session")
+                if isinstance(merged_folder, str) and merged_folder:
+                    candidate = project / layout.SCANS_SUBDIR / merged_folder
+                    if (candidate / "metadata.json").is_file():
+                        target = candidate
+            if target is None:
+                for item in reversed(registration_outcomes):
+                    folder_name = item.get("session")
+                    if item.get("status") == "built" and isinstance(folder_name, str):
+                        candidate = project / layout.SCANS_SUBDIR / folder_name
+                        if (candidate / "metadata.json").is_file():
+                            target = candidate
+                            break
+            if target is not None:
+                outcome = _build_site_outcome(
+                    project,
+                    target,
+                    contracts_root=contracts_root,
+                    build_kwargs=build_kwargs,
+                )
+                outcome["map"] = True
+                outcome["map_only"] = False
+                outcome["maps"] = registration_outcomes
+                outcome["source_session"] = registration_outcomes[-1].get("source_session")
+                return merged_payload(outcome)
+        if registration_outcomes:
+            return merged_payload(dict(registration_outcomes[-1]))
+
+    scan_type = project_doc.get("scan_type")
+    if scan_type == "interior":
+        if not sessions:
+            return {"status": "skipped", "reason": "interior", "project": project.name}
+        try:
+            interior_session = select_site_session(project)
+        except SiteError as exc:
+            return {"status": "skipped", "reason": str(exc), "project": project.name}
+        if _is_sensor_frame_live_session(interior_session):
+            return _auto_register_live(
+                project,
+                interior_session,
+                contracts_root=contracts_root,
+                build_kwargs=build_kwargs,
+            )
+        return {"status": "skipped", "reason": "interior", "project": project.name}
+    try:
+        session = select_site_session(project)
+    except SiteError as exc:
+        return {"status": "skipped", "reason": str(exc), "project": project.name}
+    scan_type = project_doc.get("scan_type") or _metadata(session).get("scan_type")
+    if scan_type == "interior":
+        if _is_sensor_frame_live_session(session):
+            return _auto_register_live(
+                project,
+                session,
+                contracts_root=contracts_root,
+                build_kwargs=build_kwargs,
+            )
+        return {"status": "skipped", "reason": "interior", "project": project.name}
+    if scan_type != "exterior":
+        return {
+            "status": "skipped",
+            "reason": "scan_type unset",
+            "project": project.name,
+        }
+    if _is_sensor_frame_live_session(session):
+        return _auto_register_live(
+            project,
+            session,
+            contracts_root=contracts_root,
+            build_kwargs=build_kwargs,
+        )
+    if not (session / "raw" / "frames.bin").is_file():
+        return {
+            "status": "skipped",
+            "reason": "no decoded frames.bin",
+            "project": project.name,
+            "session": session.name,
+        }
+    return _build_site_outcome(
+        project,
+        session,
+        contracts_root=contracts_root,
+        build_kwargs=build_kwargs,
+    )
 
 
 def write_site_outputs(

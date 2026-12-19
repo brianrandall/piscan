@@ -691,3 +691,29 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
   max z 18.13 m, 6 structure planes, 4 tree candidates; only T02 is a strong
   full stem (Ø0.72 m, top 7.46 m). Project `site.json` remains the scan-one
   model; no multi-scan merge/registration yet.
+
+## Multi-scan merged session (2026-12-18)
+
+- [x] **Tested (synthetic + real walking pair):** `mac/piscan/merge.py` aligns
+  multiple `point-lio-registered` map sessions in a project into a derived
+  session named **Merged scans** (`frames.map_source = "merged-registered"`,
+  deterministic session/folder id from site_id). Registration is rigid Z-up
+  yaw + XYZ translation: 2D occupancy FFT over yaw/XY, 3D nearest-neighbour
+  Z-offset candidates, Nelder-Mead refinement, accepted only when both
+  forward and backward 25 cm overlap clear thresholds; report at
+  `processed/merge/report.json` carries transforms, quality and unplaced scans.
+- [x] **Real project:** `site_2026_12_18_20_10--7ac5bc42` -> `merged_scans--7486463c`
+  with **647,428 points** (316,738 + 330,690), scan-two transform yaw
+  **17.19°**, t **(4.56, -7.53, 1.11) m**, combined 25 cm overlap 0.749.
+  Manifest verified; default point-cloud selection prefers merged; UI row shows
+  `merged 2 scans · 7.4 MB`. Source scans remain untouched; project `site.json`
+  stays the anchor-scan fit (not yet rebuilt from merged).
+- [x] **Auto-processing:** `lio reconstruct` regenerates the merged session
+  after a new registered map; `auto_build_site` now also Point-LIO registers
+  newly imported live sessions even when `site.json` already exists, and
+  creates/updates merged maps on watcher polls; failed merges are recorded and
+  not retried every poll for the same source set. Added `piscan merge
+  --data-root --project [--force]` and 4 tests (full Mac suite passed).
+- [ ] Not built yet: loop closure/global bundle adjustment for large drift
+  (walking scan two z drift ~2 m remains), per-scan ground alignment beyond
+  rigid transform, and refitting/site exports from the merged cloud.

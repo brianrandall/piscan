@@ -595,6 +595,14 @@ def _cmd_lio(args: argparse.Namespace) -> int:
     print(f"  traj  {report.get('outputs', {}).get('work_dir')}/trajectory.json  (full quaternion wxyz)")
     if report.get("derived_session"):
         print(f"  map session {report['derived_session']['folder']}")
+    merged = report.get("merged_session")
+    if isinstance(merged, dict) and merged.get("status") in ("merged", "partial"):
+        print(
+            f"  merged {merged.get('placed_count')}/{merged.get('source_count')} scans "
+            f"-> {merged.get('session')} ({merged.get('point_count')} points)"
+        )
+    elif isinstance(merged, dict) and merged.get("status") == "failed":
+        print(f"  WARN merge failed: {merged.get('error')}")
     if report.get("site"):
         site = report["site"]
         print(f"  site  {site['json']}  trees={site['trees']}  ground={site['ground_faces']}  canopy={site['canopy_faces']}")
@@ -609,6 +617,40 @@ def _cmd_lio(args: argparse.Namespace) -> int:
     for message in q.get("missing_data", []):
         print(f"  MISSING {message}")
     return 0
+
+
+def _cmd_merge(args: argparse.Namespace) -> int:
+    from . import layout
+    from .merge import auto_merge_project
+
+    root = args.data_root.expanduser().resolve()
+    matches = [
+        project for project in layout.iter_project_dirs(root) if args.project in project.name
+    ]
+    if len(matches) != 1:
+        print(f"ERROR project {args.project!r} not found or ambiguous", file=sys.stderr)
+        return 2
+    try:
+        outcome = auto_merge_project(matches[0], contracts_root=args.contracts, force=args.force)
+    except Exception as exc:  # noqa: BLE001
+        print(f"ERROR merge failed: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps(outcome, indent=2))
+        return 0
+    if outcome.get("status") == "merged":
+        print(
+            f"merged {outcome.get('placed_count')}/{outcome.get('source_count')} scans "
+            f"-> {outcome.get('session')} ({outcome.get('point_count')} points)"
+        )
+        if outcome.get("unplaced"):
+            print(f"  not placed: {', '.join(outcome['unplaced'])}")
+        return 0
+    if outcome.get("status") == "skipped":
+        print(f"skipped: {outcome.get('reason')}" + (f" ({outcome.get('error')})" if outcome.get("error") else ""))
+        return 0
+    print(f"ERROR merge {outcome.get('status')}: {outcome.get('error')}")
+    return 1
 
 
 def _cmd_serve(args: argparse.Namespace) -> int:
@@ -829,10 +871,18 @@ def _watch_reporter(*, as_json: bool):
         if event["catalog_error"]:
             details.append(f"catalog error: {event['catalog_error']}")
         for built in event.get("site_builds", []):
-            if built.get("status") == "built" and built.get("map_only"):
+            merged = built.get("merged") if isinstance(built.get("merged"), dict) else {}
+            if built.get("status") == "built" and built.get("map_only") and merged.get("status") in ("merged", "partial"):
+                details.append(
+                    f"maps merged {built.get('project')} "
+                    f"({merged.get('placed_count')}/{built.get('source_count') or merged.get('placed_count')} scans)"
+                )
+            elif built.get("status") == "built" and built.get("map_only"):
                 details.append(f"map registered {built.get('project')}")
             elif built.get("status") == "built":
                 details.append(f"site built {built.get('project')}")
+            elif merged.get("status") == "failed" or built.get("merge_warning"):
+                details.append(f"merge failed {built.get('project')}")
             else:
                 details.append(f"auto-processing failed {built.get('project')}")
         if not event["imported"] and not event["would_import"]:
@@ -1052,6 +1102,17 @@ def build_parser() -> argparse.ArgumentParser:
     lio.add_argument("--contracts", type=Path)
     lio.add_argument("--json", action="store_true")
     lio.set_defaults(func=_cmd_lio)
+
+    merge = subparsers.add_parser(
+        "merge",
+        help="merge multiple Point-LIO registered maps in one project into a derived session",
+    )
+    merge.add_argument("--data-root", type=Path, required=True)
+    merge.add_argument("--project", required=True, help="project folder or unique part of its name")
+    merge.add_argument("--force", action="store_true", help="recompute even when up to date")
+    merge.add_argument("--contracts", type=Path)
+    merge.add_argument("--json", action="store_true")
+    merge.set_defaults(func=_cmd_merge)
 
     serve = subparsers.add_parser(
         "serve",

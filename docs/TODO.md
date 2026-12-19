@@ -389,6 +389,12 @@ LiDAR capture, SLAM or hardware validation for these.
   panned/walked multi-view capture, canopy smoothing, structure-plane
   outlier filtering and field tape check; real bare-trunk validation open.
 
+- [x] Auto-generated **Merged scans** derived session for projects with 2+
+  Point-LIO registered maps (`mac/piscan/merge.py`): FFT/3D map registration,
+  overlap quality report, auto-refresh after new registrations/watcher polls,
+  Mac+Pi UI row; walking pair merged to 647,428 points. [ ] Loop closure/global
+  adjustment, merged-cloud site refit/exports, multi-room registration open.
+
 ## Reference
 
 - Status: `docs/status-mac.md`, `docs/status-pi.md`

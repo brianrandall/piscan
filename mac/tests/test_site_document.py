@@ -398,3 +398,40 @@ def test_auto_build_site_registers_live_sensor_session_with_point_lio(tmp_path: 
     assert again["status"] == "skipped"
     assert again["reason"] == "previous_point_lio_failure"
     assert calls == []
+
+
+def test_auto_build_site_registers_new_live_scan_when_site_exists(tmp_path: Path, monkeypatch) -> None:
+    from piscan.site_document import auto_build_site
+
+    root = tmp_path / "data"
+    project = root / "projects" / "live_multi--11223344"
+    project.mkdir(parents=True)
+    (project / "site.json").write_text(json.dumps({"sessions": []}), encoding="utf-8")
+    session = record_session(
+        project,
+        [Frame(timestamp_ns=1_000, points=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), pose=None, imu=None)],
+        name="Second live",
+        source="live",
+        point_frame="sensor",
+        scan_type="exterior",
+        site_id="11223344-2222-4222-8222-222222222222",
+    )
+    (session.path / "raw" / "packets.bin").write_bytes(b"PISCANPK" + b"\x01\x00\x00\x00")
+
+    calls = []
+
+    def fake_run(data_root, session_dir, **kwargs):
+        calls.append((Path(session_dir).name, kwargs))
+        return {
+            "status": "ok",
+            "derived_session": {"folder": "second_live_point_lio_registered--abc"},
+        }
+
+    monkeypatch.setattr("piscan.lio.run_reconstruction", fake_run)
+    outcome = auto_build_site(project)
+    assert outcome["status"] == "built", outcome
+    assert outcome["map"] is True
+    assert outcome["map_only"] is True
+    assert outcome["source_session"] == session.path.name
+    assert calls and calls[0][0] == session.path.name
+    assert calls[0][1]["build_site"] is False

@@ -732,6 +732,22 @@ def run_reconstruction(
         "point_count": derived_metadata["point_count"],
     }
 
+    # Keep the project's multi-scan merged map up to date whenever a new
+    # registered scan becomes available. Failure here must not fail the
+    # single-scan registration; it is recorded on the report.
+    try:
+        from .merge import auto_merge_project
+
+        merge_outcome = auto_merge_project(
+            project_dir, contracts_root=contracts_root
+        )
+        if merge_outcome.get("status") in ("merged", "partial", "failed"):
+            report["merged_session"] = merge_outcome
+        elif merge_outcome.get("reason") == "previous_merge_failure":
+            report["merged_session"] = merge_outcome
+    except Exception as exc:  # noqa: BLE001 - optional derived aggregate
+        report["merge_error"] = f"{type(exc).__name__}: {exc}"
+
     project_doc = _read_json(project_dir / layout.PROJECT_FILE) or {}
     scan_type = derived_metadata.get("scan_type") or project_doc.get("scan_type")
     if build_site and scan_type != "interior":
