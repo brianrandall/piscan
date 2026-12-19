@@ -393,13 +393,20 @@ def auto_build_site(
 
     if site_exists:
         if registration_outcomes:
+            built_maps = [item for item in registration_outcomes if item.get("status") == "built"]
             failures = [item for item in registration_outcomes if item.get("status") == "failed"]
-            if failures:
+            if built_maps:
+                outcome = dict(built_maps[-1])
+                outcome.update({"status": "built", "map_only": True, "maps": registration_outcomes})
+                if failures:
+                    outcome["failed_maps"] = failures
+                    outcome["warning"] = (
+                        f"{len(failures)} scan(s) failed Point-LIO registration; "
+                        "see the Mac watcher log"
+                    )
+            else:
                 outcome = dict(failures[-1])
                 outcome["maps"] = registration_outcomes
-            else:
-                outcome = dict(registration_outcomes[-1])
-                outcome.update({"status": "built", "map_only": True, "maps": registration_outcomes})
             return merged_payload(outcome)
         if merge_outcome.get("status") in ("merged", "partial"):
             return merged_payload(
