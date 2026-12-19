@@ -283,7 +283,7 @@ from merged map → export SKPs for registered/merged maps. Logs:
 
 ```bash
 # Mac
-cd ~/Dropbox/PROJECTS/piScan
+cd piScan
 PYTHONPATH="$PWD/mac:$PWD/pi" ~/.venvs/piscan-mac/bin/python -m pytest -q mac/tests
 
 # Pi
