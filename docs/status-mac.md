@@ -781,3 +781,20 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 - **Unverified** in SketchUp Desktop, against surveyed grades or in a live
   watcher restart. The ground is interpolated and the preview uses the
   same trajectories that helped fit the surface.
+
+## Three.js registered scan view (December 18, 2026)
+
+- **Tested offline on Mac**, based on 90176f4. Generated the two Dec 18
+  walks, their merge, front house and the kitchen merge. Compared all
+  returned XYZ coordinates to the decoded maps. Verified triangle indices
+  and path XY against the placed trajectories. The exterior merge contains
+  372,735 local surface triangles, 13 trunk groups, 749 ground triangles
+  and two walks. Front house becomes one stationary marker.
+- **Tested in Firefox** using an offline preview with the same Three.js
+  model builder, controls and scene data. Checked source changes, layer
+  visibility, the two path colours, overhead camera, the previous fitted
+  site and trunk sections. The preview embeds data in place of HTTP calls.
+- **Simulated** the GET handler in memory, including an unregistered input,
+  cache invalidation, missing observations, motion gaps and fixture poses.
+- **Untested** in the running Mac service, on iPad or against survey control.
+  No live listener was started. See docs/3d-model.md for layer semantics.

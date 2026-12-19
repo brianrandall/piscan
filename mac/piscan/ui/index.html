@@ -102,6 +102,18 @@
                 <button id="resetView" class="ghost small" type="button">Reset view</button>
               </div>
             </div>
+            <div id="scanBar" hidden>
+              <label class="scan-source">Source
+                <select id="scanSource" aria-label="3D model source"></select>
+              </label>
+              <div id="scanLayers" class="model-tools"></div>
+              <button type="button" class="ghost small" id="scanTop" hidden>Top view</button>
+              <div id="scanSlice" hidden>
+                <label class="check-inline"><input type="checkbox" id="scanCut" /> Cut above</label>
+                <input type="range" id="scanHeight" step="0.0254" aria-label="Cut height in project coordinates" />
+                <output id="scanValue" for="scanHeight"></output>
+              </div>
+            </div>
             <div id="sectionBar" class="section-bar" hidden>
               <label class="bar-field">
                 <span>Datum</span>
@@ -120,6 +132,7 @@
               <button id="sectionExport" class="primary" type="button">Export section</button>
             </div>
             <div class="canvas-wrap">
+              <div id="routeKey" hidden></div>
               <canvas id="gl" aria-label="Point cloud viewer"></canvas>
               <div id="planView" class="plan-wrap" hidden>
                 <svg id="planSvg" role="img" aria-label="2D site plan"></svg>

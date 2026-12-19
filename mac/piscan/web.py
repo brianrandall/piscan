@@ -14,6 +14,7 @@ Routes::
     GET /api/projects/<folder>            one project with sessions/inbox/exports/site
     GET /api/projects/<folder>/site       full site.json document (2D plan geometry)
     GET /api/projects/<folder>/site.glb   3D model mesh (Three.js GLTFLoader)
+    GET /api/projects/<folder>/sessions/<session>/scan-model   registered geometry
     GET /api/projects/<folder>/model      canonical interior scene.json
     GET /api/projects/<folder>/measurements  canonical measurements.json
     GET /api/projects/<folder>/sessions/<session>/points?max=150000[&frame=N]
@@ -135,6 +136,8 @@ def _session_summary(session_dir: Path) -> dict:
         "frame_count": frames.get("frame_count"),
         "point_frame": effective_frame,
         "map_source": frames.get("map_source"),
+        "route_source": Path(calibration["registration_report"]).parent.name
+        if isinstance(calibration.get("registration_report"), str) else None,
         "merged_scan_count": merged_count if isinstance(merged_count, int) else None,
         "merged_source_count": merged_source_count if isinstance(merged_source_count, int) else None,
         "raw_bytes": raw_bytes,
@@ -737,6 +740,30 @@ class PiscanRequestHandler(BaseHTTPRequestHandler):
                     self._error(500, f"unreadable model/measurements.json in {folder}")
                     return
                 self._send_json(200, document)
+                return
+            if len(parts) == 6 and parts[3] == "sessions" and parts[5] == "scan-model":
+                session = find_session(project_dir, parts[4])
+                if session is None:
+                    self._error(404, "scan session not found")
+                    return
+                try:
+                    from .scan_model import scan_model
+                    body = scan_model(session)
+                except ImportError:
+                    self._error(503, "Scan modelling needs the Mac reconstruction environment")
+                    return
+                except (ValueError, OSError, RuntimeError) as exc:
+                    self._error(422, str(exc))
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    self.wfile.write(body)
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
                 return
             if (
                 len(parts) == 6

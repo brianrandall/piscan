@@ -504,3 +504,40 @@ body.read-only .captures-card button.primary { display: none; }
   .touch-keyboard .tk-row { gap: 5px; margin-bottom: 5px; }
   .touch-keyboard .tk-key { min-height: 42px; font-size: 16px; }
 }
+
+/* The 3D model source and layers stay together on desktop and touch screens. */
+#scanBar:not([hidden]), #scanSlice:not([hidden]), .scan-source {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+}
+#scanBar:not([hidden]) {
+  padding: 10px 14px; gap: 12px 20px; background: var(--panel-2);
+  border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted);
+}
+#scanBar[hidden], #scanSlice[hidden] { display: none; }
+.scan-source { max-width: 100%; }
+#scanSource {
+  max-width: min(280px, 100%); min-width: 0; background: var(--panel);
+  color: var(--text); border: 1px solid #33435a; border-radius: 6px;
+  font: inherit; padding: 7px;
+}
+#scanLayers { gap: 12px; }
+#scanLayers label, #scanSlice label { color: var(--text); min-height: 30px; }
+#scanLayers input, #scanCut { margin: 0; width: 15px; height: 15px; }
+#scanHeight { width: clamp(95px, 12vw, 190px); accent-color: var(--accent); }
+#scanValue { min-width: 67px; color: var(--text); font-family: var(--mono); }
+#scanBar:not([hidden]) ~ .canvas-wrap { height: clamp(380px, 62vh, 860px); }
+@media (max-width: 680px) {
+  #scanBar:not([hidden]) { gap: 6px; }
+  #scanLayers { gap: 4px 10px; }
+  #scanBar:not([hidden]) ~ .canvas-wrap { height: clamp(300px, 52vh, 600px); }
+}
+#routeKey:not([hidden]) {
+  position: absolute; z-index: 1; left: 14px; top: 12px; display: flex; gap: 16px;
+  background: #0b111ccc; color: #f0f6fc; padding: 7px 12px;
+  border-radius: 6px; font-size: 12px; max-width: calc(100% - 28px); flex-wrap: wrap;
+}
+#routeKey span::before {
+  content: ""; display: inline-block; width: 9px; height: 9px;
+  background: var(--walk-color); border-radius: 50%; margin-right: 7px;
+}
+#scanTop[hidden] { display: none; }

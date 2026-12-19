@@ -1,6 +1,7 @@
 // piScan Mac web app — read-only project browser + three.js point preview.
 // Vanilla ES module, no build step, offline assets served by `piscan serve`.
 
+import { buildScan } from "./scan-view.js";
 import * as THREE from "three";
 import { GLTFLoader } from "/vendor/loaders/GLTFLoader.js";
 
@@ -19,6 +20,7 @@ const state = {
   interiorPlanFolder: null,
   interiorPlanDoc: null,
   interiorMeasurements: null,
+  modelSource: null,
   modelFolder: null,
   modelLayers: new Map(),
   frame: null, // null = all frames, number = one raw revolution
@@ -368,6 +370,13 @@ function selectProject(folder) {
 }
 
 async function openProject(folder) {
+  cancelModel();
+  state.pointRequest += 1;
+  if (state.detail?.folder !== folder) {
+    state.selectedSession = null;
+    state.frame = null;
+    state.modelSource = null;
+  }
   state.selectedProject = folder;
   state.planFolder = null;
   state.planDoc = null;
@@ -384,7 +393,9 @@ async function openProject(folder) {
   $("welcome").hidden = true;
   $("projectView").hidden = false;
   try {
-    state.detail = await api(`/api/projects/${encodeURIComponent(folder)}`);
+    const result = await api(`/api/projects/${encodeURIComponent(folder)}`);
+    if (state.selectedProject !== folder) return;
+    state.detail = result;
   } catch (error) {
     toast(`cannot open project: ${error.message}`);
     return;
@@ -399,6 +410,7 @@ async function openProject(folder) {
     return;
   }
   const first =
+    registeredMaps(state.detail)[0] ||
     state.detail.sessions.find((session) => session.has_preview && session.map_source) ||
     state.detail.sessions.find((session) => session.has_preview) ||
     state.detail.sessions[0];
@@ -496,6 +508,7 @@ function renderSessions(project) {
     if (!session.has_preview) button.title = "No raw/frames.bin preview payload";
     button.addEventListener("click", async () => {
       if (state.selectedSession !== session.folder) state.frame = null;
+      state.modelSource = null;
       state.selectedSession = session.folder;
       if (state.viewMode === "cloud") await selectSession(session);
       else await setViewMode("cloud");
@@ -807,7 +820,7 @@ async function autoBuildMissingSite(project) {
     if (!state.detail || state.detail.folder !== project.folder) return;
     await refreshDetailCards();
     if (state.viewMode === "plan") await loadPlan(state.detail);
-    else if (state.viewMode === "model") await loadModel(state.detail);
+    else if (state.viewMode === "model" && !state.modelFolder) await loadModel(state.detail);
   } catch (error) {
     state.siteAutoErrors.set(project.folder, error.message);
     toast(`automatic site build failed: ${error.message}`);
@@ -1350,6 +1363,11 @@ function applyModeUi() {
   $("planDimsLabel").hidden = !plan;
   $("planPlanesLabel").hidden = !plan;
   $("modelTools").hidden = !model;
+  if (!model) {
+    $("scanBar").hidden = true;
+    $("routeKey").hidden = true;
+    $("scanHeight").oninput = $("scanCut").onchange = null;
+  }
   $("sectionBar").hidden = !plan;
   if (mode !== "cloud") $("frameBar").hidden = true;
   $("viewerMessage").hidden = plan;
@@ -2721,8 +2739,7 @@ function modelMaterial(name) {
   });
 }
 
-function configureModelLayers(names, defaults = {}) {
-  const container = $("modelTools");
+function configureModelLayers(names, defaults = {}, container = $("modelTools")) {
   clear(container);
   for (const name of names) {
     const label = h("label", "check-inline");
@@ -2734,6 +2751,8 @@ function configureModelLayers(names, defaults = {}) {
       for (const mesh of state.modelLayers.get(name) || []) {
         mesh.visible = input.checked;
       }
+      if (name === "Paths") $("routeKey").hidden = !input.checked;
+      viewer.redraw();
     });
     label.append(input, h("span", "", name));
     container.append(label);
@@ -2891,9 +2910,10 @@ function buildInteriorModel(scene) {
   return { root, layers: orderedLayers };
 }
 
-async function loadInteriorModel(project) {
+async function loadInteriorModel(project, signal) {
   try {
     const scene = await api(`/api/projects/${encodeURIComponent(project.folder)}/model`);
+    if (signal.aborted) return;
     const built = buildInteriorModel(scene);
     state.modelFolder = project.folder;
     state.modelLayers = built.layers;
@@ -2917,11 +2937,150 @@ async function loadInteriorModel(project) {
     const rooms = Array.isArray(scene.rooms) ? scene.rooms.length : 0;
     $("viewInfo").textContent = `Interior model · rev ${scene.model_revision ?? "?"} · ${rooms} room${rooms === 1 ? "" : "s"} · ${counts.wall} walls · ${counts.opening} openings · ${counts.object} furniture · Three.js`;
   } catch (error) {
-    showModelMessage(`cannot load model/scene.json: ${error.message}`);
+    if (!signal.aborted) showModelMessage(`cannot load model/scene.json: ${error.message}`);
+  }
+}
+
+function registeredMaps(project) {
+  return project.sessions.filter(s => s.has_preview &&
+    ["point-lio-registered", "merged-registered"].includes(s.map_source))
+    .sort((a,b) => Number(b.map_source === "merged-registered") - Number(a.map_source === "merged-registered"));
+}
+
+let pendingModel = null;
+
+function cancelModel() {
+  pendingModel?.abort();
+  pendingModel = null;
+}
+
+function chooseSource(project) {
+  const scans = registeredMaps(project);
+  const source = $("scanSource");
+  clear(source);
+  clear($("scanLayers"));
+  clear($("modelTools"));
+  $("modelTools").hidden = true;
+  $("scanBar").hidden = scans.length === 0;
+  $("scanSlice").hidden = true;
+  $("scanTop").hidden = true;
+  $("scanHeight").oninput = $("scanCut").onchange = null;
+  $("routeKey").hidden = true;
+  clear($("routeKey"));
+  if (project.model?.scene) source.add(new Option("HouseCapture", "interior"));
+  for (const scan of scans) {
+    const label = scan.map_source === "merged-registered" ? "Merged" : "Scan";
+    source.add(new Option(label + " · " + scan.name.replace(/\s*\(Point-LIO registered\)$/i, ""), "map:" + scan.folder));
+  }
+  if (project.site?.glb) source.add(new Option("Fitted site · 2D plan source", "site"));
+  const selected = scans.find(s => s.folder === state.selectedSession);
+  const value = state.modelSource || (!project.model?.scene && selected ? "map:" + selected.folder : "");
+  if (value && [...source.options].some(o => o.value === value)) source.value = value;
+  source.onchange = () => {
+    state.modelSource = source.value;
+    loadModel(project);
+  };
+  return scans.find(s => "map:" + s.folder === source.value);
+}
+
+function setupCut(built) {
+  const slider = $("scanHeight"), toggle = $("scanCut");
+  const bounds = new THREE.Box3().setFromObject(built.root);
+  const plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
+  const low = Math.floor(bounds.min.z / .0254) * .0254;
+  const high = Math.ceil(bounds.max.z / .0254) * .0254;
+  slider.min = String(low);
+  slider.max = String(high);
+  slider.value = String(Math.max(low, Math.min(high, 1.524)));
+  toggle.checked = false;
+  const update = () => {
+    const z = Number(slider.value);
+    plane.constant = toggle.checked ? z : high + 1;
+    $("scanValue").textContent = imperial(z);
+    for (const tree of built.layers.get("Trunks") || []) tree.userData.cutAt(plane.constant);
+    viewer.redraw();
+  };
+  built.root.traverse(node => {
+    if (node.material) node.material.clippingPlanes = [plane];
+  });
+  slider.oninput = () => { toggle.checked = true; update(); };
+  toggle.onchange = update;
+  $("scanSlice").hidden = false;
+  update();
+}
+
+async function loadRegisteredModel(project, scan, signal) {
+  state.selectedSession = scan.folder;
+  state.frame = null;
+  renderSessions(project);
+  const base = "/api/projects/" + encodeURIComponent(project.folder) +
+    "/sessions/" + encodeURIComponent(scan.folder);
+  $("viewInfo").textContent = "Building scan surfaces…";
+  $("viewerMessage").textContent = "Preparing registered geometry…";
+  $("viewerMessage").hidden = false;
+  let waiting = true;
+  // Only request the small preview for a cold build. Never replace a newer model.
+  const timer = setTimeout(async () => {
+    try {
+      const response = await fetch(base + "/points?max=90000", { signal });
+      if (!response.ok || signal.aborted || !waiting) return;
+      const preview = decodePoints(await response.arrayBuffer());
+      if (signal.aborted || !waiting || !preview.ok) return;
+      viewer.setPoints(preview.positions, preview.colors, preview.count);
+      $("viewerMessage").hidden = true;
+      $("viewerHint").textContent = "Showing a point preview while the Mac builds the detailed model.";
+    } catch { /* The model request handles errors independently. */ }
+  }, 500);
+  try {
+    const response = await fetch(base + "/scan-model", {signal});
+    if (!response.ok) {
+      const info = await response.json().catch(() => ({}));
+      throw Error(info.error || "HTTP " + response.status);
+    }
+    const data = await response.arrayBuffer();
+    if (signal.aborted) return;
+    const scans = registeredMaps(project).filter(s => s.route_source);
+    const built = buildScan(data, scans.map(s => s.route_source));
+    for (const route of built.paths) {
+      const {color, path} = route.userData;
+      const node = h("span", "", route.name);
+      node.style.setProperty("--walk-color",color);
+      const owner = scans.find(s => s.route_source === path.source);
+      node.title = (owner?.name || path.source) + (path.ground ? " · on ground" : " · sensor height");
+      $("routeKey").append(node);
+    }
+    $("routeKey").hidden = !built.paths.length;
+    $("scanTop").hidden = false;
+    $("scanTop").onclick = viewer.top;
+    state.modelFolder = project.folder;
+    state.modelLayers = built.layers;
+    configureModelLayers([...built.layers.keys()], {Points: false}, $("scanLayers"));
+    viewer.setModel(built.root, {pitch: .33, fitScan: true});
+    viewer.setSectionPlane(0, false);
+    setupCut(built);
+    $("viewerMessage").hidden = true;
+    $("resetView").disabled = false;
+    $("viewState").hidden = false;
+    $("viewState").className = "badge info";
+    $("viewState").textContent = scan.map_source === "merged-registered" ? "Merged" : "Registered";
+    const metrics = [count(built.header.points) + " returns", count(built.faces) + " surface triangles"];
+    if (built.header.trees.length) metrics.push(built.header.trees.length + " trunks");
+    $("viewInfo").textContent = metrics.join(" · ");
+    $("viewerHint").textContent = "Drag to orbit · shift-drag to pan · scroll to zoom · cut height uses this map’s Z origin · " +
+      (built.samples < built.header.points ? "Points shows a sample of " + count(built.samples) + " returns" : "Points overlays the measured returns");
+  } catch (error) {
+    if (!signal.aborted) showModelMessage("Scan model unavailable — " + error.message);
+  } finally {
+    waiting = false;
+    clearTimeout(timer);
   }
 }
 
 async function loadModel(project) {
+  cancelModel();
+  state.pointRequest += 1;
+  pendingModel = new AbortController();
+  const {signal} = pendingModel;
   viewer.setEmpty();
   $("viewerMessage").hidden = true;
   $("resetView").disabled = true;
@@ -2929,8 +3088,14 @@ async function loadModel(project) {
   $("viewState").hidden = true;
   state.modelFolder = null;
   state.modelLayers = new Map();
-  if (project.model && project.model.scene) {
-    await loadInteriorModel(project);
+  const scan = chooseSource(project);
+  if (viewer.unavailable) return showModelMessage("WebGL is not available in this browser.");
+  if (scan) {
+    $("viewerHint").textContent = "The first reconstruction can take a moment. Recent maps stay in memory.";
+    return loadRegisteredModel(project, scan, signal);
+  }
+  if ($("scanSource").value === "interior") {
+    await loadInteriorModel(project, signal);
     return;
   }
   if (!project.site) {
@@ -2952,6 +3117,7 @@ async function loadModel(project) {
     const gltf = await loader.loadAsync(
       `/api/projects/${encodeURIComponent(project.folder)}/site.glb`,
     );
+    if (signal.aborted) return;
     const root = gltf.scene;
     // site.glb follows glTF Y-up; this viewer's camera is Z-up.
     root.rotation.x = Math.PI / 2;
@@ -2995,7 +3161,7 @@ async function loadModel(project) {
     stateNode.hidden = false;
     $("viewInfo").textContent = `3D model · ${meshCount} mesh${meshCount === 1 ? "" : "es"} · Three.js`;
   } catch (error) {
-    showModelMessage(`cannot load site.glb: ${error.message}`);
+    if (!signal.aborted) showModelMessage(`cannot load site.glb: ${error.message}`);
   }
 }
 
@@ -3209,6 +3375,8 @@ async function saveSectionExport() {
 
 async function setViewMode(mode) {
   if (!["cloud", "model", "plan"].includes(mode)) return;
+  cancelModel();
+  state.pointRequest += 1;
   state.viewMode = mode;
   applyModeUi();
   writeHash();
@@ -3284,6 +3452,7 @@ async function loadSessionPoints(session) {
 
   if (!response.ok) {
     const text = await response.text();
+    if (requestId !== state.pointRequest) return;
     let message = `preview unavailable (HTTP ${response.status})`;
     try {
       message = JSON.parse(text).error || message;
@@ -3455,6 +3624,9 @@ function createViewer(canvas) {
     $("viewerMessage").hidden = false;
     return {
       setPoints() {},
+      unavailable: true,
+      top() {},
+      redraw() {},
       setModel() {},
       setSectionPlane() {},
       clearPoints() {},
@@ -3466,9 +3638,12 @@ function createViewer(canvas) {
     };
   }
 
+  renderer.localClippingEnabled = true;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setClearColor(0x0b0e13, 1);
   const scene = new THREE.Scene();
+  const overhead = new THREE.OrthographicCamera(-1,1,1,-1,.01,1000);
+  let topDown = false;
   const camera = new THREE.PerspectiveCamera(55, 1, 0.01, 500);
   camera.up.set(0, 0, 1);
   scene.add(new THREE.HemisphereLight(0xffffff, 0x334155, 2.2));
@@ -3526,7 +3701,19 @@ function createViewer(canvas) {
     camera.far = Math.max(1000, cameraState.dist * 100);
     camera.lookAt(target[0], target[1], target[2]);
     camera.updateProjectionMatrix();
-    renderer.render(scene, camera);
+    if (topDown && modelBox) {
+      const half = cameraState.dist * Math.tan(FOV / 2);
+      overhead.left = -half * camera.aspect;
+      overhead.right = half * camera.aspect;
+      overhead.top = half;
+      overhead.bottom = -half;
+      overhead.position.set(target[0],target[1],modelBox.max.z+2);
+      overhead.far = modelBox.max.z-modelBox.min.z+4;
+      overhead.updateProjectionMatrix();
+      renderer.render(scene,overhead);
+    } else {
+      renderer.render(scene, camera);
+    }
   };
 
   const loop = () => {
@@ -3566,6 +3753,7 @@ function createViewer(canvas) {
   };
 
   const reset = () => {
+    topDown = false;
     cameraState.yaw = home.yaw;
     cameraState.pitch = home.pitch;
     cameraState.dist = home.dist;
@@ -3629,6 +3817,7 @@ function createViewer(canvas) {
       if (event.shiftKey || event.button === 2 || (event.buttons & 2) === 2) {
         panBy(dx, dy);
       } else {
+        topDown = false;
         cameraState.yaw -= dx * 0.008;
         cameraState.pitch = Math.min(
           1.45,
@@ -3722,6 +3911,7 @@ function createViewer(canvas) {
           zoomBy(wanted / cameraState.dist);
         }
       } else if (touchPoints.size === 1 && (dx || dy)) {
+        topDown = false;
         cameraState.yaw -= dx * 0.008;
         cameraState.pitch = Math.min(
           1.45,
@@ -3783,6 +3973,21 @@ function createViewer(canvas) {
   };
 
   return {
+    top() {
+      if (!modelBox) return;
+      const visible = new THREE.Box3();
+      model.traverseVisible(obj => { if (obj.geometry) visible.expandByObject(obj); });
+      if (visible.isEmpty()) return;
+      const size = visible.getSize(new THREE.Vector3());
+      topDown = true;
+      const aspect = canvas.clientWidth / Math.max(canvas.clientHeight,1);
+      cameraState.yaw = -Math.PI/2;
+      cameraState.pitch = Math.PI/2-.0001;
+      cameraState.dist = .54*Math.max(.5,size.y,size.x/aspect)/Math.tan(FOV/2);
+      cameraState.target = visible.getCenter(new THREE.Vector3()).toArray();
+      dirty = true;
+    },
+    redraw() { dirty = true; },
     setPoints(positions, colors, count) {
       disposeModel();
       disposePoints();
@@ -3827,6 +4032,36 @@ function createViewer(canvas) {
           dist: radius * distFactor,
           target: [center.x, center.y, center.z],
         };
+      }
+      if (options.fitScan && !box.isEmpty()) {
+        home.yaw = -.93;
+        const aspect = Math.max(.25, canvas.clientWidth / Math.max(1,canvas.clientHeight));
+        const forward = new THREE.Vector3(Math.cos(home.yaw)*Math.cos(pitch),
+          Math.sin(home.yaw)*Math.cos(pitch), Math.sin(pitch));
+        const right = new THREE.Vector3(-Math.sin(home.yaw),Math.cos(home.yaw),0);
+        const up = new THREE.Vector3().crossVectors(forward, right);
+        const center = new THREE.Vector3(...home.target), p = new THREE.Vector3();
+        let distance = 1;
+        let left = -Infinity, rightExtent = -Infinity, top = -Infinity, bottom = -Infinity;
+        const scale = 1.05/Math.tan(FOV/2);
+        model.traverse(obj => {
+          const v = obj.geometry?.attributes.position;
+          if (!v || !obj.visible) return;
+          if (obj.parent !== model) return;
+          for (let i = 0; i < v.count; ++i) {
+            p.fromBufferAttribute(v,i).sub(center);
+            const along = p.dot(forward), x = p.dot(right)*scale/aspect, y = p.dot(up)*scale;
+            left = Math.max(left,along-x);
+            rightExtent = Math.max(rightExtent,along+x);
+            top = Math.max(top,along+y);
+            bottom = Math.max(bottom,along-y);
+          }
+        });
+        distance = Math.max(distance,(left+rightExtent)/2,(top+bottom)/2);
+        center.addScaledVector(right,(rightExtent-left)*aspect/(2*scale));
+        center.addScaledVector(up,(top-bottom)/(2*scale));
+        home.target = center.toArray();
+        home.dist = distance;
       }
       updateSectionPlane();
       reset();
