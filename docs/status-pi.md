@@ -479,3 +479,17 @@
   SKPs for every Point-LIO registered and merged map session per project; the
   three walking project `.skp` files and updated `exports/index.json` publish
   to the Pi studio mirror.
+
+## Site scan `avi_th1` captures (2026-12-19/20)
+
+- [x] **3 live walks on hardware:** `avi_th1--09801e71`,
+  `avi_th1_walk_2--b5c23a16`, `avi_th1_walk_3--1d516707` — 10,138,937 raw
+  points total (1.21M / 2.63M / 6.30M), 0 CRC/malformed/gaps, all `COMPLETE`
+  and Mac-verified; `piscan-pi verify` passes all three.
+- [x] **Power/thermal during captures:** 04:11–04:24 UTC log rows:
+  `EXT5V` **5.113–5.231 V**, max temp **60.9 °C**, CPU max 2400 MHz, **zero**
+  throttle flags (`0x0`) across all 3 walks.
+- [ ] Not field-validated: walk 2's manifold/tilted acquisition produced a
+  −7.2 m Z trajectory change (slope vs vertical drift unknown); walk 3 is a
+  near-loop (2.04 m start/end displacement) without loop closure. Sensor
+  still quiet/idle after scan.

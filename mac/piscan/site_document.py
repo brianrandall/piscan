@@ -345,6 +345,30 @@ def _linked_registered_session(project: Path, source_session: Path) -> Path | No
     return None
 
 
+def _auto_live_play_rate(session: Path) -> float:
+    """Choose conservative Point-LIO playback from the scan's point density.
+
+    The emulated amd64 Point-LIO container processes roughly 13k raw points per
+    second on the Mac. Playing a bag faster than that builds a backlog; the
+    drain then kills the node before all scans are processed (partial maps).
+    """
+
+    metadata = _metadata(session)
+    points = metadata.get("point_count")
+    timebase = metadata.get("timebase") if isinstance(metadata.get("timebase"), dict) else {}
+    start = timebase.get("sensor_start_ns")
+    end = timebase.get("sensor_end_ns")
+    try:
+        points_value = int(points)
+        duration = (int(end) - int(start)) / 1e9
+    except (TypeError, ValueError):
+        return 0.25
+    if points_value < 100 or duration <= 0.5:
+        return 0.25
+    rate = 13000.0 / (points_value / duration)
+    return round(max(0.05, min(0.50, rate)), 2)
+
+
 def _auto_register_live(
     project: Path,
     session: Path,
@@ -386,6 +410,8 @@ def _auto_register_live(
         report = lio.run_reconstruction(
             project.parent.parent,
             session,
+            play_rate=_auto_live_play_rate(session),
+            drain_seconds=10.0,
             build_site=build_site,
             contracts_root=contracts_root,
             **kwargs,

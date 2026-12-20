@@ -388,6 +388,8 @@ def test_auto_build_site_registers_live_sensor_session_with_point_lio(tmp_path: 
     assert outcome["skp"] == "live_bench-site100.skp"
     assert calls and calls[0][0] == session.path.name
     assert calls[0][1]["build_site"] is True
+    assert 0.05 <= calls[0][1]["play_rate"] <= 0.5
+    assert calls[0][1]["drain_seconds"] >= 10.0
 
     # A previous failed Point-LIO run is not retried on every watcher poll.
     work = project / "processed" / "lio" / session.path.name

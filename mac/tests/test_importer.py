@@ -8,7 +8,7 @@ from piscan import importer
 from piscan.importer import import_session
 from piscan.session import sha256_file, verify_session
 
-from conftest import FIXTURE, rewrite_manifest
+from conftest import FIXTURE, make_session, rewrite_manifest
 
 
 def scan_dirs(data_root):
@@ -201,3 +201,25 @@ def test_source_argument_is_required(data_root) -> None:
 def test_fixture_manifest_is_still_valid() -> None:
     # Guard against accidental edits to the committed fixture.
     assert verify_session(FIXTURE).ok
+
+
+def test_same_site_batch_imports_share_one_project(data_root, tmp_path) -> None:
+    site_id = "11223344-2222-4222-8222-222222222222"
+    first = make_session(
+        tmp_path / "src1",
+        name="Site walk 1",
+        session_id="11111111-1111-4111-8111-111111111111",
+        site_id=site_id,
+    )
+    second = make_session(
+        tmp_path / "src2",
+        name="Site walk 2",
+        session_id="22222222-2222-4222-8222-222222222222",
+        site_id=site_id,
+    )
+    one = import_session(data_root=data_root, session=first)
+    two = import_session(data_root=data_root, session=second)
+    assert one.status == "imported" and two.status == "imported"
+    assert one.destination is not None and two.destination is not None
+    assert one.destination.parent == two.destination.parent
+    assert len(list((data_root / "projects").iterdir())) == 1

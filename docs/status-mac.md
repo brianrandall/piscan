@@ -821,3 +821,48 @@ mac/scripts/sync-to-pi.sh            # push source changes Mac -> Pi
 - [x] Added/updated tests for merged source selection, auto-refit from merged
   (including preserving custom fitting params and skip-on-up-to-date), CLI
   site-refit logging and UI source label; full Mac suite passes (207 tests).
+
+## Site scan `avi_th1` — 3 walks, 10.14M points (2026-12-19/20)
+
+- [x] **Imported and verified 3 real live walks** in one project
+  (`avi_th1--e4ebbc7d`, site `e4ebbc7d-…`): raw points 1,207,142 + 2,627,049 +
+  6,304,746 = **10,138,937**, all `COMPLETE`/manifest verified with 0
+  CRC/malformed/gaps. First watcher pass exposed a batch-import grouping bug:
+  `layout.project_for_site` only matched `project.json`, so three same-site
+  sessions imported before cataloging landed in three project dirs. Fixed by
+  also matching verified scan metadata inside an uncatalogued project dir;
+  added regression test; moved sessions into one project and recataloged
+  (revision 3, 7 sessions: 3 raw + 3 LIO + merged).
+- [x] **Point-LIO tracking (manual reruns at 0.15x, drain 10 s):**
+  - walk 1: **323/327 scans (98.78%)**, 13.55 s, path 10.05 m, disp 3.46 m,
+    map **484,793** pts, z −0.05..0.25 m, roll −22..−9°, pitch −4.5..28.1°,
+    yaw −90..27°.
+  - walk 2: **678/682 scans (99.41%)**, 28.49 s, path 23.49 m, disp 17.72 m,
+    map **955,014** pts, z −7.21..0.01 m (ends **−7.18 m**), roll −42..−10°,
+    pitch −11.5..13.7°, yaw −33..98°.
+  - walk 3: **1531/1535 scans (99.74%)**, 64.46 s, path 58.96 m, disp **2.04 m**
+    (near loop), map **1,895,159** pts, z −1.34..6.28 m, roll −51..−12°,
+    pitch −22..20°, yaw wraps −356..41° (full turn).
+  Warnings were only 1 partial scan / non-monotonic sensor event stamps
+  (10/17/32); no tracking failures, max odom gaps ≤0.045 s.
+- [x] **Auto-LIO throughput fix:** the first watcher pass at default 0.5x
+  playback recovered only ~50% of scans because this site's raw stream is
+  ~88–97k pts/s (2× the previous walks). `_auto_register_live` now picks
+  playback from point density targeting ~13k pts/s (clamped 0.05–0.5) with a
+  10 s drain, so future dense site scans complete automatically.
+- [x] **3-map merge:** merged session `merged_scans--cfbad007`, **3,334,966**
+  points, 3/3 placed: walk 2 transform yaw 85.70°, t (9.063, −5.160, 3.839) m,
+  combined 25 cm overlap 0.357; walk 3 yaw 328.10°, t (−0.918, 6.116, −0.886) m,
+  overlap 0.420. Overlaps are moderate (drift/tilted acquisition); report in
+  `processed/merge/report.json`.
+- [x] **Merged site refit + SKP exports:** `site.json` now fitted from
+  `merged_scans--cfbad007` (3,331,631 trimmed pts), preserving fitting params:
+  **8 trees**, **6 structure planes**, 897 ground faces (66.7% interpolated,
+  z −6.56..−0.19), 25 canopy faces (max z 18.17), `site.glb` rebuilt; 4
+  `-ground.skp` exports (3 walks + merged) 12.4–13.6 MB each, all reopen with
+  openSkp without warnings. Mac suite: **208 passed**.
+- [ ] **Caveats to verify in field:** walk 2's −7.2 m Z change may be real slope
+  or vertical drift; walk 3 returns within 2 m of its start but there is no
+  loop-closure correction; merge overlaps are moderate and fitted trees
+  include low/wide guesses (T03–T06). Check grades, trunk diameters and layout
+  on site before relying on dimensions.

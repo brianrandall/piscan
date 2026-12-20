@@ -105,13 +105,29 @@ def iter_sessions(data_root: str | os.PathLike[str]) -> Iterator[Path]:
 
 
 def project_for_site(data_root: str | os.PathLike[str], site_id: str) -> Path | None:
-    """Find the existing project directory whose project.json has *site_id*."""
+    """Find the existing project directory for *site_id*.
 
+    Prefer ``project.json``. During a batch of several imports with the same
+    site_id the catalog has not been written yet, so also recognise a project
+    directory that already contains a verified session for the same site.
+    """
+
+    fallback: Path | None = None
     for project in iter_project_dirs(data_root):
         document = read_project(project / PROJECT_FILE)
         if document and document.get("site_id") == site_id:
             return project
-    return None
+        if fallback is not None:
+            continue
+        scans = project / SCANS_SUBDIR
+        if not scans.is_dir():
+            continue
+        for entry in sorted(scans.iterdir(), key=lambda item: item.name):
+            metadata = read_project(entry / "metadata.json")
+            if metadata and metadata.get("site_id") == site_id:
+                fallback = project
+                break
+    return fallback
 
 
 def find_session(

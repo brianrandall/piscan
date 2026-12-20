@@ -389,6 +389,10 @@ LiDAR capture, SLAM or hardware validation for these.
   panned/walked multi-view capture, canopy smoothing, structure-plane
   outlier filtering and field tape check; real bare-trunk validation open.
 
+- [x] First multi-walk site scan (`avi_th1`, 10.14M raw points, 3 walks):
+  batch-import grouping bug fixed; dense-scan adaptive Point-LIO playback;
+  3 maps merged and exterior site/GLB/4 SKPs rebuilt; power/thermal clean.
+  [ ] Verify walk 2 Z behavior and loop/merge drift in the field.
 - [x] Merged map is the default fitted-site source (`site.json`, 2D plan,
   `site.glb`, linked site SKP); auto-refit preserves existing `fitting`
   parameters and skips when current. Old legacy site SKPs remain on disk.
